@@ -3,7 +3,7 @@ import type { Pool, RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
 import type { AuthenticatedJwtUser } from '../auth/jwt-auth.middleware.ts'
-import { createFcmSender, fcmConfiguration } from './fcm-sender.ts'
+import { fcmConfiguration, fcmSend } from './fcm-sender.ts'
 import { groupForSend, PHONE_PUSH_CATEGORY_SQL, PHONE_PUSH_LOOKBACK_HOURS, validPhonePushId } from './phone-push.rules.ts'
 
 /** Off unless the env switch says 'true', so the server part can be deployed before anyone turns it on (D-25). */
@@ -49,7 +49,7 @@ type Send = (id: string, payload: { type: string; count: number }) => Promise<{ 
 // Only these FCM reasons prove a phone is gone. A bare 404 (wrong project id) must never retire anyone (T-10-12).
 const DEAD_PHONE_REASONS = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH'])
 
-export function createPhonePush(database: Pool = db, send: Send = createFcmSender().send) {
+export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) {
   return {
     async register(identity: AuthenticatedJwtUser, input: Record<string, unknown>) {
       if (!mobilePushEnabled()) throw new HttpError(404, 'PHONE_PUSH_DISABLED', 'Phone notifications are not available yet.')
@@ -107,6 +107,10 @@ export function createPhonePush(database: Pool = db, send: Send = createFcmSende
             retired++
             await database.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE device_id=?', [Number(part[0].device_id)])
             await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Retired' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
+          } else if (code === 400) {
+            // A request FCM rejects as malformed will not improve on retry, and says nothing about the phone: no retire (T-10-12).
+            failed++
+            await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Failed' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
           } else {
             failed++
             await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'Failed' ELSE 'Pending' END,

@@ -181,3 +181,52 @@ test('FCM 404 UNREGISTERED retires the phone and its delivery, and nothing is en
   assert.equal((await service.deliver(later(20))).sent, 0)
   assert.equal((await pg.query('SELECT 1 FROM phone_push_deliveries')).rows.length, 1, 'no delivery row for the retired phone')
 })
+
+const states = async (pg: PGlite) => (await pg.query<{ state: string; attempts: number }>('SELECT state,attempts FROM phone_push_deliveries')).rows
+const deviceActive = async (pg: PGlite) => (await pg.query<{ active: boolean }>('SELECT active FROM phone_push_devices')).rows[0].active
+
+test('403 SENDER_ID_MISMATCH retires the phone like UNREGISTERED does', async () => {
+  const { pg, service } = await phoneWithAnnouncement(403, fcmError('PERMISSION_DENIED', 403, 'SENDER_ID_MISMATCH'))
+  assert.deepEqual(await service.deliver(later(10)), { sent: 0, retired: 1, failed: 0, held: 0, configured: true })
+  assert.equal(await deviceActive(pg), false)
+})
+
+test('400 INVALID_ARGUMENT fails the delivery without retiring the phone (T-10-12)', async () => {
+  const { pg, service } = await phoneWithAnnouncement(400, fcmError('INVALID_ARGUMENT', 400, 'INVALID_ARGUMENT'))
+  assert.deepEqual(await service.deliver(later(10)), { sent: 0, retired: 0, failed: 1, held: 0, configured: true })
+  assert.deepEqual(await states(pg), [{ state: 'Failed', attempts: 1 }])
+  assert.equal(await deviceActive(pg), true)
+})
+
+test('404 NOT_FOUND without UNREGISTERED (a wrong project id) retries and never retires the phone (T-10-12)', async () => {
+  const { pg, service } = await phoneWithAnnouncement(404, fcmError('NOT_FOUND', 404))
+  assert.deepEqual(await service.deliver(later(10)), { sent: 0, retired: 0, failed: 1, held: 0, configured: true })
+  assert.deepEqual(await states(pg), [{ state: 'Pending', attempts: 1 }])
+  assert.equal(await deviceActive(pg), true)
+})
+
+test('429, 500 and 503 leave the delivery Pending with backoff, and the fifth failed attempt makes it Failed', async () => {
+  for (const status of [429, 500, 503]) {
+    const { pg, service } = await phoneWithAnnouncement(status, '{}')
+    const first = later(10)
+    assert.equal((await service.deliver(first)).failed, 1, String(status))
+    assert.deepEqual(await states(pg), [{ state: 'Pending', attempts: 1 }], String(status))
+    const next = (await pg.query<{ ok: boolean }>(`SELECT next_attempt_at>$1::timestamptz AS ok FROM phone_push_deliveries`, [first])).rows[0]
+    assert.equal(next.ok, true, 'next attempt is after the failed run')
+    for (let run = 2; run <= 5; run++) await service.deliver(later(10 + run * 1000))
+    assert.deepEqual(await states(pg), [{ state: 'Failed', attempts: 5 }], String(status))
+    assert.equal(await deviceActive(pg), true)
+  }
+})
+
+test('a send that throws is retried like a 503, and the result carries no secret', async () => {
+  const { pg, pool, user, app } = await setup()
+  await request(app).put('/push/phone').send({ id: FID }).expect(200)
+  const announcementId = await publishAnnouncement(pg)
+  const when = await afterRegistration(pg, '1 minute')
+  await insertNotice(pg, { userId: user.userId, sourceType: 'Announcement', sourceId: announcementId, notificationTimestamp: when, deliveredAt: when })
+  const result = await createPhonePush(pool, async () => { throw new Error(`reset ${FID} test-access ${privateKey}`) }).deliver(later(10))
+  assert.deepEqual(result, { sent: 0, retired: 0, failed: 1, held: 0, configured: true })
+  assert.deepEqual(await states(pg), [{ state: 'Pending', attempts: 1 }])
+  for (const secret of [FID, 'test-access', 'PRIVATE KEY']) assert.ok(!JSON.stringify(result).includes(secret), `${secret} leaked`)
+})
