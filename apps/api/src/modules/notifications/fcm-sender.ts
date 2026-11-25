@@ -49,12 +49,21 @@ export const httpsTransport: FcmTransport = (url, { method, headers, body }) => 
   req.end(body)
 })
 
+/** FCM's error JSON carries the machine reason (UNREGISTERED, SENDER_ID_MISMATCH...) in details[].errorCode. The body itself is never kept. */
+export function fcmReason(body: string): string | undefined {
+  try {
+    const details = (JSON.parse(body) as { error?: { details?: Array<{ errorCode?: unknown }> } }).error?.details
+    const found = Array.isArray(details) ? details.find(detail => typeof detail?.errorCode === 'string') : undefined
+    return found ? String(found.errorCode) : undefined
+  } catch { return undefined }
+}
+
 type SenderOptions = { transport?: FcmTransport; configuration?: () => FcmConfiguration | null; now?: () => Date; targetField?: 'fid' | 'token' }
 
 export function createFcmSender({ transport = httpsTransport, configuration = fcmConfiguration, now = () => new Date(), targetField = FCM_TARGET_FIELD }: SenderOptions = {}) {
   return {
     /** Sends one data-only message. `code` is the FCM HTTP status; a failed OAuth exchange reports 503 so it is retried, never retired. */
-    async send(id: string, payload: { type: string; count: number }): Promise<{ code: number }> {
+    async send(id: string, payload: { type: string; count: number }): Promise<{ code: number; reason?: string }> {
       const config = configuration()
       if (!config) return { code: 503 }
       const grant = await transport(TOKEN_URL, {
@@ -68,7 +77,7 @@ export function createFcmSender({ transport = httpsTransport, configuration = fc
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({ message: { [targetField]: id, data: { type: payload.type, count: String(payload.count) }, android: { priority: 'HIGH', ttl: '21600s' } } }),
       })
-      return { code: result.status }
+      return { code: result.status, reason: fcmReason(result.body) }
     },
   }
 }

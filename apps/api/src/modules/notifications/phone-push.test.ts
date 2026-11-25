@@ -29,21 +29,21 @@ afterEach(() => {
 })
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: string }
-function fakeTransport(sendStatus = 200) {
+function fakeTransport(sendStatus = 200, sendBody = '{}') {
   const calls: Call[] = []
   const transport: FcmTransport = async (url, init) => {
     calls.push({ url, ...init })
-    return url === TOKEN_URL ? { status: 200, body: JSON.stringify({ access_token: 'test-access', expires_in: 3600 }) } : { status: sendStatus, body: '{}' }
+    return url === TOKEN_URL ? { status: 200, body: JSON.stringify({ access_token: 'test-access', expires_in: 3600 }) } : { status: sendStatus, body: sendBody }
   }
   return { calls, transport }
 }
 
 const FIXED_NOW = new Date('2026-11-25T01:00:00Z')
 
-async function setup() {
+async function setup(sendStatus = 200, sendBody = '{}') {
   const { pg, pool } = await createPhonePushTestDatabase()
   const user = await seedPhoneUser(pg)
-  const fake = fakeTransport()
+  const fake = fakeTransport(sendStatus, sendBody)
   const service = createPhonePush(pool, createFcmSender({ transport: fake.transport, now: () => FIXED_NOW }).send)
   const app = express()
   app.use(express.json())
@@ -155,4 +155,29 @@ test('the transport refuses any host but Google OAuth and FCM, before any networ
   for (const url of ['https://evil.example/token', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.example/x']) {
     await assert.rejects(httpsTransport(url, { method: 'POST', headers: {}, body: '' }), /Push service unavailable/, url)
   }
+})
+
+const fcmError = (status: string, code: number, errorCode?: string) =>
+  JSON.stringify({ error: { code, status, details: errorCode ? [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode }] : [] } })
+
+/** One registered phone with one released announcement, ready for deliver(). */
+async function phoneWithAnnouncement(sendStatus: number, sendBody: string) {
+  const ctx = await setup(sendStatus, sendBody)
+  await request(ctx.app).put('/push/phone').send({ id: FID }).expect(200)
+  const announcementId = await publishAnnouncement(ctx.pg)
+  const when = await afterRegistration(ctx.pg, '1 minute')
+  await insertNotice(ctx.pg, { userId: ctx.user.userId, sourceType: 'Announcement', sourceId: announcementId, notificationTimestamp: when, deliveredAt: when })
+  return ctx
+}
+
+test('FCM 404 UNREGISTERED retires the phone and its delivery, and nothing is enqueued for it afterwards', async () => {
+  const { pg, user, service } = await phoneWithAnnouncement(404, fcmError('NOT_FOUND', 404, 'UNREGISTERED'))
+  assert.deepEqual(await service.deliver(later(10)), { sent: 0, retired: 1, failed: 0, held: 0, configured: true })
+  assert.equal((await pg.query<{ active: boolean }>('SELECT active FROM phone_push_devices')).rows[0].active, false)
+  assert.deepEqual((await pg.query<{ state: string }>('SELECT state FROM phone_push_deliveries')).rows.map(r => r.state), ['Retired'])
+  const announcementId = await publishAnnouncement(pg)
+  const when = await afterRegistration(pg, '2 minutes')
+  await insertNotice(pg, { userId: user.userId, sourceType: 'Announcement', sourceId: announcementId, notificationTimestamp: when, deliveredAt: when })
+  assert.equal((await service.deliver(later(20))).sent, 0)
+  assert.equal((await pg.query('SELECT 1 FROM phone_push_deliveries')).rows.length, 1, 'no delivery row for the retired phone')
 })

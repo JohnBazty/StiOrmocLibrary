@@ -44,7 +44,10 @@ const CLAIM_SQL = `SELECT p.delivery_id,p.category,d.device_id,d.fcm_id
  WHERE p.state='Pending' AND p.next_attempt_at<=?::timestamptz AND ${CREATED_AFTER_REGISTRATION_SQL} AND ${ANNOUNCEMENT_OK_SQL}
  ORDER BY p.next_attempt_at,p.delivery_id LIMIT ${CLAIM_LIMIT} FOR UPDATE OF p SKIP LOCKED`
 
-type Send = (id: string, payload: { type: string; count: number }) => Promise<{ code: number }>
+type Send = (id: string, payload: { type: string; count: number }) => Promise<{ code: number; reason?: string }>
+
+// Only these FCM reasons prove a phone is gone. A bare 404 (wrong project id) must never retire anyone (T-10-12).
+const DEAD_PHONE_REASONS = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH'])
 
 export function createPhonePush(database: Pool = db, send: Send = createFcmSender().send) {
   return {
@@ -88,18 +91,22 @@ export function createPhonePush(database: Pool = db, send: Send = createFcmSende
 
       const byDevice = new Map<number, RowDataPacket[]>()
       for (const row of claimed) byDevice.set(Number(row.device_id), [...(byDevice.get(Number(row.device_id)) ?? []), row])
-      let sent = 0, failed = 0
+      let sent = 0, failed = 0, retired = 0
       for (const rows of byDevice.values()) {
         // At most two pushes per phone per run (D-29): announcements apart from everything else.
         for (const part of [rows.filter(row => row.category !== 'announcement'), rows.filter(row => row.category === 'announcement')]) {
           const [group] = groupForSend(part.map(row => String(row.category)))
           if (!group) continue
-          let code = 503
-          try { code = (await send(String(part[0].fcm_id), group)).code } catch { /* retried; transport errors are never stored or logged */ }
+          let code = 503, reason: string | undefined
+          try { ({ code, reason } = await send(String(part[0].fcm_id), group)) } catch { /* retried; transport errors are never stored or logged */ }
           const ids = part.map(row => Number(row.delivery_id))
           if (code >= 200 && code < 300) {
             sent++
             await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Accepted',accepted_at=?::timestamptz WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
+          } else if (reason && DEAD_PHONE_REASONS.has(reason)) {
+            retired++
+            await database.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE device_id=?', [Number(part[0].device_id)])
+            await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Retired' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
           } else {
             failed++
             await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'Failed' ELSE 'Pending' END,
@@ -107,7 +114,7 @@ export function createPhonePush(database: Pool = db, send: Send = createFcmSende
           }
         }
       }
-      return { sent, retired: 0, failed, held: 0, configured: true }
+      return { sent, retired, failed, held: 0, configured: true }
     },
   }
 }
