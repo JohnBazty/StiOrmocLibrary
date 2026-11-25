@@ -1,0 +1,122 @@
+import type { NextFunction, Request, Response } from 'express'
+import type { Pool, RowDataPacket } from '../../config/db.js'
+import { db } from '../../config/db.js'
+import { HttpError } from '../../core/http-error.ts'
+import type { AuthenticatedJwtUser } from '../auth/jwt-auth.middleware.ts'
+import { createFcmSender, fcmConfiguration } from './fcm-sender.ts'
+import { groupForSend, PHONE_PUSH_CATEGORY_SQL, PHONE_PUSH_LOOKBACK_HOURS, validPhonePushId } from './phone-push.rules.ts'
+
+/** Off unless the env switch says 'true', so the server part can be deployed before anyone turns it on (D-25). */
+export const mobilePushEnabled = () => process.env.MOBILE_PUSH_ENABLED === 'true'
+
+const CLAIM_LIMIT = 100
+const NOT_CONFIGURED = { sent: 0, retired: 0, failed: 0, held: 0, configured: false }
+
+// A phone is live only while its account, user and the exact sign-in session that registered it are. Shared by
+// ENQUEUE and CLAIM so both judge a phone the same way. No idle-time clause (RESEARCH Pitfall 1). Each ? is "now".
+const LIVE_DEVICE_SQL = `
+ JOIN accounts a ON a.account_id=d.account_id AND a.account_status='Active' AND a.auth_version=d.auth_version
+ JOIN users u ON u.user_id=a.user_id AND u.account_status='Active'
+ JOIN library_login_sessions s ON s.session_id=d.session_id AND s.account_id=d.account_id AND s.revoked_at IS NULL AND (s.remembered_until IS NULL OR s.remembered_until>?::timestamptz)`
+// The notification must belong to the phone's user and still be visible; announcements must still be published.
+const LIVE_NOTICE_SQL = `n.user_id=u.user_id AND n.deleted_at IS NULL AND (n.expires_at IS NULL OR n.expires_at>?::timestamptz)`
+const ANNOUNCEMENT_JOIN_SQL = `
+ LEFT JOIN announcements an ON n.source_type='Announcement' AND an.announcement_id=n.source_id AND an.announcement_status='Published' AND an.archived_at IS NULL AND (an.expires_at IS NULL OR an.expires_at>?::timestamptz)`
+const ANNOUNCEMENT_OK_SQL = `(n.source_type IS DISTINCT FROM 'Announcement' OR an.announcement_id IS NOT NULL)`
+// notification_timestamp is the creation time and delivered_at the release time; D-06 compares creation (SRV-07).
+const CREATED_AFTER_REGISTRATION_SQL = `n.notification_timestamp>=d.registered_at`
+
+// Every placeholder in the statements below is "now", so fill them all with it.
+const everyPlaceholder = (sql: string, now: Date) => Array<Date>(sql.split('?').length - 1).fill(now)
+
+const ENQUEUE_SQL = `INSERT INTO phone_push_deliveries(device_id,notification_id,category,next_attempt_at)
+ SELECT d.device_id,n.notification_id,cat.category,?::timestamptz
+ FROM phone_push_devices d ${LIVE_DEVICE_SQL}
+ JOIN notifications n ON ${LIVE_NOTICE_SQL} AND n.delivered_at IS NOT NULL AND ${CREATED_AFTER_REGISTRATION_SQL}
+  AND n.delivered_at>?::timestamptz-INTERVAL '${PHONE_PUSH_LOOKBACK_HOURS} hours' ${ANNOUNCEMENT_JOIN_SQL}
+ CROSS JOIN LATERAL (SELECT ${PHONE_PUSH_CATEGORY_SQL} AS category) cat
+ WHERE d.active AND cat.category IS NOT NULL AND ${ANNOUNCEMENT_OK_SQL}
+ ON CONFLICT DO NOTHING`
+
+const CLAIM_SQL = `SELECT p.delivery_id,p.category,d.device_id,d.fcm_id
+ FROM phone_push_deliveries p JOIN phone_push_devices d ON d.device_id=p.device_id AND d.active ${LIVE_DEVICE_SQL}
+ JOIN notifications n ON n.notification_id=p.notification_id AND ${LIVE_NOTICE_SQL} ${ANNOUNCEMENT_JOIN_SQL}
+ WHERE p.state='Pending' AND p.next_attempt_at<=?::timestamptz AND ${CREATED_AFTER_REGISTRATION_SQL} AND ${ANNOUNCEMENT_OK_SQL}
+ ORDER BY p.next_attempt_at,p.delivery_id LIMIT ${CLAIM_LIMIT} FOR UPDATE OF p SKIP LOCKED`
+
+type Send = (id: string, payload: { type: string; count: number }) => Promise<{ code: number }>
+
+export function createPhonePush(database: Pool = db, send: Send = createFcmSender().send) {
+  return {
+    async register(identity: AuthenticatedJwtUser, input: Record<string, unknown>) {
+      if (!mobilePushEnabled()) throw new HttpError(404, 'PHONE_PUSH_DISABLED', 'Phone notifications are not available yet.')
+      if (!fcmConfiguration()) throw new HttpError(503, 'PUSH_UNAVAILABLE', 'Phone notifications are not configured yet.')
+      if (!identity.sessionId) throw new HttpError(409, 'PHONE_PUSH_SESSION_REQUIRED', 'Sign in again to turn on phone notifications.')
+      if (!validPhonePushId(input.id)) throw new HttpError(422, 'PHONE_PUSH_ID_INVALID', 'This phone could not be registered for notifications.')
+      const [owner] = await database.execute<RowDataPacket[]>(`SELECT user_id FROM accounts WHERE account_id=? AND account_status='Active' AND user_id IS NOT NULL`, [identity.accountId])
+      if (!owner[0]) throw new HttpError(403, 'PUSH_ACCOUNT_UNAVAILABLE', 'Sign in with an active library account.')
+      const q = await database.getConnection()
+      try {
+        await q.beginTransaction()
+        const [existing] = await q.execute<RowDataPacket[]>('SELECT device_id,account_id FROM phone_push_devices WHERE fcm_id=? FOR UPDATE', [input.id])
+        // One active phone per account: this one replaces any other (D-17).
+        await q.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE account_id=? AND active AND fcm_id<>?', [identity.accountId, input.id])
+        // An id that moves to another account never delivers the old account's pending pushes.
+        if (existing[0] && Number(existing[0].account_id) !== identity.accountId) await q.execute(`DELETE FROM phone_push_deliveries WHERE device_id=? AND state='Pending'`, [existing[0].device_id])
+        await q.execute(`INSERT INTO phone_push_devices(account_id,fcm_id,session_id,auth_version) VALUES (?,?,?,?)
+          ON CONFLICT(fcm_id) DO UPDATE SET account_id=EXCLUDED.account_id,session_id=EXCLUDED.session_id,auth_version=EXCLUDED.auth_version,
+          registered_at=CASE WHEN phone_push_devices.account_id<>EXCLUDED.account_id OR NOT phone_push_devices.active THEN NOW() ELSE phone_push_devices.registered_at END,
+          active=TRUE,last_seen_at=NOW(),updated_at=NOW()`, [identity.accountId, input.id, identity.sessionId, identity.authVersion])
+        await q.commit()
+      } catch (error) { await q.rollback(); throw error } finally { q.release() }
+      return { registered: true }
+    },
+
+    /** Counts only: no id, token or message text is returned or logged. */
+    async deliver(now = new Date()) {
+      if (!mobilePushEnabled() || !fcmConfiguration()) return { ...NOT_CONFIGURED }
+      await database.execute(ENQUEUE_SQL, everyPlaceholder(ENQUEUE_SQL, now))
+      const q = await database.getConnection()
+      let claimed: RowDataPacket[] = []
+      try {
+        await q.beginTransaction()
+        ;[claimed] = await q.execute<RowDataPacket[]>(CLAIM_SQL, everyPlaceholder(CLAIM_SQL, now))
+        // Push the retry time out so a second runner cannot send these while this one is in flight.
+        if (claimed.length) await q.execute(`UPDATE phone_push_deliveries SET next_attempt_at=?::timestamptz+INTERVAL '2 minutes' WHERE delivery_id=ANY(?::bigint[])`, [now, claimed.map(row => Number(row.delivery_id))])
+        await q.commit()
+      } catch (error) { await q.rollback(); throw error } finally { q.release() }
+
+      const byDevice = new Map<number, RowDataPacket[]>()
+      for (const row of claimed) byDevice.set(Number(row.device_id), [...(byDevice.get(Number(row.device_id)) ?? []), row])
+      let sent = 0, failed = 0
+      for (const rows of byDevice.values()) {
+        // At most two pushes per phone per run (D-29): announcements apart from everything else.
+        for (const part of [rows.filter(row => row.category !== 'announcement'), rows.filter(row => row.category === 'announcement')]) {
+          const [group] = groupForSend(part.map(row => String(row.category)))
+          if (!group) continue
+          let code = 503
+          try { code = (await send(String(part[0].fcm_id), group)).code } catch { /* retried; transport errors are never stored or logged */ }
+          const ids = part.map(row => Number(row.delivery_id))
+          if (code >= 200 && code < 300) {
+            sent++
+            await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Accepted',accepted_at=?::timestamptz WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
+          } else {
+            failed++
+            await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'Failed' ELSE 'Pending' END,
+              next_attempt_at=?::timestamptz+INTERVAL '5 minutes'*power(2,LEAST(attempts,5)) WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
+          }
+        }
+      }
+      return { sent, retired: 0, failed, held: 0, configured: true }
+    },
+  }
+}
+
+export function phonePushHandlers(service = createPhonePush()) {
+  return {
+    register(request: Request, response: Response, next: NextFunction) {
+      void service.register(response.locals.authenticatedUser as AuthenticatedJwtUser, (request.body ?? {}) as Record<string, unknown>)
+        .then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data })).catch(next)
+    },
+  }
+}

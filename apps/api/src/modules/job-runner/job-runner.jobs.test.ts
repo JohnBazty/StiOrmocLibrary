@@ -29,9 +29,9 @@ test('every job name has a handler that calls its service on the given database'
   for (const name of JOB_NAMES) {
     const outcome = await handlers[name]({ cursor: null }).then((value) => value, (error: unknown) => error)
     if (outcome === marker) continue
-    // Enrollment, online payments and optional push delivery are switched off in tests.
-    assert.ok(['enrollment-close', 'payment-recovery', 'announcement-push'].includes(name), `${name} did not use the database`)
-    assert.deepEqual(outcome, name === 'enrollment-close' ? { result: { closed: false } } : name === 'announcement-push' ? { result: { accepted: 0, retired: 0, failed: 0, configured: false } } : { result: { skipped: true } })
+    // Enrollment, online payments and optional push delivery (web and phone) are switched off in tests.
+    assert.ok(['enrollment-close', 'payment-recovery', 'announcement-push', 'phone-push'].includes(name), `${name} did not use the database`)
+    assert.deepEqual(outcome, name === 'enrollment-close' ? { result: { closed: false } } : name === 'announcement-push' ? { result: { accepted: 0, retired: 0, failed: 0, configured: false } } : name === 'phone-push' ? { result: { sent: 0, retired: 0, failed: 0, held: 0, configured: false } } : { result: { skipped: true } })
   }
 })
 

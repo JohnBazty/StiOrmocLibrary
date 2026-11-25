@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import {createWebPush,pushConfiguration} from './web-push.ts'
+import {phonePushHandlers} from './phone-push.ts'
 import { notificationController } from './notification.controller.ts'
 import { requireJwtRoles } from '../auth/jwt-auth.middleware.ts'
 
@@ -8,6 +9,7 @@ userNotificationsV1Router.get('/push', (_request,response)=>{const config=pushCo
 userNotificationsV1Router.post('/push/status', (request,response,next)=>{void createWebPush().status(Number(response.locals.authenticatedUser.accountId),request.body??{}).then(data=>response.json({success:true,data})).catch(next)})
 userNotificationsV1Router.post('/push', (request,response,next)=>{void createWebPush().subscribe(Number(response.locals.authenticatedUser.accountId),request.body??{}).then(data=>response.json({success:true,data})).catch(next)})
 userNotificationsV1Router.delete('/push', (request,response,next)=>{void createWebPush().unsubscribe(Number(response.locals.authenticatedUser.accountId),request.body??{}).then(data=>response.json({success:true,data})).catch(next)})
+userNotificationsV1Router.put('/push/phone', phonePushHandlers().register)
 userNotificationsV1Router.get('/',  notificationController.list)
 userNotificationsV1Router.get('/schedule', notificationController.schedule)
 userNotificationsV1Router.patch('/read-all', notificationController.readAll)

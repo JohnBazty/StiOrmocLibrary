@@ -1,0 +1,43 @@
+# Phone push notifications (FCM)
+
+| Field | Value |
+| --- | --- |
+| **Date created** | 2026-11-24 |
+| **Date last updated** | 2026-11-25 |
+| **Status** | inprogress |
+
+## Why
+
+Students and faculty should get a phone notification for time-sensitive library events (new announcement, reservation ready, due soon, overdue, new fine, clearance, print ready) even when the STI Ormoc Library Android app is closed. The web's browser push stays as it is. Emails stay as they are.
+
+## How
+
+Draft for review on branch `feat/phone-push`, based on `main`, independent of PR #39. Nothing here is merged, deployed or applied to a live database until John approves.
+
+**Switch.** The whole server part is off unless `MOBILE_PUSH_ENABLED=true`. While off, `PUT /api/v1/notifications/push/phone` answers 404 `PHONE_PUSH_DISABLED` and the `phone-push` job returns `{configured:false}` without touching the database. Delivery also needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON` (the downloaded service-account key as one JSON string). The key is a Vercel secret and never goes in git.
+
+**Migration.** `database/supabase/089_phone_push.sql` adds `phone_push_devices` and `phone_push_deliveries` (row level security on, no anon or authenticated access, safe to run twice). It is a draft: no one runs it against a live database until John approves (no `db:supabase`). Numbers 087 and 088 were taken on `main` on 2026-11-25, so this plan uses 089.
+
+**Contract (approved by Ethan 2026-11-25, option-a; one-way, read by every installed APK).**
+- FCM message, data only, no `notification` block: `message.fid` = the phone's id, `message.data = {type, count}` with `count` a string `"1"`..`"999"`, `android.priority` `HIGH`, `android.ttl` `21600s`. The target field is the constant `FCM_TARGET_FIELD = 'fid'`; plan 10-05's spike may switch it to `token`.
+- `type` codes: `announcement`, `reservation_ready`, `due_soon`, `overdue`, `fine` (only a violation that carries a fine), `clearance`, `print_ready`, and `updates` for a reminders batch that mixes codes. Announcements never join a reminders batch: a run sends each phone at most two pushes, one for reminders and one for announcements.
+- `GET /api/v1/notifications/push/phone`: 200 `{available:true}`; 404 `PHONE_PUSH_DISABLED` while the switch is off; 503 `PUSH_UNAVAILABLE` when FCM env is missing. (Later plan.)
+- `PUT` same path, body `{id}`: 200 `{registered:true}`; 409 `PHONE_PUSH_SESSION_REQUIRED` for a token without `sessionId`; 422 `PHONE_PUSH_ID_INVALID`; 403 `PUSH_ACCOUNT_UNAVAILABLE`. One active phone per account; an id that moves accounts is rebound and its pending deliveries are dropped.
+- `DELETE` same path, no body: 200 `{registered:false}`. (Later plan.)
+
+**Who gets a push.** The existing `notifications` rows are the audience authority. A row pushes only when it belongs to the phone's user, is released (`delivered_at`), was created (`notification_timestamp`) after the phone registered, is not deleted or expired, and the phone's account, user and exact sign-in session are still live. Announcements must also still be published.
+
+**Privacy.** The payload carries only a category code and a count. No FCM id, token, access token or message text appears in a log line, an error message or a job result.
+
+## Implementation tracking
+
+- [x] 10-01 Tracer: migration, rules, FCM sender, `PUT /push/phone`, `phone-push` job, PGlite tests (announcements only)
+- [ ] 10-03 Access-token cache, FCM reply handling, retire on unregistered id
+- [ ] 10-04 Quiet hours, combined pushes, `GET` and `DELETE` routes
+- [ ] 10-06 The other six category mappings
+- [ ] 10-08 Session-end paths drop the registration
+
+## Change log
+
+- 2026-11-24: planned (Phase 10 of the STI ILMS Mobile app).
+- 2026-11-25: contract approved (option-a). Migration renumbered 087 to 089 because 087 and 088 landed on `main`. Tracer built: announcements only, one phone, one request, proven on PGlite.

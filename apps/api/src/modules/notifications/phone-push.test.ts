@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict'
+import { createVerify, generateKeyPairSync } from 'node:crypto'
+import test, { afterEach, beforeEach } from 'node:test'
+import type { PGlite } from '@electric-sql/pglite'
+import express from 'express'
+import request from 'supertest'
+import type { Pool } from '../../config/db.js'
+import { HttpError } from '../../core/http-error.ts'
+import { createFcmSender, httpsTransport, type FcmTransport } from './fcm-sender.ts'
+import { createPhonePush, phonePushHandlers } from './phone-push.ts'
+import { groupForSend, validPhonePushId } from './phone-push.rules.ts'
+import { createPhonePushTestDatabase, insertNotice, seedPhoneUser } from './phone-push.test.helper.ts'
+
+const TOKEN_URL = 'https://oauth2.googleapis.com/token'
+const SEND_URL = 'https://fcm.googleapis.com/v1/projects/test-project/messages:send'
+const FID = 'fidtest_0001_abcdefgh'
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
+
+const saved = { ...process.env }
+beforeEach(() => {
+  process.env.MOBILE_PUSH_ENABLED = 'true'
+  process.env.FCM_PROJECT_ID = 'test-project'
+  process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: 'push-test@test-project.iam.gserviceaccount.com', private_key: privateKey })
+})
+afterEach(() => {
+  for (const name of ['MOBILE_PUSH_ENABLED', 'FCM_PROJECT_ID', 'FCM_SERVICE_ACCOUNT_JSON']) {
+    if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name]
+  }
+})
+
+type Call = { url: string; method: string; headers: Record<string, string>; body: string }
+function fakeTransport(sendStatus = 200) {
+  const calls: Call[] = []
+  const transport: FcmTransport = async (url, init) => {
+    calls.push({ url, ...init })
+    return url === TOKEN_URL ? { status: 200, body: JSON.stringify({ access_token: 'test-access', expires_in: 3600 }) } : { status: sendStatus, body: '{}' }
+  }
+  return { calls, transport }
+}
+
+const FIXED_NOW = new Date('2026-11-25T01:00:00Z')
+
+async function setup() {
+  const { pg, pool } = await createPhonePushTestDatabase()
+  const user = await seedPhoneUser(pg)
+  const fake = fakeTransport()
+  const service = createPhonePush(pool, createFcmSender({ transport: fake.transport, now: () => FIXED_NOW }).send)
+  const app = express()
+  app.use(express.json())
+  app.use((_req, res, next) => { res.locals.authenticatedUser = { id: user.accountId, accountId: user.accountId, schoolId: user.schoolId, role: user.role, authVersion: user.authVersion, sessionId: user.sessionId }; next() })
+  app.put('/push/phone', phonePushHandlers(service).register)
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (error instanceof HttpError) return res.status(error.status).json({ success: false, code: error.code, message: error.message })
+    return res.status(500).json({ success: false })
+  })
+  return { pg, pool, user, fake, service, app }
+}
+
+/** A timestamp (naive, session time zone) offset from the phone's registration time. */
+async function afterRegistration(pg: PGlite, offset: string) {
+  const r = await pg.query<{ t: string }>(`SELECT (registered_at + INTERVAL '${offset}')::timestamp::text AS t FROM phone_push_devices`)
+  return r.rows[0].t
+}
+async function publishAnnouncement(pg: PGlite) {
+  const r = await pg.query<{ announcement_id: number }>(`INSERT INTO announcements(announcement_status,published_at) VALUES ('Published',CURRENT_TIMESTAMP) RETURNING announcement_id`)
+  return Number(r.rows[0].announcement_id)
+}
+const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+
+test('a registered phone gets one signed, data-only FCM request for a new announcement, once', async () => {
+  const { pg, user, fake, service, app } = await setup()
+  const put = await request(app).put('/push/phone').send({ id: FID })
+  assert.equal(put.status, 200)
+  assert.deepEqual(put.body, { success: true, data: { registered: true } })
+  const device = (await pg.query<{ session_id: string; auth_version: number; active: boolean }>('SELECT * FROM phone_push_devices')).rows
+  assert.equal(device.length, 1)
+  assert.equal(device[0].session_id, user.sessionId); assert.equal(device[0].auth_version, user.authVersion); assert.equal(device[0].active, true)
+
+  const announcementId = await publishAnnouncement(pg)
+  await insertNotice(pg, { userId: user.userId, sourceType: 'Announcement', sourceId: announcementId, notificationTimestamp: await afterRegistration(pg, '1 minute'), deliveredAt: await afterRegistration(pg, '1 minute') })
+
+  const result = await service.deliver(later(10))
+  assert.deepEqual(result, { sent: 1, retired: 0, failed: 0, held: 0, configured: true })
+  assert.equal(fake.calls.length, 2)
+
+  const [token, send] = fake.calls
+  assert.equal(token.url, TOKEN_URL)
+  const form = new URLSearchParams(token.body)
+  assert.equal(form.get('grant_type'), 'urn:ietf:params:oauth:grant-type:jwt-bearer')
+  const [header, payload, signature] = String(form.get('assertion')).split('.')
+  assert.ok(createVerify('RSA-SHA256').update(`${header}.${payload}`).verify(publicKey, signature, 'base64url'), 'signature verifies with the public half')
+  assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString()), { alg: 'RS256', typ: 'JWT' })
+  const iat = Math.floor(FIXED_NOW.getTime() / 1000)
+  assert.deepEqual(JSON.parse(Buffer.from(payload, 'base64url').toString()), {
+    iss: 'push-test@test-project.iam.gserviceaccount.com', scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: TOKEN_URL, iat, exp: iat + 3600,
+  })
+
+  assert.equal(send.url, SEND_URL)
+  assert.equal(send.headers.Authorization, 'Bearer test-access')
+  assert.deepEqual(JSON.parse(send.body), { message: { fid: FID, data: { type: 'announcement', count: '1' }, android: { priority: 'HIGH', ttl: '21600s' } } })
+  assert.equal(JSON.parse(send.body).message.notification, undefined)
+
+  const rows = (await pg.query<{ state: string; category: string; accepted_at: string | null }>('SELECT state,category,accepted_at FROM phone_push_deliveries')).rows
+  assert.deepEqual(rows.map(r => [r.state, r.category]), [['Accepted', 'announcement']])
+  assert.ok(rows[0].accepted_at)
+
+  assert.deepEqual(await service.deliver(later(13)), { sent: 0, retired: 0, failed: 0, held: 0, configured: true })
+  assert.equal(fake.calls.length, 2, 'the second run sends nothing for the same notification')
+})
+
+test('with MOBILE_PUSH_ENABLED unset the route answers 404 and the job touches no database', async () => {
+  const { app } = await setup()
+  delete process.env.MOBILE_PUSH_ENABLED
+  const put = await request(app).put('/push/phone').send({ id: FID })
+  assert.equal(put.status, 404)
+  assert.equal(put.body.code, 'PHONE_PUSH_DISABLED')
+  const fake = fakeTransport()
+  const result = await createPhonePush({} as Pool, createFcmSender({ transport: fake.transport }).send).deliver(new Date())
+  assert.deepEqual(result, { sent: 0, retired: 0, failed: 0, held: 0, configured: false })
+  assert.equal(fake.calls.length, 0)
+})
+
+test('migration applies twice, both tables have row level security and anon and authenticated hold no privilege', async () => {
+  const { pg } = await createPhonePushTestDatabase({ applyTwice: true })
+  const rls = await pg.query<{ relname: string; relrowsecurity: boolean }>(`SELECT relname,relrowsecurity FROM pg_class WHERE relname IN ('phone_push_devices','phone_push_deliveries') ORDER BY relname`)
+  assert.deepEqual(rls.rows.map(r => [r.relname, r.relrowsecurity]), [['phone_push_deliveries', true], ['phone_push_devices', true]])
+  for (const role of ['anon', 'authenticated']) {
+    for (const table of ['phone_push_devices', 'phone_push_deliveries']) {
+      const r = await pg.query<{ ok: boolean }>('SELECT has_table_privilege($1,$2,$3) AS ok', [role, table, 'SELECT'])
+      assert.equal(r.rows[0].ok, false, `${role} on ${table}`)
+    }
+  }
+})
+
+test('a notification created before the phone registered never pushes, even when released after registration (D-06)', async () => {
+  const { pg, user, fake, service, app } = await setup()
+  await request(app).put('/push/phone').send({ id: FID }).expect(200)
+  const announcementId = await publishAnnouncement(pg)
+  await insertNotice(pg, { userId: user.userId, sourceType: 'Announcement', sourceId: announcementId, notificationTimestamp: await afterRegistration(pg, '-1 minute'), deliveredAt: await afterRegistration(pg, '1 minute') })
+  assert.equal((await service.deliver(later(10))).sent, 0)
+  assert.equal(fake.calls.length, 0)
+  assert.equal((await pg.query('SELECT 1 FROM phone_push_deliveries')).rows.length, 0)
+})
+
+test('rules: id shape and one combined push per kind, announcements never mixed in', () => {
+  assert.equal(validPhonePushId(FID), true)
+  for (const bad of ['', 'short', 'has space in it', 'x'.repeat(513), 12345678, null]) assert.equal(validPhonePushId(bad), false, String(bad))
+  assert.deepEqual(groupForSend([]), [])
+  assert.deepEqual(groupForSend(['due_soon', 'due_soon']), [{ type: 'due_soon', count: 2 }])
+  assert.deepEqual(groupForSend(['due_soon', 'fine', 'announcement']), [{ type: 'updates', count: 2 }, { type: 'announcement', count: 1 }])
+  assert.deepEqual(groupForSend(Array(1200).fill('overdue')), [{ type: 'overdue', count: 999 }])
+})
+
+test('the transport refuses any host but Google OAuth and FCM, before any network use', async () => {
+  for (const url of ['https://evil.example/token', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.example/x']) {
+    await assert.rejects(httpsTransport(url, { method: 'POST', headers: {}, body: '' }), /Push service unavailable/, url)
+  }
+})
