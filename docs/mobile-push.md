@@ -29,10 +29,30 @@ Draft for review on branch `feat/phone-push`, based on `main`, independent of PR
 
 **Privacy.** The payload carries only a category code and a count. No FCM id, token, access token or message text appears in a log line, an error message or a job result.
 
+**FCM replies.** The sender keeps its OAuth access token in memory until 5 minutes before it expires (one token request per hour per warm instance), and on a 401 from `messages:send` drops it and retries once. What `phone-push` does with each reply:
+
+| FCM reply | Delivery row | Phone |
+| --- | --- | --- |
+| 2xx | Accepted | stays active |
+| 404 with `UNREGISTERED`, 403 `SENDER_ID_MISMATCH` | Retired | made inactive |
+| 400 `INVALID_ARGUMENT` | Failed (no retry) | stays active |
+| 404 without `UNREGISTERED` (for example a wrong `FCM_PROJECT_ID`) | Pending, backoff | stays active |
+| 401 after the one retry, 429, 500, 503, timeout, failed token exchange | Pending, backoff; Failed after 5 attempts | stays active |
+
+Only the two reasons that prove a phone is gone retire it, so a configuration mistake cannot deactivate every registration. Errors and job results hold no id, token, key or provider text.
+
+**Manual spike sender** (used by the device spike in plan 10-05; sends one real message, touches no database):
+
+```
+FCM_PROJECT_ID=<project> FCM_SERVICE_ACCOUNT_FILE=<path to the key, outside any repo>   node apps/api/scripts/send-test-phone-push.ts --id-file <file holding the phone's id> [--type reservation_ready] [--count 1] [--field fid|token]
+```
+
+It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it without arguments to see the usage line (exit 1).
+
 ## Implementation tracking
 
 - [x] 10-01 Tracer: migration, rules, FCM sender, `PUT /push/phone`, `phone-push` job, PGlite tests (announcements only)
-- [ ] 10-03 Access-token cache, FCM reply handling, retire on unregistered id
+- [x] 10-03 Access-token cache, FCM reply handling, retire on unregistered id
 - [ ] 10-04 Quiet hours, combined pushes, `GET` and `DELETE` routes
 - [ ] 10-06 The other six category mappings
 - [ ] 10-08 Session-end paths drop the registration
@@ -41,3 +61,4 @@ Draft for review on branch `feat/phone-push`, based on `main`, independent of PR
 
 - 2026-11-24: planned (Phase 10 of the STI ILMS Mobile app).
 - 2026-11-25: contract approved (option-a). Migration renumbered 087 to 089 because 087 and 088 landed on `main`. Tracer built: announcements only, one phone, one request, proven on PGlite.
+- 2026-11-25: FCM reply handling (10-03): token cache, one retry on 401, retire only on UNREGISTERED or SENDER_ID_MISMATCH, manual `send-test-phone-push` script, env example entries.
