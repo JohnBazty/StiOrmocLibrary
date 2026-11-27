@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { Button, FieldTooltip, LumoDialog, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
-import { attendanceApi, type LibraryEvent, type OperationalState } from './attendance-api'
+import { attendanceApi, type AttendancePurposeOption, type LibraryEvent, type OperationalState } from './attendance-api'
 import { RefreshButton } from '../../components/RefreshButton'
 
 const time = (v: string | null) =>
@@ -68,14 +68,25 @@ export function LibraryOperationsPanel({
   const [cancel, setCancel] = useState<LibraryEvent | null>(null)
   const [minutes, setMinutes] = useState('5')
   const [policyOpen, setPolicyOpen] = useState(false)
+  const [purposesOpen, setPurposesOpen] = useState(false)
+  const [purposes, setPurposes] = useState<AttendancePurposeOption[]>([])
+  const [newPurposeName, setNewPurposeName] = useState('')
+  const [newPurposeKind, setNewPurposeKind] = useState<'General' | 'Borrowing' | 'Printing'>('General')
   const [eventDrawerOpen, setEventDrawerOpen] = useState(!collapseEventForm)
   const { ask, dialog: confirmSave } = useConfirmSave()
 
   const load = useCallback(async () => {
     try {
-      const [s, e] = await Promise.all([attendanceApi.state(), attendanceApi.events()])
+      const [s, e, p] = await Promise.all([
+        attendanceApi.state(),
+        attendanceApi.events(),
+        typeof attendanceApi.purposes === 'function'
+          ? attendanceApi.purposes().catch(() => [] as AttendancePurposeOption[])
+          : Promise.resolve([] as AttendancePurposeOption[]),
+      ])
       setState(s)
       setEvents(e)
+      if (p.length) setPurposes(p)
       setError('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load library operations.')
@@ -220,6 +231,7 @@ export function LibraryOperationsPanel({
               className="sl-input mt-1"
               type="datetime-local"
               required
+              min={!edit ? localInput(new Date().toISOString()) : undefined}
               value={form.startsAt}
               onChange={e => patchForm({ startsAt: e.target.value })}
             />
@@ -230,6 +242,7 @@ export function LibraryOperationsPanel({
               className="sl-input mt-1"
               type="datetime-local"
               required
+              min={form.startsAt || (!edit ? localInput(new Date().toISOString()) : undefined)}
               value={form.endsAt}
               onChange={e => patchForm({ endsAt: e.target.value })}
             />
@@ -325,12 +338,107 @@ export function LibraryOperationsPanel({
             <Button variant="secondary" size="sm" onClick={() => setPolicyOpen(v => !v)}>
               Attendance cutoff settings
             </Button>
+            <Button variant="secondary" size="sm" onClick={() => setPurposesOpen(v => !v)}>
+              {purposesOpen ? 'Hide library purposes' : 'Library purposes'}
+            </Button>
             {collapseEventForm ? (
               <Button variant="secondary" size="sm" onClick={() => setEventDrawerOpen(v => !v)}>
                 {eventDrawerOpen ? 'Hide event scheduler' : 'Schedule class, meeting or seminar'}
               </Button>
             ) : null}
           </div>
+
+          {purposesOpen ? (
+            <div className="mt-3 space-y-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3.5">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-[200px] flex-1 text-xs font-semibold text-[var(--sl-text-secondary)]">
+                  Add attendance purpose
+                  <input
+                    className="sl-input mt-1"
+                    maxLength={80}
+                    placeholder="Example: Group study"
+                    value={newPurposeName}
+                    onChange={(event) => setNewPurposeName(event.target.value)}
+                  />
+                </label>
+                <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
+                  Service type
+                  <select
+                    className="sl-input mt-1"
+                    value={newPurposeKind}
+                    onChange={(event) => setNewPurposeKind(event.target.value as 'General' | 'Borrowing' | 'Printing')}
+                  >
+                    <option value="General">General (counts seat)</option>
+                    <option value="Borrowing">Borrowing</option>
+                    <option value="Printing">Printing (service-only)</option>
+                  </select>
+                </label>
+                <Button
+                  size="sm"
+                  disabled={busy || !newPurposeName.trim()}
+                  onClick={() =>
+                    void (async () => {
+                      setBusy(true)
+                      setError('')
+                      try {
+                        const updated = await attendanceApi.savePurpose(null, {
+                          name: newPurposeName.trim(),
+                          serviceKind: newPurposeKind,
+                          countsSeat: newPurposeKind !== 'Printing',
+                          isActive: true,
+                        })
+                        setPurposes(updated)
+                        setNewPurposeName('')
+                      } catch (cause) {
+                        setError(cause instanceof Error ? cause.message : 'Unable to save attendance purpose.')
+                      } finally {
+                        setBusy(false)
+                      }
+                    })()
+                  }
+                >
+                  Add purpose
+                </Button>
+              </div>
+              {purposes.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {purposes.map((purpose) => (
+                    <button
+                      key={purpose.purposeId}
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void (async () => {
+                          setBusy(true)
+                          setError('')
+                          try {
+                            const updated = await attendanceApi.savePurpose(purpose.purposeId, {
+                              name: purpose.name,
+                              serviceKind: purpose.serviceKind,
+                              countsSeat: purpose.countsSeat,
+                              isActive: !purpose.isActive,
+                            })
+                            setPurposes(updated)
+                          } catch (cause) {
+                            setError(cause instanceof Error ? cause.message : 'Unable to update purpose.')
+                          } finally {
+                            setBusy(false)
+                          }
+                        })()
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        purpose.isActive
+                          ? 'border-[#0b5ea2]/30 bg-[#0b5ea2]/10 text-[#0b5ea2] dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-200'
+                          : 'border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-muted)] line-through'
+                      }`}
+                    >
+                      {purpose.name} · {purpose.isActive ? 'Active' : 'Inactive'}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {policyOpen ? (
             <UnsavedGuard className="contents" cleanOnSubmit>
@@ -404,7 +512,23 @@ export function LibraryOperationsPanel({
                   </p>
                 </div>
                 {manage && e.lifecycle_status === 'Active' ? (
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void act(() => attendanceApi.extendEvent(e.event_id, 30, e.row_version))}
+                    >
+                      +30m extend
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void act(() => attendanceApi.endEventEarly(e.event_id, e.row_version))}
+                    >
+                      End now
+                    </Button>
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => beginEdit(e)}>
                       Edit event
                     </Button>

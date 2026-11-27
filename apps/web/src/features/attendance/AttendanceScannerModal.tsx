@@ -39,6 +39,55 @@ export function AttendanceScannerModal({
   const [scan, setScan] = useState<AttendanceConfirmationRequest | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [purposeOptions, setPurposeOptions] = useState<string[]>([
+    'Library Visit',
+    'Study',
+    'Research',
+    'Book Borrowing',
+    'Printing',
+    'Photocopy',
+  ])
+  const [deskPurpose, setDeskPurpose] = useState('Library Visit')
+
+  useEffect(() => {
+    if (!open || typeof attendanceApi.purposes !== 'function') return
+    let active = true
+    void attendanceApi
+      .purposes()
+      .then((list) => {
+        if (!active) return
+        const names = list.filter((p) => p.isActive).map((p) => p.name)
+        if (names.length) {
+          setPurposeOptions(names)
+          setDeskPurpose((prev) => (names.includes(prev) ? prev : names[0]))
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [open])
+
+  const staffConfirmAtDesk = async () => {
+    if (!scan || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const updated = await attendanceApi.staffConfirmScan(
+        scan.confirmationId,
+        scan.action === 'Entry' ? deskPurpose : '',
+      )
+      setScan(updated)
+      if (updated.state === 'Confirmed') {
+        notifyAttendanceUpdated()
+        callback.current?.()
+      }
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const stop = useCallback(async () => {
     const instance = scanner.current
@@ -316,18 +365,50 @@ export function AttendanceScannerModal({
               </h3>
 
               {isPending ? (
-                <div className="space-y-1 text-sm opacity-90">
-                  <p className="leading-6">
-                    Ask the visitor to open their library account. The confirmation appears automatically. Attendance is recorded after they confirm.
-                  </p>
-                  <p className="text-xs font-semibold opacity-80">
-                    Expires at{' '}
-                    {new Date(scan.expiresAt).toLocaleTimeString('en-PH', {
-                      timeZone: 'Asia/Manila',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-                  </p>
+                <div className="space-y-3 text-sm opacity-95">
+                  <div className="space-y-1">
+                    <p className="leading-6">
+                      Ask the visitor to open their library account. The confirmation appears automatically. Attendance is recorded after they confirm.
+                    </p>
+                    <p className="text-xs font-semibold opacity-80">
+                      Expires at{' '}
+                      {new Date(scan.expiresAt).toLocaleTimeString('en-PH', {
+                        timeZone: 'Asia/Manila',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] p-3 text-[var(--sl-text)]">
+                    <p className="text-xs font-bold text-[var(--sl-text-header)]">
+                      Visitor has no mobile device? Confirm at desk
+                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+                      {scan.action === 'Entry'
+                        ? 'Choose the visitor’s purpose below and record their library entry on their behalf.'
+                        : 'Record the visitor’s library exit directly from this desk.'}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {scan.action === 'Entry' ? (
+                        <select
+                          aria-label="Visitor purpose (no mobile device)"
+                          value={deskPurpose}
+                          disabled={busy}
+                          onChange={(event) => setDeskPurpose(event.target.value)}
+                          className="sl-input min-w-[180px] flex-1"
+                        >
+                          {purposeOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                      <Button size="sm" disabled={busy} onClick={() => void staffConfirmAtDesk()}>
+                        {scan.action === 'Entry' ? 'Confirm entry at desk' : 'Confirm exit at desk'}
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               ) : null}
 

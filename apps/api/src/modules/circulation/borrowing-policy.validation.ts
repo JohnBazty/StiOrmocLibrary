@@ -141,8 +141,15 @@ export function validatePublishBorrowingPolicy(body: unknown): PublishBorrowingP
   const input = asObject(body)
   const [borrowOpensAt, borrowClosesAt] = deskWindow(input.borrowOpensAt, input.borrowClosesAt, 'borrow', 'Borrowing')
   const [returnOpensAt, returnClosesAt] = deskWindow(input.returnOpensAt, input.returnClosesAt, 'return', 'Returning')
+  const borrowGracePeriodMinutes = input.borrowGracePeriodMinutes === undefined && input.borrow_grace_period_minutes === undefined
+    ? 0
+    : requirePositiveInt(input.borrowGracePeriodMinutes ?? input.borrow_grace_period_minutes, 'borrowGracePeriodMinutes', 0, 1440)
+  const returnGracePeriodMinutes = input.returnGracePeriodMinutes === undefined && input.return_grace_period_minutes === undefined
+    ? 0
+    : requirePositiveInt(input.returnGracePeriodMinutes ?? input.return_grace_period_minutes, 'returnGracePeriodMinutes', 0, 1440)
   return {
     borrowOpensAt, borrowClosesAt, returnOpensAt, returnClosesAt,
+    borrowGracePeriodMinutes, returnGracePeriodMinutes,
     effectiveOn: requireDate(input.effectiveOn ?? input.effective_on, 'effectiveOn'),
     studentMaxActiveBooks: requirePositiveInt(input.studentMaxActiveBooks ?? input.student_max_active_books, 'studentMaxActiveBooks', 1, 20),
     facultyMaxActiveBooks: optionalUnlimitedInt(input.facultyMaxActiveBooks ?? input.faculty_max_active_books, 'facultyMaxActiveBooks', 1, 100),

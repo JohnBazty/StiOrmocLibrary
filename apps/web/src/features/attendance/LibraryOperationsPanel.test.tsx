@@ -13,10 +13,10 @@ it('Librarian enters the seats an event uses; the remaining seats are worked out
  api.state.mockResolvedValue({state:'Open',current:1,serviceVisits:2,available:79,capacity:80,baseCapacity:80,cutoffAt:'2026-10-12T18:55:00+08:00',closesAt:'2026-10-12T19:00:00+08:00',allowWalkIns:true,allowBorrowing:true,allowPrinting:true,policy:{version:1,preclosingMinutes:5}})
  render(<LibraryOperationsPanel manage/>);await screen.findByLabelText('Event title')
  await screen.findByText(/seats occupied/)
- for(const [label,value] of [['Event title','Seminar'],['Affected space','Reading area'],['Seats this event uses','68'],['Starts at (Manila)','2026-10-12T09:00'],['Ends at (Manila)','2026-10-12T10:00']])fireEvent.change(screen.getByLabelText(label),{target:{value}})
+ for(const [label,value] of [['Event title','Seminar'],['Affected space','Reading area'],['Seats this event uses','68'],['Starts at (Manila)','2027-10-12T09:00'],['Ends at (Manila)','2027-10-12T10:00']])fireEvent.change(screen.getByLabelText(label),{target:{value}})
  expect(screen.getByText('12 of 80 library seats remain for regular visitors while it runs.')).toBeTruthy()
  fireEvent.click(screen.getByRole('button',{name:'Schedule event'}));fireEvent.click(await screen.findByRole('button',{name:'Yes, save'}));await waitFor(()=>expect(api.saveEvent).toHaveBeenCalled())
- expect(api.saveEvent.mock.calls[0][1]).toMatchObject({capacity:12,startsAt:'2026-10-12T09:00:00+08:00',allowWalkIns:false,allowBorrowing:true,allowPrinting:true})
+ expect(api.saveEvent.mock.calls[0][1]).toMatchObject({capacity:12,startsAt:'2027-10-12T09:00:00+08:00',allowWalkIns:false,allowBorrowing:true,allowPrinting:true})
 })
 it('asks to confirm a cancellation in a modal dialog before cancelling the event',async()=>{
  const event={event_id:7,title:'Seminar',event_kind:'Event',space_name:'Reading area',starts_at:'2026-10-12T09:00:00+08:00',ends_at:'2026-10-12T10:00:00+08:00',seat_capacity:12,allow_walk_ins:false,allow_borrowing:true,allow_printing:true,lifecycle_status:'Active',row_version:3}

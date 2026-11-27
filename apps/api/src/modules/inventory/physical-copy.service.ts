@@ -545,3 +545,26 @@ export async function bulkRemovePhysicalCopies(
     connection.release()
   }
 }
+
+export async function updateTitleBorrowLimit(database: Pool = db, titleIdValue: unknown, bodyValue: unknown) {
+  const titleId = Number(titleIdValue)
+  if (!Number.isSafeInteger(titleId) || titleId < 1) {
+    throw new HttpError(422, 'INVALID_TITLE_ID', 'Title ID must be a positive integer.')
+  }
+  const body = bodyValue && typeof bodyValue === 'object' ? bodyValue as Record<string, unknown> : {}
+  const raw = body.maxBorrowableCopies
+  let limit: number | null = null
+  if (raw !== null && raw !== undefined && raw !== '') {
+    const parsed = Number(raw)
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 500) {
+      throw new HttpError(422, 'INVALID_BORROW_LIMIT', 'Borrowable copy limit must be a whole number from 1 to 500, or blank for unlimited.')
+    }
+    limit = parsed
+  }
+  const [result] = await database.execute<ResultSetHeader>(
+    'UPDATE titles SET max_borrowable_copies = ?, updated_at = NOW() WHERE title_id = ?',
+    [limit, titleId],
+  )
+  if (!result.affectedRows) throw new HttpError(404, 'TITLE_NOT_FOUND', 'The requested catalog title does not exist.')
+  return { titleId, maxBorrowableCopies: limit }
+}

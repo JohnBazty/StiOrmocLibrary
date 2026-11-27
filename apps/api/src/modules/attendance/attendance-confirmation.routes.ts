@@ -17,6 +17,7 @@ export function createAttendanceConfirmationRouters(service=attendanceConfirmati
     message:{success:false,code:'ATTENDANCE_SCAN_RATE_LIMIT',message:'Too many scans. Wait a moment before scanning again.'}})
   scanner.post('/',limit,handle((req,res)=>service.create(actor(res),req.body)))
   scanner.get('/:id',handle((req,res)=>service.read(actor(res),req.params.id)))
+  scanner.post('/:id/staff-confirm',limit,handle((req,res)=>service.staffConfirm(actor(res),req.params.id,req.body)))
   scanner.post('/:id/cancel',limit,handle((req,res)=>service.cancel(actor(res),req.params.id,true)))
   user.get('/pending',handle((_req,res)=>service.pending(actor(res))))
   user.post('/:id/confirm',limit,handle((req,res)=>service.confirm(actor(res),req.params.id,req.body)))

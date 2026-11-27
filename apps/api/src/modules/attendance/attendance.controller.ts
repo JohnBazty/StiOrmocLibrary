@@ -24,8 +24,12 @@ export const attendanceController={
  capacity:handle(async(_req,res)=>{res.json({success:true,data:await attendanceOperations.state()})}),
  state:handle(async(_req,res)=>{res.json({success:true,data:await attendanceOperations.state()})}),
  events:handle(async(_req,res)=>{res.json({success:true,data:await attendanceOperations.events()})}),
+ purposes:handle(async(_req,res)=>{res.json({success:true,data:await attendanceOperations.purposes()})}),
+ savePurpose:handle(async(req,res)=>{const id=req.params.id==null?null:Number(req.params.id);if(id!==null&&(!Number.isSafeInteger(id)||id<1))throw new HttpError(422,'ATTENDANCE_PURPOSE_INVALID','Choose a valid purpose.');res.json({success:true,data:await attendanceOperations.savePurpose(actor(res).accountId!,id,req.body)})}),
  policy:handle(async(req,res)=>{res.json({success:true,data:await attendanceOperations.configure(actor(res).accountId!,req.body)})}),
  saveEvent:handle(async(req,res)=>{const id=req.params.id==null?null:Number(req.params.id);if(id!==null&&(!Number.isSafeInteger(id)||id<1))throw new HttpError(422,'EVENT_ID_INVALID','Choose a valid event.');res.json({success:true,data:await attendanceOperations.saveEvent(actor(res).accountId!,id,req.body)})}),
+ endEventEarly:handle(async(req,res)=>{const id=Number(req.params.id),version=Number(req.body?.version);if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(version)||version<1)throw new HttpError(422,'EVENT_ID_INVALID','Choose a valid event and version.');res.json({success:true,data:await attendanceOperations.endEventEarly(actor(res).accountId!,id,version)})}),
+ extendEvent:handle(async(req,res)=>{const id=Number(req.params.id),version=Number(req.body?.version);if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(version)||version<1)throw new HttpError(422,'EVENT_ID_INVALID','Choose a valid event and version.');res.json({success:true,data:await attendanceOperations.extendEvent(actor(res).accountId!,id,req.body?.minutes,version)})}),
  cancelEvent:handle(async(req,res)=>{const id=Number(req.params.id),version=Number(req.body?.version);if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(version)||version<1)throw new HttpError(422,'EVENT_ID_INVALID','Choose a valid event and version.');res.json({success:true,data:await attendanceOperations.cancelEvent(actor(res).accountId!,id,version)})}),
  updateCapacity:handle(async(req,res)=>{res.json({success:true,message:'Library capacity updated.',data:await attendanceService.updateCapacity(actor(res),req.body)})}),
 }

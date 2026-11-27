@@ -28,6 +28,8 @@ export type BorrowingPolicyVersion = {
   borrowClosesAt?: string | null
   returnOpensAt?: string | null
   returnClosesAt?: string | null
+  borrowGracePeriodMinutes?: number
+  returnGracePeriodMinutes?: number
   changeReason: string
   createdByUserId: number | null
   createdAt: string
@@ -60,6 +62,8 @@ export type PublishBorrowingPolicyInput = {
   borrowClosesAt: string | null
   returnOpensAt: string | null
   returnClosesAt: string | null
+  borrowGracePeriodMinutes?: number
+  returnGracePeriodMinutes?: number
   changeReason: string
   materialRules: BorrowingPolicyMaterialRule[]
 }

@@ -23,6 +23,7 @@ export const enhancedCatalog={
  detail:(id:number)=>enhancedRequest<CatalogRecord>(`/api/public/catalog/titles/${id}`),
  moveCopies:(body:{kind:'Book'|'Research/Thesis';copyIds:number[];locationId:number;shelfColumn:number;shelfRow:number})=>send<{moved:number}>('/copies/move',body),
  addTitleCopies:(titleId:number,body:{quantity:number;locationId?:number;shelfLocation?:string;shelfColumn?:number;shelfRow?:number})=>enhancedRequest<{titleId:number;addedCount:number;copies:Array<{physicalCopyId:number;accessionNumber:string;barcode:string;shelfLocation:string}>}>(`/api/inventory/titles/${titleId}/copies`,{method:'POST',body:JSON.stringify(body)}),
+ setTitleBorrowLimit:(titleId:number,maxBorrowableCopies:number|null)=>enhancedRequest<{titleId:number;maxBorrowableCopies:number|null}>(`/api/inventory/titles/${titleId}/borrow-limit`,{method:'PATCH',body:JSON.stringify({maxBorrowableCopies})}),
  bulkRemoveCopies:(body:{copyIds:number[];reason?:string})=>enhancedRequest<{deletedIds:number[];archivedIds:number[];deletedCount:number;archivedCount:number}>('/api/inventory/copies/bulk-remove',{method:'POST',body:JSON.stringify(body)}),
  restoreCopies:(body:{kind:'Book'|'Research/Thesis';titleId?:number;copyIds?:number[];locationId?:number;shelfColumn?:number;shelfRow?:number})=>send<{restored:number}>('/copies/restore',body),
  saveDetails:(id:number,body:unknown)=>send<CatalogRecord>(`/titles/${id}/details`,body,'PUT'),

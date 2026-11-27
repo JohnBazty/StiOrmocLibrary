@@ -128,6 +128,25 @@ export function createAttendanceConfirmationService(pool:Pool=db,clock=()=>new D
         return details(q,row)
       })
     },
+    async staffConfirm(actor:number,confirmationId:unknown,body:unknown){
+      const b=input(body,['purpose'])
+      return transaction(async q=>{
+        const row=await owned(q,actor,confirmationId,true)
+        if(row.status==='Confirmed')return details(q,row)
+        if(row.status!=='Pending')throw failure('ATTENDANCE_REQUEST_CLOSED','This request ended. Scan the visitor again.')
+        const [credentials]=await q.execute<RowDataPacket[]>(`SELECT c.credential_id,c.public_id,c.secret_hash,c.credential_status,c.issued_at,c.last_used_at,${visitorFields}
+          FROM attendance_qr_credentials c JOIN users u ON u.user_id=c.user_id WHERE c.credential_id=? AND c.user_id=? FOR UPDATE OF c`,[row.credential_id,row.user_id])
+        const c=credentials[0]
+        if(!c||c.credential_status!=='Active'||c.account_status!=='Active'||digest(c.secret_hash)!==row.credential_fingerprint)throw failure('ATTENDANCE_QR_REVOKED','This visitor QR changed. Scan it again.',422)
+        const purpose=row.action==='Entry'?String(b.purpose??'').trim():''
+        if(row.action==='Entry'&&!purpose)throw failure('ATTENDANCE_PURPOSE_REQUIRED','Choose the purpose of the visit.',422)
+        const visitor={credentialId:Number(c.credential_id),userId:Number(c.user_id),publicId:String(c.public_id),schoolId:String(c.school_id),name:String(c.full_name),role:String(c.user_role),program:c.course_or_strand??null,section:c.section??null,issuedAt:c.issued_at,lastUsedAt:c.last_used_at,purpose:null}
+        const result=await operations.recordConfirmedScan(q,actor,{purpose,expected_action:String(row.action),expected_visit_id:row.expected_log_id==null?null:Number(row.expected_log_id)},visitor,String(row.confirmation_id),String(row.payload_digest))
+        await q.execute("UPDATE attendance_confirmation_requests SET status='Confirmed',selected_purpose=?,result=?::jsonb,completed_at=? WHERE confirmation_id=?::uuid",[purpose||result.attendance.purpose,JSON.stringify(result),clock(),row.confirmation_id])
+        row.status='Confirmed';row.result=result;row.selected_purpose=purpose||result.attendance.purpose
+        return details(q,row)
+      })
+    },
   }
 }
 export const attendanceConfirmations=createAttendanceConfirmationService()

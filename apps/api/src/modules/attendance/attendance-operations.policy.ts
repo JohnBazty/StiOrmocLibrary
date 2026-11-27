@@ -4,11 +4,12 @@ import { manilaDate, manilaInstant } from './attendance-intervals.ts'
 
 export type OperationalEvent = {event_id:number;title:string;event_kind:string;space_name:string;starts_at:string;ends_at:string;seat_capacity:number;allow_walk_ins:boolean;allow_borrowing:boolean;allow_printing:boolean;row_version:number}
 export type AttendancePolicy = {servicePurposes:string[];preclosingMinutes:number|null;configured:boolean;version:number}
-export function parseOperationalEvent(value:unknown) {
+export function parseOperationalEvent(value:unknown, options?: { isNew?: boolean; now?: Date }) {
  const b=(value&&typeof value==='object'?value:{}) as Record<string,unknown>
  const title=String(b.title??'').trim(),space=String(b.spaceName??'').trim(),kind=String(b.kind??''),start=new Date(String(b.startsAt??'')),end=new Date(String(b.endsAt??'')),capacity=Number(b.capacity)
  if(!title||title.length>150||!space||space.length>150||!['Class','Meeting','Seminar'].includes(kind))throw new HttpError(422,'EVENT_INVALID','Enter an event title, affected space and valid event type.')
  if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||!/[zZ]|[+-]\d\d:\d\d$/.test(String(b.startsAt))||!/[zZ]|[+-]\d\d:\d\d$/.test(String(b.endsAt)))throw new HttpError(422,'EVENT_TIME_INVALID','Enter valid event start/end times with a timezone.')
+ if(options?.isNew&&options.now&&start.getTime()<options.now.getTime()-60_000)throw new HttpError(422,'EVENT_START_IN_PAST','Event start time cannot be in the past. Choose a current or future time.')
  if(!Number.isSafeInteger(capacity)||capacity<0||capacity>5000)throw new HttpError(422,'EVENT_CAPACITY_INVALID','Enter remaining seat capacity from 0 to 5000.')
  for(const flag of ['allowWalkIns','allowBorrowing','allowPrinting'])if(typeof b[flag]!=='boolean')throw new HttpError(422,'EVENT_SERVICES_REQUIRED','Specify each permitted service.')
  if(b.version!==undefined&&(!Number.isSafeInteger(Number(b.version))||Number(b.version)<1))throw new HttpError(422,'EVENT_VERSION_INVALID','Refresh the event before saving.')

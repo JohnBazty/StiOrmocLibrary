@@ -36,6 +36,8 @@ function mapVersion(row: RowDataPacket, materialRules: BorrowingPolicyMaterialRu
     borrowClosesAt: row.borrow_closes_at ? sqlTime(row.borrow_closes_at).slice(0, 5) : null,
     returnOpensAt: row.return_opens_at ? sqlTime(row.return_opens_at).slice(0, 5) : null,
     returnClosesAt: row.return_closes_at ? sqlTime(row.return_closes_at).slice(0, 5) : null,
+    borrowGracePeriodMinutes: Number(row.borrow_grace_period_minutes ?? 0),
+    returnGracePeriodMinutes: Number(row.return_grace_period_minutes ?? 0),
     maxRenewals: Number(row.max_renewals),
     renewalExtensionDays: Number(row.renewal_extension_days),
     facultyMaxRenewals: row.faculty_max_renewals == null ? null : Number(row.faculty_max_renewals),
@@ -131,8 +133,9 @@ export function createBorrowingPolicyRepository(database: Pool = db) {
            block_renewal_if_overdue, block_renewal_if_unpaid_fines, block_renewal_if_reserved,
            long_overdue_after_days, change_reason, created_by_user_id,
            borrow_opens_at, borrow_closes_at, return_opens_at, return_closes_at,
-           faculty_max_renewals, faculty_renewal_extension_days
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           faculty_max_renewals, faculty_renewal_extension_days,
+           borrow_grace_period_minutes, return_grace_period_minutes
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.effectiveOn,
           input.studentMaxActiveBooks,
@@ -155,6 +158,8 @@ export function createBorrowingPolicyRepository(database: Pool = db) {
           input.returnClosesAt,
           input.facultyMaxRenewals,
           input.facultyRenewalExtensionDays,
+          input.borrowGracePeriodMinutes,
+          input.returnGracePeriodMinutes,
         ],
       )
       const versionId = Number(insert.insertId)

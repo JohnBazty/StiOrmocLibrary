@@ -13,6 +13,7 @@ import {
   bulkUpdatePhysicalCopies,
   deletePhysicalCopy,
   updatePhysicalCopy,
+  updateTitleBorrowLimit,
 } from './physical-copy.service.ts'
 import { requireCatalogManager } from '../catalog/catalog.rbac.ts'
 import { changeAvailability, changeCondition, exportCsv, exportPdf, getCopies, getSummary, scanBarcode } from './inventory.controller.ts'
@@ -30,6 +31,19 @@ inventoryRouter.patch('/copies/availability', requireCatalogManager, validateAva
 inventoryRouter.get('/export.csv', requireCatalogManager, exportCsv)
 inventoryRouter.get('/export.pdf', requireCatalogManager, exportPdf)
 inventoryRouter.use('/thesis', thesisInventoryRouter)
+
+inventoryRouter.patch('/titles/:titleId/borrow-limit', requireCatalogManager, async (request, response, next) => {
+  try {
+    const result = await updateTitleBorrowLimit(undefined, request.params.titleId, request.body)
+    return response.json({
+      success: true,
+      message: result.maxBorrowableCopies === null
+        ? 'Per-book borrowable copy limit cleared (all available copies borrowable).'
+        : `Per-book borrowable copy limit set to ${result.maxBorrowableCopies}.`,
+      data: result,
+    })
+  } catch (error) { return next(error) }
+})
 
 inventoryRouter.post('/titles/:titleId/copies', requireCatalogManager, async (request, response, next) => {
   try {

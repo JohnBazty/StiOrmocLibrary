@@ -56,6 +56,8 @@ function toDto(version: BorrowingPolicyVersion, status: BorrowingPolicyDerivedSt
     borrowClosesAt: version.borrowClosesAt,
     returnOpensAt: version.returnOpensAt,
     returnClosesAt: version.returnClosesAt,
+    borrowGracePeriodMinutes: version.borrowGracePeriodMinutes,
+    returnGracePeriodMinutes: version.returnGracePeriodMinutes,
     changeReason: version.changeReason,
     createdByUserId: version.createdByUserId,
     createdAt: version.createdAt instanceof Date ? version.createdAt.toISOString() : String(version.createdAt),

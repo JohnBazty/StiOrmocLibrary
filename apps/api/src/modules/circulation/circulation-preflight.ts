@@ -30,6 +30,8 @@ export const LEGACY_BORROWING_POLICY: BorrowingPolicyVersion = {
   borrowClosesAt: null,
   returnOpensAt: null,
   returnClosesAt: null,
+  borrowGracePeriodMinutes: 0,
+  returnGracePeriodMinutes: 0,
   changeReason: 'Legacy baseline reflecting behavior before configurable borrowing policies.',
   createdByUserId: null,
   createdAt: '2000-01-01T00:00:00.000Z',

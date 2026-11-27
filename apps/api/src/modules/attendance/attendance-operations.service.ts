@@ -13,6 +13,50 @@ import { evaluateLibraryState, parseAttendancePolicy, parseOperationalEvent, typ
 type Query=Pick<PoolConnection,'execute'>
 async function rows(q:Query,sql:string,values:any[]=[]){const [r]=await q.execute<RowDataPacket[]>(sql,values);return r}
 const fail=(code:string,message:string,status=409)=>new HttpError(status,code,message)
+export async function completeExpiredEvents(q: Query, now = new Date()) {
+  try {
+    await q.execute(
+      `UPDATE library_operational_events
+          SET lifecycle_status = 'Completed', row_version = row_version + 1, updated_at = NOW()
+        WHERE lifecycle_status = 'Active' AND ends_at <= ?`,
+      [now],
+    )
+  } catch {
+    /* Read-only queries or older schemas fall back to dynamic status filtering. */
+  }
+}
+
+export async function listAttendancePurposes(q: Query) {
+  try {
+    const list = await rows(
+      q,
+      `SELECT purpose_id, name, counts_seat, service_kind, is_active, sort_order
+         FROM attendance_purposes
+        ORDER BY sort_order ASC, purpose_id ASC`,
+    )
+    if (list.length) {
+      return list.map((row) => ({
+        purposeId: Number(row.purpose_id),
+        name: String(row.name),
+        countsSeat: Boolean(row.counts_seat),
+        serviceKind: String(row.service_kind) as 'General' | 'Borrowing' | 'Printing',
+        isActive: Boolean(row.is_active),
+        sortOrder: Number(row.sort_order),
+      }))
+    }
+  } catch {
+    /* Fallback to built-in purposes before migration 090 is applied. */
+  }
+  return attendancePurposes.map((name, idx) => ({
+    purposeId: idx + 1,
+    name,
+    countsSeat: !['Printing', 'Photocopy'].includes(name),
+    serviceKind: (['Printing', 'Photocopy'].includes(name) ? 'Printing' : name === 'Book Borrowing' ? 'Borrowing' : 'General') as 'General' | 'Borrowing' | 'Printing',
+    isActive: true,
+    sortOrder: (idx + 1) * 10,
+  }))
+}
+
 export async function attendancePolicy(q:Query):Promise<AttendancePolicy>{
  const r=(await rows(q,'SELECT * FROM attendance_operation_settings WHERE settings_id=1'))[0]
  return {servicePurposes:r?.service_purposes??['Printing'],preclosingMinutes:r?.preclosing_minutes==null?null:Number(r.preclosing_minutes),configured:Boolean(r?.configured),version:Number(r?.row_version??1)}
@@ -100,9 +144,36 @@ export function createAttendanceOperations(pool:Pool=db,clock=()=>new Date()) {
  return {
   state:()=>libraryState(pool,clock()),
   recordConfirmedScan: (c:PoolConnection,actor:number,b:{purpose:string;expected_action:string;expected_visit_id:number|null},visitor:Awaited<ReturnType<typeof validateAttendanceCredential>>,request:string,digest:string)=>record(c,actor,b,visitor,request,digest,clock()),
-  async events(){return rows(pool,"SELECT * FROM library_operational_events ORDER BY starts_at DESC,event_id DESC LIMIT 100")},
+  async events(){
+    const now=clock()
+    await completeExpiredEvents(pool,now)
+    const list=await rows(pool,"SELECT * FROM library_operational_events ORDER BY starts_at DESC,event_id DESC LIMIT 100")
+    return list.map(ev=>ev.lifecycle_status==='Active'&&new Date(String(ev.ends_at)).getTime()<=now.getTime()?{...ev,lifecycle_status:'Completed'}:ev)
+  },
+  async purposes(){return listAttendancePurposes(pool)},
+  async savePurpose(actor:number,purposeId:number|null,body:unknown){
+    const b=(body&&typeof body==='object'?body:{}) as Record<string,unknown>
+    const name=String(b.name??'').trim().replace(/\s+/g,' ')
+    const serviceKind=String(b.serviceKind??'General')
+    const countsSeat=b.countsSeat===undefined?serviceKind!=='Printing':Boolean(b.countsSeat)
+    const isActive=b.isActive===undefined?true:Boolean(b.isActive)
+    if(!name||name.length>80)throw fail('ATTENDANCE_PURPOSE_INVALID','Enter a purpose name up to 80 characters.',422)
+    if(!['General','Borrowing','Printing'].includes(serviceKind))throw fail('ATTENDANCE_PURPOSE_INVALID','Choose a valid service type (General, Borrowing, or Printing).',422)
+    return transaction(async c=>{
+      await requireLibraryActor(c,actor,'library.manage')
+      if(purposeId){
+        const [r]=await c.execute<any>('UPDATE attendance_purposes SET name=?,counts_seat=?,service_kind=?,is_active=?,updated_at=NOW() WHERE purpose_id=?',[name,countsSeat,serviceKind,isActive,purposeId])
+        if(!r.affectedRows)throw fail('ATTENDANCE_PURPOSE_NOT_FOUND','Attendance purpose not found.',404)
+      }else{
+        await c.execute('INSERT INTO attendance_purposes(name,counts_seat,service_kind,is_active) VALUES (?,?,?,?)',[name,countsSeat,serviceKind,isActive])
+      }
+      return listAttendancePurposes(c)
+    })
+  },
   async configure(actor:number,body:unknown){const input=parseAttendancePolicy(body);return transaction(async c=>{await requireLibraryActor(c,actor,'library.manage');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');const [r]=await c.execute<any>('UPDATE attendance_operation_settings SET service_purposes=?::jsonb,preclosing_minutes=?,configured=TRUE,row_version=row_version+1,updated_by=?,updated_at=NOW() WHERE settings_id=1 AND row_version=?',[JSON.stringify(input.purposes),input.minutes,actor,input.version]);if(!r.affectedRows)throw fail('ATTENDANCE_POLICY_STALE','The policy changed. Refresh before saving.');return libraryState(c,clock())})},
-  async saveEvent(actor:number,eventId:number|null,body:unknown){const b=parseOperationalEvent(body);return transaction(async c=>{await requireLibraryActor(c,actor,'library.manage');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');if(eventId){const[r]=await c.execute<any>(`UPDATE library_operational_events SET title=?,event_kind=?,space_name=?,starts_at=?,ends_at=?,seat_capacity=?,allow_walk_ins=?,allow_borrowing=?,allow_printing=?,updated_by=?,row_version=row_version+1,updated_at=NOW() WHERE event_id=? AND row_version=? AND lifecycle_status='Active'`,[b.title,b.kind,b.space,b.start,b.end,b.capacity,b.allowWalkIns,b.allowBorrowing,b.allowPrinting,actor,eventId,b.version]);if(!r.affectedRows)throw fail('EVENT_STALE','The event changed. Refresh before saving.')}else await c.execute(`INSERT INTO library_operational_events(title,event_kind,space_name,starts_at,ends_at,seat_capacity,allow_walk_ins,allow_borrowing,allow_printing,created_by) VALUES (?,?,?,?,?,?,?,?,?,?)`,[b.title,b.kind,b.space,b.start,b.end,b.capacity,b.allowWalkIns,b.allowBorrowing,b.allowPrinting,actor]);return libraryState(c,clock())})},
+  async saveEvent(actor:number,eventId:number|null,body:unknown){const now=clock(),b=parseOperationalEvent(body,{isNew:!eventId,now});return transaction(async c=>{await requireLibraryActor(c,actor,'library.manage');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');await completeExpiredEvents(c,now);try{const activeTerm=(await rows(c,"SELECT scheduled_end_at FROM enrollment_semesters WHERE started_at IS NOT NULL AND ended_at IS NULL ORDER BY semester_id DESC LIMIT 1"))[0];if(activeTerm?.scheduled_end_at&&b.end.getTime()>new Date(String(activeTerm.scheduled_end_at)).getTime()){throw fail('EVENT_OUTSIDE_SEMESTER','Scheduled events must end within the active semester period.',422)}}catch(err){if(err instanceof HttpError)throw err}if(eventId){const[r]=await c.execute<any>(`UPDATE library_operational_events SET title=?,event_kind=?,space_name=?,starts_at=?,ends_at=?,seat_capacity=?,allow_walk_ins=?,allow_borrowing=?,allow_printing=?,updated_by=?,row_version=row_version+1,updated_at=NOW() WHERE event_id=? AND row_version=? AND lifecycle_status='Active'`,[b.title,b.kind,b.space,b.start,b.end,b.capacity,b.allowWalkIns,b.allowBorrowing,b.allowPrinting,actor,eventId,b.version]);if(!r.affectedRows)throw fail('EVENT_STALE','The event changed. Refresh before saving.')}else await c.execute(`INSERT INTO library_operational_events(title,event_kind,space_name,starts_at,ends_at,seat_capacity,allow_walk_ins,allow_borrowing,allow_printing,created_by) VALUES (?,?,?,?,?,?,?,?,?,?)`,[b.title,b.kind,b.space,b.start,b.end,b.capacity,b.allowWalkIns,b.allowBorrowing,b.allowPrinting,actor]);return libraryState(c,clock())})},
+  async endEventEarly(actor:number,eventId:number,version:number){const now=clock();return transaction(async c=>{await requireLibraryActor(c,actor,'library.manage');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');const[r]=await c.execute<any>("UPDATE library_operational_events SET ends_at=LEAST(ends_at,?),lifecycle_status='Completed',row_version=row_version+1,updated_by=?,updated_at=NOW() WHERE event_id=? AND row_version=? AND lifecycle_status='Active'",[now,actor,eventId,version]);if(!r.affectedRows)throw fail('EVENT_STALE','The event changed or already ended. Refresh before ending.');return libraryState(c,clock())})},
+  async extendEvent(actor:number,eventId:number,minutesValue:unknown,version:number){const minutes=Number(minutesValue);if(!Number.isSafeInteger(minutes)||minutes<5||minutes>480)throw fail('EVENT_EXTENSION_INVALID','Extend an event by 5 to 480 minutes.',422);return transaction(async c=>{await requireLibraryActor(c,actor,'library.manage');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');const[r]=await c.execute<any>("UPDATE library_operational_events SET ends_at=ends_at+(? * INTERVAL '1 minute'),row_version=row_version+1,updated_by=?,updated_at=NOW() WHERE event_id=? AND row_version=? AND lifecycle_status='Active'",[minutes,actor,eventId,version]);if(!r.affectedRows)throw fail('EVENT_STALE','The event changed or already ended. Refresh before extending.');return libraryState(c,clock())})},
   async cancelEvent(actor:number,eventId:number,version:number){return transaction(async c=>{await requireLibraryActor(c,actor,'library.manage');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');const[r]=await c.execute<any>("UPDATE library_operational_events SET lifecycle_status='Cancelled',row_version=row_version+1,updated_by=?,updated_at=NOW() WHERE event_id=? AND row_version=? AND lifecycle_status='Active'",[actor,eventId,version]);if(!r.affectedRows)throw fail('EVENT_STALE','The event changed. Refresh before cancelling.');return libraryState(c,clock())})},
   async resolve(actor:number,body:unknown){const b=(body??{}) as any;return transaction(async c=>{await requireLibraryActor(c,actor,'desk.operate');await rows(c,'SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');const visitor=await validateAttendanceCredential(c,b.qr_payload,false,clock());await closeAttendanceAtCutoff(c,clock());const open=(await rows(c,'SELECT log_id,attendance_date,time_in,reason_for_visit FROM attendance_logs WHERE user_id=? AND time_out IS NULL ORDER BY log_id DESC LIMIT 1',[visitor.userId]))[0]??null;return {visitor,openVisit:open,nextAction:open?'Exit':'Entry',purpose:visitor.purpose,occupancy:await libraryState(c,clock())}})},
   async scan(actor:number,body:unknown){const b=(body??{}) as any,request=String(b.request_id??''),payload=String(b.qr_payload??'').trim();if(!/^[A-Za-z0-9_-]{16,64}$/.test(request))throw fail('ATTENDANCE_REQUEST_ID_INVALID','A valid scan request ID is required.',422)

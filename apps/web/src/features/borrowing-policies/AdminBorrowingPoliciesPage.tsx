@@ -42,6 +42,8 @@ function fromVersion(version: BorrowingPolicyVersion | null): PublishBorrowingPo
     borrowClosesAt: version?.borrowClosesAt ?? null,
     returnOpensAt: version?.returnOpensAt ?? null,
     returnClosesAt: version?.returnClosesAt ?? null,
+    borrowGracePeriodMinutes: version?.borrowGracePeriodMinutes ?? 0,
+    returnGracePeriodMinutes: version?.returnGracePeriodMinutes ?? 0,
     changeReason: '',
     materialRules: version?.materialRules ?? [
       { materialType: 'Book', isBorrowable: true },
@@ -74,6 +76,7 @@ function PolicySummary({ policy }: { policy: BorrowingPolicyVersion }) {
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Student renewals</p><p className="mt-1 font-bold text-[#0b5ea2] dark:text-sky-300">{policy.maxRenewals} × {formatDays(policy.renewalExtensionDays)}</p></div>
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Faculty renewals</p><p className="mt-1 font-bold text-[#0b5ea2] dark:text-sky-300">{facultyRenewalsLabel}</p></div>
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Long overdue</p><p className="mt-1 font-bold text-[#0b5ea2] dark:text-sky-300">{policy.longOverdueAfterDays ?? 'Disabled'}</p></div>
+      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Grace periods</p><p className="mt-1 font-bold text-[#0b5ea2] dark:text-sky-300">Borrow {policy.borrowGracePeriodMinutes ?? 0}m · Return {policy.returnGracePeriodMinutes ?? 0}m</p></div>
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Materials</p><p className="mt-1 font-bold text-[#0b5ea2] dark:text-sky-300">{policy.materialRules.map((rule) => `${rule.materialType}: ${rule.isBorrowable ? 'borrowable' : 'denied'}`).join(' · ')}</p></div>
     </div>
   )
@@ -137,6 +140,8 @@ export function AdminBorrowingPoliciesPage() {
       ['Due cutoff', formatTime12(active.dueTimeCutoff), formatTime12(draft.dueTimeCutoff)],
       ['Borrowing hours', deskHours(active.borrowOpensAt, active.borrowClosesAt), deskHours(draft.borrowOpensAt, draft.borrowClosesAt)],
       ['Returning hours', deskHours(active.returnOpensAt, active.returnClosesAt), deskHours(draft.returnOpensAt, draft.returnClosesAt)],
+      ['Borrow grace period', `${active.borrowGracePeriodMinutes ?? 0} min`, `${draft.borrowGracePeriodMinutes} min`],
+      ['Return grace period', `${active.returnGracePeriodMinutes ?? 0} min`, `${draft.returnGracePeriodMinutes} min`],
       ['Max renewals', String(active.maxRenewals), String(draft.maxRenewals)],
       ['Renewal extension', String(active.renewalExtensionDays), String(draft.renewalExtensionDays)],
       ['Faculty max renewals', limitLabel(active.facultyMaxRenewals), limitLabel(draft.facultyMaxRenewals)],
@@ -271,6 +276,8 @@ export function AdminBorrowingPoliciesPage() {
               </div>
               <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Borrowing days<FieldTooltip label="Borrowing days help" text="Number of library operating days a borrower can keep a take-home book." /><input required type="number" min={1} max={60} value={draft.borrowingDays} onChange={(event) => editDraft({ ...draft, borrowingDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
               <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Long overdue after days<FieldTooltip label="Long overdue help" text="Days past due before a loan is escalated as a long-overdue case." /><input required type="number" min={1} max={365} value={draft.longOverdueAfterDays} onChange={(event) => editDraft({ ...draft, longOverdueAfterDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Borrow grace period (minutes)<FieldTooltip label="Borrow grace period help" text="Extra minutes allowed past the pickup window before a borrow request expires." /><input required type="number" min={0} max={1440} value={draft.borrowGracePeriodMinutes} onChange={(event) => editDraft({ ...draft, borrowGracePeriodMinutes: Number(event.target.value) })} className={`${field} mt-1`} /></label>
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Return grace period (minutes)<FieldTooltip label="Return grace period help" text="Extra minutes after due cutoff before overdue fines begin accruing." /><input required type="number" min={0} max={1440} value={draft.returnGracePeriodMinutes} onChange={(event) => editDraft({ ...draft, returnGracePeriodMinutes: Number(event.target.value) })} className={`${field} mt-1`} /></label>
               <div className="sm:col-span-2">
                 <div role="tablist" aria-label="Role policy limits" className="inline-flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
                   {(['Student', 'Faculty'] as const).map((role) => (

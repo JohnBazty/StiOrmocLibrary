@@ -12,6 +12,8 @@ import { CirculationReturnDialog } from './CirculationReturnDialog'
 
 import { attendanceApi, type OperationalState } from '../attendance/attendance-api'
 import { AttendanceScannerModal } from '../attendance/AttendanceScannerModal'
+import { OfflineQueueBanner } from './OfflineQueueBanner'
+import { enqueueOfflineTransaction } from './offline-circulation-queue'
 import { BORROWING_CLOSED, borrowingClosedMessage, checkoutBlockerLines } from './checkout-blockers'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 
@@ -222,7 +224,25 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
 
       }
 
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Confirmation failed. You may retry the same transaction.') }
+    } catch (reason) {
+      const isNetworkFailure =
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+        || (reason instanceof TypeError && /fetch|network/i.test(reason.message))
+      if (isNetworkFailure && !pickupContext && borrower && barcode && mode !== 'Return') {
+        const useManualId = manual || identityManual.current
+        enqueueOfflineTransaction({
+          requestId: key.current,
+          mode,
+          borrowerLabel: borrower.user.name,
+          ...(useManualId ? { schoolId: payload } : { borrowerPayload: payload }),
+          barcode,
+        })
+        setSuccess(`Offline mode: ${copy.copy.title} saved to offline queue (Pending sync) for ${borrower.user.name}.`)
+        setCopy(null); setBarcode(''); setSelectedRequest(null); key.current = ''
+      } else {
+        setError(reason instanceof Error ? reason.message : 'Confirmation failed. You may retry the same transaction.')
+      }
+    }
 
     finally { saving.current = false; setBusy(false) }
 
@@ -327,6 +347,7 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
       </div>
 
       <div className={dashboard ? 'p-4' : 'p-5 sm:p-6'}>
+        <OfflineQueueBanner onSynced={() => { onChanged(); void load() }} />
         {mode !== 'Return' ? <ol aria-label="Borrowing progress" className="mb-6 grid grid-cols-3 gap-2 border-b border-[#0b5ea2]/10 pb-5 dark:border-white/15">{['Borrower', 'Book', 'Confirm'].map((step, index) => <li key={step} aria-current={index === currentStep ? 'step' : undefined} className={`flex items-center gap-2 text-xs sm:text-sm ${index === currentStep ? 'font-bold' : 'opacity-65'}`}><span className={`flex size-7 shrink-0 items-center justify-center rounded-full ${index === currentStep ? 'bg-[#0b5ea2] text-white' : 'border border-[#0b5ea2]/20 dark:border-white/25'}`}>{index < currentStep ? <CheckCircle2 size={16} aria-label="Complete" /> : index + 1}</span>{step}</li>)}</ol> : null}
         {!pickupContext && !dashboard ? <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><p className={dashboard ? 'sr-only' : 'text-sm font-semibold'}>{manual ? mode === 'Return' ? 'Enter the barcode printed on the copy' : 'Enter details from the School ID and book label' : 'Scan a code or use the camera'}</p><Button variant="secondary" disabled={busy||Boolean(borrower)} aria-pressed={manual} onClick={()=>{reset();setManual(value=>!value);setSuccess('')}}>{manual?'Use scanner':'Enter manually'}</Button></div> : null}
 

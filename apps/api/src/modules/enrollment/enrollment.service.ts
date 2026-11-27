@@ -9,6 +9,7 @@ import QRCode from 'qrcode'
 import { libraryQrImageOptions } from '../attendance/attendance-qr-image.ts'
 import { existingAttendancePayload, issueAttendanceCredential } from '../attendance/attendance-credential.service.ts'
 import { inspectLateEnrollment, inspectReplacement, lateFingerprint, matchesReview, reviewChanged, reviewToken, rosterPreview } from './late-enrollment.ts'
+import { promoteYearLevel } from './student-promotion.ts'
 import { sendSchoolEmail } from '../auth/school-email.sender.ts'
 import { SYSTEM_SHORT_NAME } from '../../config/branding.ts'
 import { env } from '../../config/env.js'
@@ -343,7 +344,43 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
           if(role==='Student') await replenishRosterCredentials(q,Number(term.semester_id))
           return { alreadyUploaded:true, students:roster.rows.length, missingEmail:roster.warnings }
         }
-        await insertRosterStudents(q, save.insertId, roster.rows.map(row => row.data))
+        let promotedCount = 0
+        const studentsToInsert = roster.rows.map(row => ({ ...row.data }))
+        if (role === 'Student') {
+          const [prevRows] = await q.execute<RowDataPacket[]>(
+            `SELECT DISTINCT ON (r.school_id) r.school_id, r.year_level, s.academic_year
+               FROM enrollment_roster_students r
+               JOIN enrollment_roster_imports b USING(roster_id)
+               JOIN enrollment_semesters s USING(semester_id)
+              WHERE b.roster_role='Student' AND s.semester_id <> ?
+              ORDER BY r.school_id, s.created_at DESC, b.roster_id DESC`,
+            [term.semester_id],
+          )
+          const priorBySchoolId = new Map(prevRows.map(r => [String(r.school_id), { yearLevel: String(r.year_level ?? ''), academicYear: String(r.academic_year ?? '') }]))
+          for (const student of studentsToInsert) {
+            const prior = priorBySchoolId.get(student.schoolId)
+            if (!prior || !prior.yearLevel) continue
+            const sameYear = prior.academicYear === String(term.academic_year)
+            const needsPromotion = !sameYear && (!student.yearLevel || student.yearLevel.toLowerCase() === prior.yearLevel.toLowerCase())
+            if (!needsPromotion) continue
+            const outcome = promoteYearLevel(prior.yearLevel, false)
+            if (outcome?.promoted) {
+              student.yearLevel = outcome.nextYearLevel
+              promotedCount += 1
+            }
+          }
+        }
+        await insertRosterStudents(q, save.insertId, studentsToInsert)
+        if (role === 'Student' && promotedCount > 0) {
+          for (const student of studentsToInsert) {
+            if (!student.yearLevel) continue
+            await q.execute(
+              `UPDATE student_profiles sp SET year_level = ?, updated_at = NOW()
+                 FROM accounts a WHERE a.school_id = ? AND a.role = 'Student' AND sp.user_id = a.user_id`,
+              [student.yearLevel, student.schoolId],
+            )
+          }
+        }
         const [duplicates]=await q.execute<RowDataPacket[]>(`SELECT 1 FROM (${currentRosterSql}) r WHERE school_email IS NOT NULL
           GROUP BY LOWER(school_email) HAVING COUNT(*)>1 LIMIT 1`,[term.semester_id])
         if (duplicates.length) throw fail(`Two ${role} IDs share the same school email in the resulting roster. Correct the file and upload it again.`)
@@ -356,7 +393,7 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
         if(otherRoster.length)throw fail('A school ID or email is already listed in the other account-type roster. Review it before importing.')
         if (term.started_at) await addRosterMembers(q,Number(term.semester_id),false,role)
         if(role==='Student') await replenishRosterCredentials(q,Number(term.semester_id))
-        return { alreadyUploaded:false, students:roster.rows.length, missingEmail:roster.warnings }
+        return { alreadyUploaded:false, students:roster.rows.length, missingEmail:roster.warnings, promotedCount }
       })
     },
     async start(actor: number, semesterId: unknown) {
