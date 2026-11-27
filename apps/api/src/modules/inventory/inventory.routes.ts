@@ -6,7 +6,14 @@ import {
   physicalCopyMutationGuard,
   rollbackPhysicalCopyMutation,
 } from './physical-copy-mutation.middleware.ts'
-import { archivePhysicalCopy, deletePhysicalCopy, updatePhysicalCopy } from './physical-copy.service.ts'
+import {
+  addCopiesToTitle,
+  archivePhysicalCopy,
+  bulkRemovePhysicalCopies,
+  bulkUpdatePhysicalCopies,
+  deletePhysicalCopy,
+  updatePhysicalCopy,
+} from './physical-copy.service.ts'
 import { requireCatalogManager } from '../catalog/catalog.rbac.ts'
 import { changeAvailability, changeCondition, exportCsv, exportPdf, getCopies, getSummary, scanBarcode } from './inventory.controller.ts'
 import { validateAvailabilityMutation, validateConditionMutation } from './inventory.validation.ts'
@@ -23,6 +30,42 @@ inventoryRouter.patch('/copies/availability', requireCatalogManager, validateAva
 inventoryRouter.get('/export.csv', requireCatalogManager, exportCsv)
 inventoryRouter.get('/export.pdf', requireCatalogManager, exportPdf)
 inventoryRouter.use('/thesis', thesisInventoryRouter)
+
+inventoryRouter.post('/titles/:titleId/copies', requireCatalogManager, async (request, response, next) => {
+  try {
+    const result = await addCopiesToTitle(undefined, request.params.titleId, request.body)
+    return response.status(201).json({
+      success: true,
+      message: `${result.addedCount} physical ${result.addedCount === 1 ? 'copy' : 'copies'} added.`,
+      data: result,
+    })
+  } catch (error) { return next(error) }
+})
+
+inventoryRouter.patch('/copies/bulk', requireCatalogManager, async (request, response, next) => {
+  try {
+    const result = await bulkUpdatePhysicalCopies(undefined, request.body)
+    return response.json({
+      success: true,
+      message: `${result.updatedCount} physical ${result.updatedCount === 1 ? 'copy' : 'copies'} updated.`,
+      data: result,
+    })
+  } catch (error) { return next(error) }
+})
+
+const handleBulkRemove = async (request: Request, response: Response, next: NextFunction) => {
+  try {
+    const result = await bulkRemovePhysicalCopies(undefined, request.body, inventoryActor(request, response))
+    return response.json({
+      success: true,
+      message: `Removed ${result.deletedCount + result.archivedCount} physical ${result.deletedCount + result.archivedCount === 1 ? 'copy' : 'copies'} (${result.deletedCount} deleted, ${result.archivedCount} archived).`,
+      data: result,
+    })
+  } catch (error) { return next(error) }
+}
+
+inventoryRouter.delete('/copies/bulk', requireCatalogManager, handleBulkRemove)
+inventoryRouter.post('/copies/bulk-remove', requireCatalogManager, handleBulkRemove)
 
 inventoryRouter.patch('/copies/:copyId', requireCatalogManager, async (request, response, next) => {
   try {

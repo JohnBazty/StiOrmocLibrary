@@ -21,6 +21,7 @@ export type BulkBookInput = {
   pages: number | null
   volumes: string | null
   remarks: string | null
+  abstract: string | null
   /** Book register (037): copy fields, saved on every copy of this entry. */
   fundSource: string | null
   fundDetail: string | null
@@ -82,6 +83,7 @@ function registerFields(input: Record<string, unknown>, now: Date, errors: Recor
     pages,
     volumes: registerText(input, ['volumes'], 'volumes', 100, errors),
     remarks: registerText(input, ['remarks'], 'remarks', 2000, errors),
+    abstract: registerText(input, ['abstract', 'synopsis'], 'abstract', 5000, errors),
     fundSource,
     fundDetail: registerText(input, ['fund_detail', 'fundDetail'], 'fund_detail', 200, errors),
     costPhp,

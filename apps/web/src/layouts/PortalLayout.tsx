@@ -24,6 +24,7 @@ import {
   PanelLeftOpen,
   Printer,
   QrCode,
+  Search,
   ShoppingCart,
   Users,
   UserRound,
@@ -44,6 +45,7 @@ import { notificationApi } from '../features/notifications/notification-api'
 import { formatManilaTime12 } from '../features/notifications/LibrarySchedulePage'
 import type { ManagedLibrarySchedule } from '../features/notifications/types'
 import { SidebarAccountCard } from './SidebarAccountCard'
+import { QuickActionCommandModal } from '../components/QuickActionCommandModal'
 import { SidebarResizeHandle } from './SidebarResizeHandle'
 import {
   LEFT_SIDEBAR_COLLAPSE_THRESHOLD,
@@ -222,6 +224,7 @@ export function PortalLayout({ role }: { role: Role }) {
   const [layoutPrefs, setLayoutPrefs] = useState(loadWorkspaceLayoutPrefs)
   const [isResizing, setIsResizing] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false)
   const isStaffWorkspace = role === 'librarian' || role === 'admin' || role === 'staff'
   const isPatronWorkspace = role === 'student' || role === 'faculty'
   const { leftCollapsed, leftWidth, rightOpen: rightSidebarOpen, rightWidth } = layoutPrefs
@@ -369,6 +372,19 @@ export function PortalLayout({ role }: { role: Role }) {
           </button>
           <div className="hidden sm:block"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--sl-text-muted)]">{role === 'admin' ? 'Admin workspace' : role === 'librarian' ? 'Library Admin workspace' : role === 'staff' ? 'Staff workspace' : role === 'faculty' ? 'Faculty portal' : 'Student portal'}</p><p className="mt-0.5 font-display text-sm font-semibold text-[var(--sl-text-header)]">{current?.label ?? 'STI College Ormoc ILMS'}</p></div>
           <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setQuickActionsOpen(true)}
+              aria-label="Open quick actions"
+              title="Quick actions (Ctrl+K)"
+              className="inline-flex h-9 items-center gap-2 rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-2.5 text-xs font-semibold text-[var(--sl-text-secondary)] transition-colors hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]"
+            >
+              <Search size={15} aria-hidden="true" />
+              <span className="hidden md:inline">Quick actions</span>
+              <kbd className="hidden rounded border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--sl-text-muted)] sm:inline">
+                Ctrl+K
+              </kbd>
+            </button>
             <ThemeToggle />
             <NotificationShortcut path={`/${role}/notifications`} />
             <button onClick={() => { setSignOutError(''); setConfirmSignOut(true) }} disabled={signingOut} aria-label="Sign out" title="Sign out" className="rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] p-2 text-[var(--sl-text-secondary)] transition-colors hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)] disabled:opacity-50"><LogOut size={18} /></button>
@@ -421,6 +437,7 @@ export function PortalLayout({ role }: { role: Role }) {
           onResizingChange={setIsResizing}
         />
       ) : null}
+      <QuickActionCommandModal role={role} open={quickActionsOpen} onOpenChange={setQuickActionsOpen} />
       {confirmSignOut ? <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]" onKeyDown={(event) => { if (event.key === 'Escape' && !signingOut) setConfirmSignOut(false) }}><div role="alertdialog" aria-modal="true" aria-labelledby="sign-out-title" aria-describedby="sign-out-text" className="w-full max-w-md overflow-hidden rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text)] shadow-[var(--sl-shadow-l)]"><div className="px-6 py-5"><h2 id="sign-out-title" className="font-display text-lg font-semibold text-[var(--sl-text-header)]">Sign out of your library account?</h2><p id="sign-out-text" className="mt-2 text-sm text-[var(--sl-text-secondary)]">You will need to sign in again to use this portal.</p></div><div className="flex flex-wrap justify-end gap-2 border-t border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-6 py-3"><button type="button" disabled={signingOut} onClick={() => setConfirmSignOut(false)} className="min-h-[38px] rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-4 text-sm font-semibold text-[var(--sl-text-header)] hover:bg-[var(--sl-bg-hover)] disabled:opacity-50">Cancel</button><button type="button" disabled={signingOut} onClick={() => void signOut()} className="min-h-[38px] rounded-[6px] bg-[#0b5ea2] px-4 text-sm font-semibold text-white hover:bg-[#094e87] disabled:opacity-50">{signingOut ? 'Signing out…' : 'Sign out now'}</button></div></div></div> : null}
     </div>
   )

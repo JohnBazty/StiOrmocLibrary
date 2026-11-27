@@ -168,8 +168,20 @@ export function HoldingsImportPage() {
       setSheets(result)
       setMapping(recognized)
       const ready = applyImportDefaults(recognized, '', '')
-      if (importFileReady(ready) && result.every((sheet) => !unrecognizedImportHeadings(sheet).length))
+      if (importFileReady(ready) && result.every((sheet) => !unrecognizedImportHeadings(sheet).length)) {
         await openReview(chosen, ready)
+      } else {
+        const missingCols: string[] = []
+        for (const sheet of ready) {
+          if (!sheet.columns.copies) missingCols.push(`${sheet.sheet}: Copies`)
+          if (!sheet.columns.title && !sheet.columns.isbn) missingCols.push(`${sheet.sheet}: Title or ISBN`)
+        }
+        if (missingCols.length) {
+          setNotice(
+            `Required columns were not detected automatically (${missingCols.join('; ')}). Map the missing columns below before continuing.`,
+          )
+        }
+      }
     })
   }
 
@@ -679,31 +691,65 @@ export function HoldingsImportPage() {
             {sourcePreview}
           </SectionCard>
 
-          {/* QUESTIONS / DUPLICATES BANNER WITH 1-CLICK BULK EXCLUSION */}
-          {summary.attention.length ? (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-red-950 shadow-2xs dark:border-red-800 dark:bg-red-950/30 dark:text-red-100">
-              <div className="flex items-start gap-3">
-                <AlertCircle aria-hidden size={20} className="mt-0.5 shrink-0 text-red-700 dark:text-red-300" />
-                <div>
-                  <h3 className="font-bold">
-                    {summary.attention.length} {summary.attention.length === 1 ? 'book needs' : 'books need'} your help — Duplicate or flagged entries blocked
-                  </h3>
-                  <p className="mt-0.5 text-xs sm:text-sm">
-                    Duplicate books and entries with missing details are blocked and will NOT be added. Click &ldquo;Exclude all {summary.attention.length} duplicates (do not add)&rdquo; to leave them out:
-                  </p>
+          {/* QUESTIONS / DUPLICATES BANNER WITH SPECIFIC VALIDATION SUMMARY & 1-CLICK BULK EXCLUSION */}
+          {summary.attention.length ? (() => {
+            const issueCounts = new Map<string, { count: number; sampleRows: string[] }>()
+            for (const row of summary.attention) {
+              const rowRef = `${row.sheet} line ${row.sourceRow}`
+              const reasons = row.errors.length
+                ? row.errors.map((err) => err.split(':')[0].trim())
+                : row.matches.length
+                  ? ['Possible duplicate in catalog']
+                  : ['Needs review']
+              for (const reason of reasons) {
+                const entry = issueCounts.get(reason) ?? { count: 0, sampleRows: [] }
+                entry.count += 1
+                if (entry.sampleRows.length < 3) entry.sampleRows.push(rowRef)
+                issueCounts.set(reason, entry)
+              }
+            }
+            const groupedIssues = [...issueCounts.entries()].sort((a, b) => b[1].count - a[1].count)
+            return (
+              <div role="alert" className="space-y-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-red-950 shadow-2xs dark:border-red-800 dark:bg-red-950/30 dark:text-red-100">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle aria-hidden size={20} className="mt-0.5 shrink-0 text-red-700 dark:text-red-300" />
+                    <div>
+                      <h3 className="font-bold">
+                        {summary.attention.length} {summary.attention.length === 1 ? 'book needs' : 'books need'} your help — Specific validation issues found
+                      </h3>
+                      <p className="mt-0.5 text-xs sm:text-sm">
+                        Entries with missing required fields, invalid values, or duplicate matches are blocked and will not be added until fixed or excluded:
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="danger"
+                      disabled={locked}
+                      onClick={() => void bulkResolveAttention('skip')}
+                    >
+                      <XCircle size={15} /> Exclude all {summary.attention.length} flagged rows (do not add)
+                    </Button>
+                  </div>
                 </div>
+                {groupedIssues.length ? (
+                  <ul className="grid gap-1.5 rounded-xl border border-red-200/80 bg-white/80 p-3 text-xs sm:grid-cols-2 dark:border-red-800/60 dark:bg-slate-900/50">
+                    {groupedIssues.map(([issue, info]) => (
+                      <li key={issue} className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-red-900 dark:text-red-200">
+                          {issue} ({info.count})
+                        </span>
+                        <span className="text-right text-[11px] text-red-700/90 dark:text-red-300/90">
+                          {info.sampleRows.join(', ')}{info.count > 3 ? ` +${info.count - 3} more` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="danger"
-                  disabled={locked}
-                  onClick={() => void bulkResolveAttention('skip')}
-                >
-                  <XCircle size={15} /> Exclude all {summary.attention.length} duplicates (do not add)
-                </Button>
-              </div>
-            </div>
-          ) : null}
+            )
+          })() : null}
 
           {/* FILTER TABS & TABLE / QUESTIONS VIEW */}
           <div className="flex flex-wrap items-center justify-between gap-3">

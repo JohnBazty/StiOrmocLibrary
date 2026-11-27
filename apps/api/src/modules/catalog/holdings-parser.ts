@@ -305,28 +305,34 @@ export function mappedRows(sheets:HoldingsSheet[],mappings:SheetMapping[],refere
 export const identityList=(value:string)=>value.split(/[;\n]+/).map(x=>x.trim().toUpperCase()).filter(Boolean)
 export function validateHoldingsData(data:HoldingsData, needsCopies=true){
   const errors:string[]=[]
-  if(!data.title || data.title.length>255)errors.push('Title is required, up to 255 characters.')
-  if(!data.author || data.author.length>255)errors.push('Author is required, up to 255 characters.')
-  if(data.isbn && !isValidIsbn(normalizeIsbn(data.isbn)))errors.push('ISBN checksum is invalid. Correct it or clear an unknown ISBN.')
-  if(data.edition.length>100||data.publisher.length>255||data.callNumber.length>100)errors.push('Edition, publisher or call number is too long.')
-  if((data.summary??'').length>5000)errors.push('Summary is too long; keep it to 5,000 characters.')
+  if(!data.title)errors.push('Missing Title: Title is required (up to 255 characters).')
+  else if(data.title.length>255)errors.push('Title is too long: shorten it to 255 characters or fewer.')
+  if(!data.author)errors.push('Missing Author: Author is required (up to 255 characters).')
+  else if(data.author.length>255)errors.push('Author is too long: shorten it to 255 characters or fewer.')
+  if(data.isbn && !isValidIsbn(normalizeIsbn(data.isbn)))errors.push(`Invalid ISBN “${data.isbn}”: enter an official 10- or 13-digit ISBN with a valid checksum, or leave blank.`)
+  if(data.edition.length>100)errors.push('Edition is too long: keep it to 100 characters or fewer.')
+  if(data.publisher.length>255)errors.push('Publisher is too long: keep it to 255 characters or fewer.')
+  if(data.callNumber.length>100)errors.push('Call number is too long: keep it to 100 characters or fewer.')
+  if((data.summary??'').length>5000)errors.push('Summary / abstract is too long: keep it to 5,000 characters or fewer.')
   for(const field of ['publicationYear','copyrightYear'] as const){
-    const n=Number(data[field]);if(data[field]&&(!/^\d+$/.test(data[field])||!Number.isInteger(n)||n<1000||n>new Date().getFullYear()))errors.push(`${field==='copyrightYear'?'Copyright':'Publication'} year must be a valid year; leave unknown years blank.`)
+    const label=field==='copyrightYear'?'Copyright year':'Publication year'
+    const n=Number(data[field]);if(data[field]&&(!/^\d+$/.test(data[field])||!Number.isInteger(n)||n<1000||n>new Date().getFullYear()))errors.push(`Invalid ${label} “${data[field]}”: enter a 4-digit year between 1000 and ${new Date().getFullYear()}, or leave blank.`)
   }
-  if(data.pages && (!/^\d+$/.test(data.pages) || !Number.isSafeInteger(Number(data.pages)) || Number(data.pages)<1))errors.push('Pages must be a positive whole number or blank.')
+  if(data.pages && (!/^\d+$/.test(data.pages) || !Number.isSafeInteger(Number(data.pages)) || Number(data.pages)<1))errors.push(`Invalid Pages “${data.pages}”: enter a positive whole number or leave blank.`)
   if(needsCopies){
-    for(const field of ['locationId','shelfColumn','shelfRow'] as const)if(data[field]!==undefined&&(!Number.isSafeInteger(data[field])||Number(data[field])<1))errors.push('Choose a valid shelf, column and row.')
+    for(const field of ['locationId','shelfColumn','shelfRow'] as const)if(data[field]!==undefined&&(!Number.isSafeInteger(data[field])||Number(data[field])<1))errors.push('Invalid shelf placement: choose a valid shelf, column, and row.')
     const copies=Number(data.copies), missing=Number(data.missingCopies||0)
-    if(!/^\d+$/.test(data.copies)||!Number.isInteger(copies)||copies<1||copies>100)errors.push('Copies must be a whole number from 1 to 100.')
-    if((data.missingCopies && !/^\d+$/.test(data.missingCopies))||!Number.isInteger(missing)||missing<0||missing>copies)errors.push('Missing copies must be a whole number between zero and the copy count.')
-    if(!data.categoryId)errors.push(data.categoryName ? `Category “${data.categoryName}” could not be matched safely. Choose an existing category.` : 'Choose a category.')
+    if(!data.copies)errors.push('Missing Copies: enter how many physical copies to import (1 to 100).')
+    else if(!/^\d+$/.test(data.copies)||!Number.isInteger(copies)||copies<1||copies>100)errors.push(`Invalid Copies “${data.copies}”: enter a whole number from 1 to 100.`)
+    if((data.missingCopies && !/^\d+$/.test(data.missingCopies))||!Number.isInteger(missing)||missing<0||missing>copies)errors.push('Invalid Missing copies: enter a whole number between 0 and the copy count.')
+    if(!data.categoryId)errors.push(data.categoryName ? `Unmatched Category “${data.categoryName}”: choose an existing library category for this row.` : 'Missing Category: choose an existing library category.')
     // No shelf is fine: the copies are imported as Unassigned and offered in shelf suggestions.
-    if(data.location && data.location.length>100)errors.push('The shelf name is too long; choose an active shelf.')
+    if(data.location && data.location.length>100)errors.push('Shelf location is too long: choose an active shelf (100 characters or fewer).')
     for(const field of ['accessions','barcodes'] as const){
       const ids=identityList(data[field])
       if(field==='accessions' && data.generateAccessions)continue
-      if(ids.length&&ids.length!==copies)errors.push(`Provide one ${field==='accessions'?'accession number':'barcode'} per copy (separate with semicolons), or explicitly generate missing accession numbers.`)
-      if(ids.some(x=>x.length>100)||new Set(ids).size!==ids.length)errors.push(`The ${field} contain duplicates or values longer than 100 characters.`)
+      if(ids.length&&ids.length!==copies)errors.push(`Mismatch in ${field==='accessions'?'accession numbers':'barcodes'}: found ${ids.length} for ${copies} copies. Provide one per copy separated by semicolons, or generate new accession numbers.`)
+      if(ids.some(x=>x.length>100)||new Set(ids).size!==ids.length)errors.push(`Invalid ${field}: remove duplicates and keep each value to 100 characters or fewer.`)
     }
   }
   return errors

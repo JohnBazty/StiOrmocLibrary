@@ -57,6 +57,14 @@ export function createBulkBookService(database: Pool = db, clock: () => Date = (
         storedCoverPath = await storeCoverImage(input.coverImageData)
         if (titleId === null) titleId = await createBulkBookTitle(connection, input, storedCoverPath)
         else if (storedCoverPath) await updateBookCover(connection, titleId, storedCoverPath)
+        if (input.abstract) {
+          await connection.execute(
+            `INSERT INTO catalog_title_details (title_id, synopsis, updated_at)
+             VALUES (?, ?, NOW())
+             ON CONFLICT (title_id) DO UPDATE SET synopsis = COALESCE(NULLIF(catalog_title_details.synopsis, ''), EXCLUDED.synopsis), updated_at = NOW()`,
+            [titleId, input.abstract],
+          )
+        }
 
         const year = clock().getFullYear()
         const firstSequence = await reserveBarcodeSequence(connection, year, input.numberOfCopies)

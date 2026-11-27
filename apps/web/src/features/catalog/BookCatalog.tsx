@@ -24,6 +24,7 @@ import { fetchCartState } from './book-cart-api'
 import { TitleAlreadyActiveDialog } from './TitleAlreadyActiveDialog'
 import { ConfirmBookActionDialog } from './ConfirmBookActionDialog'
 import { FlyToCartOverlay, triggerFlyToCart } from './FlyToCartAnimation'
+import { BookCartDrawer } from './BookCartDrawer'
 
 import type { BookCartItem } from './book-cart-store'
 
@@ -61,6 +62,7 @@ export function BookCatalog() {
 
   const [waitingTitle, setWaitingTitle] = useState<string | null>(null)
   const [confirmBook, setConfirmBook] = useState<{ kind: 'borrow' | 'reserve'; book: CatalogRecord } | null>(null)
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -118,6 +120,7 @@ export function BookCatalog() {
     addItem(book)
     triggerFlyToCart({ title: book.title, coverImagePath: book.coverImagePath })
     setError(''); setNotice(`${book.title} added to your cart. Review your cart before submitting.`)
+    setCartDrawerOpen(true)
 
   }
 
@@ -177,7 +180,7 @@ export function BookCatalog() {
         <Link to={`${base}/reservations`} className="inline-flex min-h-[38px] items-center gap-2 rounded-[6px] bg-[#0b5ea2] px-3.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#094e87]">
           <ListChecks size={15}/> Requests &amp; reservations
         </Link>
-        <Link to={`${base}/cart`} data-cart-target="true" className={`inline-flex min-h-[38px] items-center gap-2 rounded-[6px] border px-3.5 text-xs font-semibold transition-colors ${cart.length > 0 ? 'border-[#e0d400] bg-[#FFF200] text-[#132a3f] hover:bg-[#f2e500]' : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-header)] hover:bg-[var(--sl-bg-subtle)]'}`}>
+        <Link to={`${base}/cart`} onClick={(event) => { event.preventDefault(); setCartDrawerOpen(true) }} data-cart-target="true" className={`inline-flex min-h-[38px] items-center gap-2 rounded-[6px] border px-3.5 text-xs font-semibold transition-colors ${cart.length > 0 ? 'border-[#e0d400] bg-[#FFF200] text-[#132a3f] hover:bg-[#f2e500]' : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-header)] hover:bg-[var(--sl-bg-subtle)]'}`}>
           <ShoppingBag size={15}/> Book cart ({cart.length})
         </Link>
         <Button variant="secondary" size="sm" onClick={() => { setError(''); void viewerQuery.refresh(); setRefreshKey(value => value + 1) }} aria-label="Refresh catalog">
@@ -197,9 +200,23 @@ export function BookCatalog() {
 
     <div className={cart.length ? 'pb-20' : undefined}><PublicCatalogPage embedded refreshKey={refreshKey} onViewBook={openBook} renderBookAction={bookAction}/></div>
 
-    {cart.length > 0 && <Link to={`${base}/cart`} data-cart-target="true" aria-label={`Review book cart, ${cart.length} ${cart.length === 1 ? 'book' : 'books'}`} className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 inline-flex min-h-12 -translate-x-1/2 items-center gap-3 rounded-full bg-[#0b5ea2] px-5 py-3 text-sm font-semibold text-white shadow-lg ring-2 ring-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-[#0b5ea2] sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] sm:left-auto sm:right-6 sm:translate-x-0 dark:ring-[#20212b]">
+    {cart.length > 0 && <Link to={`${base}/cart`} onClick={(event) => { event.preventDefault(); setCartDrawerOpen(true) }} data-cart-target="true" aria-label={`Review book cart, ${cart.length} ${cart.length === 1 ? 'book' : 'books'}`} className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 inline-flex min-h-12 -translate-x-1/2 items-center gap-3 rounded-full bg-[#0b5ea2] px-5 py-3 text-sm font-semibold text-white shadow-lg ring-2 ring-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-[#0b5ea2] sm:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] sm:left-auto sm:right-6 sm:translate-x-0 dark:ring-[#20212b]">
       <ShoppingBag aria-hidden="true" size={20} /><span>Review cart</span><span aria-hidden="true" className="flex h-6 min-w-6 items-center justify-center rounded-full bg-[#FFF200] px-1.5 text-xs font-bold tabular-nums text-[#0b5ea2]">{cart.length}</span>
     </Link>}
+    <BookCartDrawer
+      open={cartDrawerOpen}
+      base={base}
+      libraryClosed={libraryClosed}
+      libraryClosedReason={libraryStatus.reason}
+      outstandingBalance={outstandingBalance}
+      atBorrowLimit={atBorrowLimit}
+      bookLimit={viewer.bookLimit}
+      onClose={() => setCartDrawerOpen(false)}
+      onSubmitted={() => {
+        void viewerQuery.refresh()
+        setRefreshKey(value => value + 1)
+      }}
+    />
     <FlyToCartOverlay />
 
     {selectedTitleId !== null && <BookOverview scheduleOnOpen={!libraryClosed && params.get('schedule')==='1'} titleId={selectedTitleId} role={viewer.role} activeBookCount={viewerReady ? viewer.activeBookCount : 0} bookLimit={viewer.bookLimit} selectedBookCount={cart.length} alreadySelected={cartBooks.has(selectedTitleId)} alreadyReserved={reservations.reserved.has(selectedTitleId)} libraryClosed={libraryClosed} hasUnpaidFines={hasUnpaidFines} onAddToCart={selectBook} onReserve={book => void reserveBook(book)} requestDisabled={libraryClosed || hasUnpaidFines || reservations.pending.has(selectedTitleId)} onClose={closeBook} requestError={reservations.errors.get(selectedTitleId) ?? error} requestNotice={notice}/>}

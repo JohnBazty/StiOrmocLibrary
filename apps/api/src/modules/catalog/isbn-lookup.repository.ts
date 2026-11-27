@@ -8,6 +8,8 @@ export type IsbnMetadata = {
   author: string
   publisher: string | null
   publicationYear: number | null
+  /** Book abstract / synopsis from local details or metadata providers. */
+  abstract?: string | null
   /** Provider subjects (Google categories, Open Library subjects), at most 5; used to suggest a category. */
   subjects: string[]
   source: 'local_catalog' | 'google_books' | 'open_library'
@@ -19,6 +21,7 @@ type LocalBookRow = RowDataPacket & {
   author: string | null
   publisher: string | null
   publication_year: number | null
+  abstract: string | null
 }
 
 export class IsbnLookupRepository {
@@ -32,12 +35,14 @@ export class IsbnLookupRepository {
               t.title,
               ${authorsAgg('a', '; ')} AS author,
               t.publisher,
-              t.publication_year
+              t.publication_year,
+              d.synopsis AS abstract
          FROM titles t
          LEFT JOIN authors a ON a.title_id = t.title_id
+         LEFT JOIN catalog_title_details d ON d.title_id = t.title_id
         WHERE t.isbn = ?
           AND t.record_type = 'Book'
-        GROUP BY t.title_id, t.isbn, t.title, t.publisher, t.publication_year
+        GROUP BY t.title_id, t.isbn, t.title, t.publisher, t.publication_year, d.synopsis
         LIMIT 1`,
       [isbn],
     )
@@ -49,6 +54,7 @@ export class IsbnLookupRepository {
       author: row.author ?? '',
       publisher: row.publisher,
       publicationYear: row.publication_year == null ? null : Number(row.publication_year),
+      abstract: row.abstract ?? null,
       subjects: [],
       source: 'local_catalog',
     }

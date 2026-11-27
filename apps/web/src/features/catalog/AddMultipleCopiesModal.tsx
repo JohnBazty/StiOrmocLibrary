@@ -15,7 +15,7 @@ import { CategorySuggestion } from './CategorySuggestion'
 import type { DeweySelection } from './dewey-api'
 import { DeweyField } from './DeweyField'
 import { isbnInputError, normalizeIsbnInput } from './isbn'
-import type { BulkBookResult, Category } from './types'
+import type { BulkBookResult, Category, TitleCandidate } from './types'
 import { PredictionList, usePredictions } from './usePredictions'
 
 const fieldClass =
@@ -193,7 +193,10 @@ export function AddMultipleCopiesModal({
     setCoverNotice('Cover found for this ISBN. Review it before saving.')
   }, [])
 
-  const [metadata, setMetadata] = useState({ title: '', author: '', publisher: '', publicationYear: '' })
+  const [metadata, setMetadata] = useState({ title: '', author: '', publisher: '', publicationYear: '', abstract: '' })
+  const [titleCandidates, setTitleCandidates] = useState<TitleCandidate[]>([])
+  const [titleLookupBusy, setTitleLookupBusy] = useState(false)
+  const lastTitleQuery = useRef('')
   const [callNumber, setCallNumber] = useState('')
   const selectedCategoryName = useMemo(
     () => allCategories.find((category) => String(category.categoryId) === categoryId)?.categoryName ?? '',
@@ -229,12 +232,13 @@ export function AddMultipleCopiesModal({
       return next
     })
   }, [])
-  const applyLookup = useCallback((result: { title?: string | null; author?: string | null; publisher?: string | null; publicationYear?: number | string | null }) => {
+  const applyLookup = useCallback((result: { title?: string | null; author?: string | null; publisher?: string | null; publicationYear?: number | string | null; abstract?: string | null }) => {
     const found: Partial<Record<keyof typeof metadata, string>> = {
       title: result.title?.trim() || undefined,
       author: result.author?.trim() || undefined,
       publisher: result.publisher?.trim() || undefined,
       publicationYear: result.publicationYear ? String(result.publicationYear) : undefined,
+      abstract: result.abstract?.trim() || undefined,
     }
     const previous = autoFilled.current
     const written: Partial<Record<keyof typeof metadata, string>> = {}
@@ -320,6 +324,67 @@ export function AddMultipleCopiesModal({
     }, 600)
     return () => window.clearTimeout(timer)
   }, [isbn, liveIsbnError, lookupIsbn, clearAutoFilled])
+
+  // Auto-populate related fields when entering a Title (or Author) without an ISBN lookup already active.
+  useEffect(() => {
+    if (normalizeIsbnInput(isbn) && !liveIsbnError) {
+      setTitleCandidates([])
+      return
+    }
+    const qTitle = metadata.title.trim()
+    const qAuthor = metadata.author.trim()
+    const queryKey = `${qTitle}|${qAuthor}`
+    if (qTitle.length < 3 && qAuthor.length < 3) {
+      setTitleCandidates([])
+      lastTitleQuery.current = ''
+      return
+    }
+    if (queryKey === lastTitleQuery.current) return
+    if (typeof catalogApi.searchTitles !== 'function') return
+    let active = true
+    const timer = window.setTimeout(async () => {
+      lastTitleQuery.current = queryKey
+      setTitleLookupBusy(true)
+      try {
+        const res = await catalogApi.searchTitles(qTitle, qAuthor)
+        if (!active) return
+        const matches = (res?.candidates ?? []).slice(0, 5)
+        setTitleCandidates(matches)
+        // If there is an exact title match and author/publisher/year/abstract are still blank, auto-fill them.
+        const exact = matches.find((c) => qTitle && c.title.trim().toLowerCase() === qTitle.toLowerCase())
+        if (exact) {
+          applyLookup(exact)
+          if (exact.isbn && !normalizeIsbnInput(isbn)) {
+            lastLookup.current = exact.isbn
+            setIsbn(exact.isbn)
+            void attachLookupCover(exact.isbn)
+          }
+          if (exact.subjects?.length) setSubjects(exact.subjects)
+          setLookupStatus({ state: 'found', message: `Book details auto-populated from ${res.source === 'google_books' ? 'Google Books' : 'Open Library'}. Review before saving.` })
+        }
+      } catch {
+        if (active) setTitleCandidates([])
+      } finally {
+        if (active) setTitleLookupBusy(false)
+      }
+    }, 650)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [metadata.title, metadata.author, isbn, liveIsbnError, applyLookup, attachLookupCover])
+
+  function pickTitleCandidate(candidate: TitleCandidate) {
+    applyLookup(candidate)
+    if (candidate.isbn) {
+      lastLookup.current = candidate.isbn
+      setIsbn(candidate.isbn)
+      void attachLookupCover(candidate.isbn)
+    }
+    if (candidate.subjects?.length) setSubjects(candidate.subjects)
+    setTitleCandidates([])
+    setLookupStatus({ state: 'found', message: 'Book details filled from the selected API match. Check them before saving.' })
+  }
 
   useEffect(() => {
     mounted.current = true
@@ -422,6 +487,7 @@ export function AddMultipleCopiesModal({
         volumes: data.volumes,
         pages: data.pages,
         remarks: data.remarks,
+        abstract: metadata.abstract.trim() || null,
         fund_source: data.fundSource,
         fund_detail: data.fundDetail,
         cost_php: data.costPhp,
@@ -719,6 +785,53 @@ export function AddMultipleCopiesModal({
                     value={metadata.publicationYear}
                     onChange={(publicationYear) => setMetadata((current) => ({ ...current, publicationYear }))}
                   />
+                  {titleLookupBusy ? (
+                    <p role="status" className="text-xs font-medium text-[#0b5ea2] sm:col-span-2 dark:text-sky-300">
+                      Searching catalog API for matching book details…
+                    </p>
+                  ) : null}
+                  {titleCandidates.length > 0 ? (
+                    <div className="space-y-1.5 rounded-xl border border-[#0b5ea2]/20 bg-white p-3 sm:col-span-2 dark:border-sky-400/20 dark:bg-slate-900">
+                      <p className="text-xs font-bold text-[#0b5ea2] dark:text-sky-300">
+                        Matching books from API — click one to auto-populate fields:
+                      </p>
+                      <div className="flex flex-col gap-1.5">
+                        {titleCandidates.map((candidate, index) => (
+                          <button
+                            key={`${candidate.isbn ?? candidate.title}-${index}`}
+                            type="button"
+                            onClick={() => pickTitleCandidate(candidate)}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-xs transition hover:border-[#0b5ea2] hover:bg-[#0b5ea2]/5 dark:border-slate-700"
+                          >
+                            <span>
+                              <strong className="text-slate-900 dark:text-slate-100">{candidate.title}</strong>
+                              <span className="block text-slate-600 dark:text-slate-300">
+                                {candidate.author || 'Unknown author'}
+                                {candidate.publisher ? ` · ${candidate.publisher}` : ''}
+                                {candidate.publicationYear ? ` (${candidate.publicationYear})` : ''}
+                              </span>
+                            </span>
+                            {candidate.isbn ? <span className="font-mono text-[11px] text-slate-500">{candidate.isbn}</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  <label className="sm:col-span-2">
+                    <span className={labelClass}>
+                      Abstract / Synopsis
+                      <FieldTooltip label="Abstract help" text="Short summary of the book, auto-populated from the API when available and shown in Book Details." />
+                    </span>
+                    <textarea
+                      name="abstract"
+                      rows={3}
+                      maxLength={5000}
+                      placeholder="Auto-populated from book lookup when available, or enter a short abstract"
+                      value={metadata.abstract}
+                      onChange={(event) => setMetadata((current) => ({ ...current, abstract: event.target.value }))}
+                      className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 outline-none focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </label>
                 </div>
               </div>
 

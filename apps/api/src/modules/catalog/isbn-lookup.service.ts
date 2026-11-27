@@ -5,8 +5,8 @@ import { COVER_MAX_BYTES, coverSignatureMatches } from './cover-image.storage.ts
 import { isbnLookupRepository, type IsbnLookupRepository, type IsbnMetadata } from './isbn-lookup.repository.ts'
 
 type Fetcher = typeof fetch
-type GoogleVolume = { volumeInfo?: { title?: unknown; authors?: unknown; publisher?: unknown; publishedDate?: unknown; industryIdentifiers?: unknown; categories?: unknown } }
-type OpenLibraryDocument = { title?: unknown; author_name?: unknown; publisher?: unknown; first_publish_year?: unknown; publish_year?: unknown; isbn?: unknown; subject?: unknown }
+type GoogleVolume = { volumeInfo?: { title?: unknown; authors?: unknown; publisher?: unknown; publishedDate?: unknown; industryIdentifiers?: unknown; categories?: unknown; description?: unknown } }
+type OpenLibraryDocument = { title?: unknown; author_name?: unknown; publisher?: unknown; first_publish_year?: unknown; publish_year?: unknown; isbn?: unknown; subject?: unknown; first_sentence?: unknown; description?: unknown }
 
 const CACHE_TTL_MS = 10 * 60 * 1000
 const TITLE_SEARCH_LIMIT = 10
@@ -17,7 +17,7 @@ export const PREDICTION_FIELDS = ['title', 'author', 'subject'] as const
 export type PredictionField = (typeof PREDICTION_FIELDS)[number]
 
 /** Title lookup (ported from STI ILMS REA): one provider result a staff member can pick to fill the form. */
-export type TitleCandidate = { title: string; author: string; publisher: string | null; publicationYear: number | null; isbn: string | null; subjects: string[]; inCatalog: boolean }
+export type TitleCandidate = { title: string; author: string; publisher: string | null; publicationYear: number | null; isbn: string | null; abstract?: string | null; subjects: string[]; inCatalog: boolean }
 type RawCandidate = Omit<TitleCandidate, 'inCatalog'>
 
 /** True when the title has the typed words one after another; the last may be unfinished (a prefix). */
@@ -73,6 +73,13 @@ function text(value: unknown, maximum: number) {
 function joined(value: unknown, maximum: number) {
   if (!Array.isArray(value)) return ''
   return value.map((item) => text(item, maximum)).filter(Boolean).join('; ').slice(0, maximum)
+}
+
+function abstractText(value: unknown): string | null {
+  if (typeof value === 'string') return text(value, 2000) || null
+  if (Array.isArray(value)) return text(value[0], 2000) || null
+  if (value && typeof value === 'object' && 'value' in value) return text((value as { value?: unknown }).value, 2000) || null
+  return null
 }
 
 function year(value: unknown) {
@@ -135,13 +142,13 @@ export function createIsbnLookupService(options: {
     const title = text(info?.title, 255)
     const author = joined(info?.authors, 255)
     if (!title || !author) return null
-    return { isbn, title, author, publisher: text(info?.publisher, 255) || null, publicationYear: year(info?.publishedDate), subjects: subjectsOf(info?.categories), source: 'google_books' }
+    return { isbn, title, author, publisher: text(info?.publisher, 255) || null, publicationYear: year(info?.publishedDate), abstract: abstractText(info?.description), subjects: subjectsOf(info?.categories), source: 'google_books' }
   }
 
   async function openLibrary(isbn: string): Promise<IsbnMetadata | null> {
     const url = new URL('https://openlibrary.org/search.json')
     url.searchParams.set('isbn', isbn)
-    url.searchParams.set('fields', 'title,author_name,publisher,first_publish_year,publish_year,isbn,subject')
+    url.searchParams.set('fields', 'title,author_name,publisher,first_publish_year,publish_year,isbn,subject,first_sentence')
     url.searchParams.set('limit', '5')
     const payload = await fetchJson(fetcher, url, timeoutMs) as { docs?: OpenLibraryDocument[] }
     const document = payload.docs?.find((item) => exactIsbn(item.isbn, isbn))
@@ -150,7 +157,8 @@ export function createIsbnLookupService(options: {
     if (!title || !author) return null
     const publisher = Array.isArray(document?.publisher) ? text(document.publisher[0], 255) : text(document?.publisher, 255)
     const publicationYear = year(document?.first_publish_year) ?? (Array.isArray(document?.publish_year) ? year(document.publish_year[0]) : year(document?.publish_year))
-    return { isbn, title, author, publisher: publisher || null, publicationYear, subjects: subjectsOf(document?.subject), source: 'open_library' }
+    const abstract = abstractText(document?.description) ?? abstractText(document?.first_sentence)
+    return { isbn, title, author, publisher: publisher || null, publicationYear, abstract, subjects: subjectsOf(document?.subject), source: 'open_library' }
   }
 
   async function googleTitles(title: string, author: string): Promise<RawCandidate[]> {
@@ -166,7 +174,7 @@ export function createIsbnLookupService(options: {
       const found = titleWithSubtitle(info?.title, info?.subtitle)
       if (!found) return []
       const ids = Array.isArray(info?.industryIdentifiers) ? info.industryIdentifiers as Array<{ identifier?: unknown } | null> : []
-      return [{ title: found, author: joined(info?.authors, 255), publisher: text(info?.publisher, 255) || null, publicationYear: year(info?.publishedDate), isbn: bestIsbn(ids.map((id) => id?.identifier)), subjects: subjectsOf(info?.categories) }]
+      return [{ title: found, author: joined(info?.authors, 255), publisher: text(info?.publisher, 255) || null, publicationYear: year(info?.publishedDate), isbn: bestIsbn(ids.map((id) => id?.identifier)), abstract: abstractText(info?.description), subjects: subjectsOf(info?.categories) }]
     })
   }
 
@@ -174,14 +182,14 @@ export function createIsbnLookupService(options: {
     const url = new URL('https://openlibrary.org/search.json')
     if (title) url.searchParams.set('title', title)
     if (author) url.searchParams.set('author', author)
-    url.searchParams.set('fields', 'title,subtitle,author_name,publisher,first_publish_year,isbn,subject')
+    url.searchParams.set('fields', 'title,subtitle,author_name,publisher,first_publish_year,isbn,subject,first_sentence')
     url.searchParams.set('limit', String(TITLE_SEARCH_LIMIT))
     const payload = await fetchJson(fetcher, url, timeoutMs) as { docs?: Array<OpenLibraryDocument & { subtitle?: unknown }> }
     return (Array.isArray(payload.docs) ? payload.docs : []).flatMap((doc) => {
       const found = titleWithSubtitle(doc?.title, doc?.subtitle)
       if (!found) return []
       const publisher = Array.isArray(doc.publisher) ? text(doc.publisher[0], 255) : text(doc.publisher, 255)
-      return [{ title: found, author: joined(doc.author_name, 255), publisher: publisher || null, publicationYear: year(doc.first_publish_year), isbn: bestIsbn(Array.isArray(doc.isbn) ? doc.isbn : []), subjects: subjectsOf(doc.subject) }]
+      return [{ title: found, author: joined(doc.author_name, 255), publisher: publisher || null, publicationYear: year(doc.first_publish_year), isbn: bestIsbn(Array.isArray(doc.isbn) ? doc.isbn : []), abstract: abstractText(doc.description) ?? abstractText(doc.first_sentence), subjects: subjectsOf(doc.subject) }]
     })
   }
 

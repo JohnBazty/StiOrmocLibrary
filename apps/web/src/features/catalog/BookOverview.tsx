@@ -11,6 +11,7 @@ import { CatalogDetailsPanel } from './CatalogDetailsPanel'
 import { ConfirmBookActionDialog } from './ConfirmBookActionDialog'
 import { validateBookCartAddition } from './book-cart'
 import { fetchBookOverview } from './book-catalog-api'
+import { catalogApi } from './catalog-api'
 import type { BookCatalogItem } from './book-catalog-types'
 import { buildApaBookReference } from './book-citation'
 
@@ -74,6 +75,19 @@ export function BookOverview({
   const [scheduling, setScheduling] = useState(false)
   const [copiesOpen, setCopiesOpen] = useState(false)
   const [copyPage, setCopyPage] = useState(1)
+  const [apiAbstract, setApiAbstract] = useState<string | null>(null)
+
+  useEffect(() => {
+    setApiAbstract(null)
+    if (!book?.isbn || typeof catalogApi?.lookupIsbn !== 'function') return
+    const controller = new AbortController()
+    catalogApi.lookupIsbn(book.isbn, controller.signal)
+      .then((meta) => {
+        if (!controller.signal.aborted && meta?.abstract) setApiAbstract(meta.abstract)
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [book?.isbn])
 
   const copies = book?.copies ?? []
   const copyPageSize = 5
@@ -267,6 +281,17 @@ export function BookOverview({
                     borrowed={book.borrowedCopiesCount}
                     reserved={book.reservedCopiesCount}
                   />
+
+                  {apiAbstract ? (
+                    <section className="rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 p-4" aria-label="Book abstract">
+                      <h3 className="font-display text-sm font-semibold text-[var(--sl-text-header)]">
+                        Abstract
+                      </h3>
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--sl-text-secondary)]">
+                        {apiAbstract}
+                      </p>
+                    </section>
+                  ) : null}
 
                   <CatalogDetailsPanel titleId={book.titleId} />
 
