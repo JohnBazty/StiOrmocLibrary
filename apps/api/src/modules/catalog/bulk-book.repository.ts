@@ -55,8 +55,8 @@ export async function createBulkBookTitle(connection: PoolConnection, input: Bul
        (category_id, record_type, title, normalized_title, isbn, publication_year, publisher, purchase_price,
         call_number, cover_image_path, search_text, lifecycle_status, created_at, classification, volumes, remarks)
      VALUES (?, 'Book', ?, ?, ?, ?, ?, NULL, ?, ?, ?, 'Active', NOW(), ?, ?, ?)`,
-    [input.categoryId, input.title, input.title.toLocaleLowerCase('en-US'), input.isbn, input.publicationYear,
-      input.publisher, input.callNumber, coverImagePath, `${input.title} ${input.author} ${input.isbn}`.toLocaleLowerCase('en-US'),
+    [input.categoryId, input.title, input.title.toLocaleLowerCase('en-US'), input.isbn || null, input.publicationYear,
+      input.publisher, input.callNumber, coverImagePath, `${input.title} ${input.author} ${input.isbn ?? ''}`.toLocaleLowerCase('en-US'),
       input.classification, input.volumes, input.remarks],
   )
   if (input.edition !== null || input.pages !== null) {

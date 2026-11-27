@@ -11,6 +11,7 @@ import { DeskScanInput } from './DeskScanInput'
 import { CirculationReturnDialog } from './CirculationReturnDialog'
 
 import { attendanceApi, type OperationalState } from '../attendance/attendance-api'
+import { AttendanceScannerModal } from '../attendance/AttendanceScannerModal'
 import { BORROWING_CLOSED, borrowingClosedMessage, checkoutBlockerLines } from './checkout-blockers'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 
@@ -82,6 +83,8 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
   const [entryError, setEntryError] = useState('')
 
   const [entryAttempt, setEntryAttempt] = useState(0)
+
+  const [attendanceScannerOpen, setAttendanceScannerOpen] = useState(false)
 
   const attendanceKey = useRef('')
 
@@ -260,7 +263,8 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
 
   async function checkInHere() {
 
-    if (saving.current || !payload || !borrower || borrower.hasAttendance !== false || !entryState?.entryOpen || !entryState.allowBorrowing || entryState.available <= 0) return
+    const checkInIdentifier = payload || borrower?.user.schoolId || ''
+    if (saving.current || !checkInIdentifier || !borrower || borrower.hasAttendance !== false || !entryState?.entryOpen || !entryState.allowBorrowing || entryState.available <= 0) return
 
     saving.current = true; setBusy(true); setError('')
 
@@ -268,16 +272,22 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
 
     try {
 
-      if(manual||identityManual.current)await deskCirculationApi.manualCheckIn(payload,mode,attendanceKey.current)
+      if(manual||identityManual.current||!payload)await deskCirculationApi.manualCheckIn(checkInIdentifier,mode,attendanceKey.current)
       else await attendanceApi.scan(payload, 'Book Borrowing', attendanceKey.current, 'Entry')
 
-      const updated = await ((manual||identityManual.current)?deskCirculationApi.manualBorrower(payload,mode):deskCirculationApi.borrower(payload, mode))
+      if (pickupContext) {
+        const result = await deskCirculationApi.requestPreview(pickupContext)
+        setBorrower(result.borrower); setCopy(result.preview); setBarcode(result.barcode); setSelectedRequest(result.reservationId)
+        setSuccess(result.borrower.eligible ? 'Attendance recorded. Review and confirm handover below.' : 'Attendance recorded. Resolve the borrowing restrictions before handover.')
+      } else {
+        const updated = await ((manual||identityManual.current)?deskCirculationApi.manualBorrower(payload,mode):deskCirculationApi.borrower(payload, mode))
 
-      if (updated.user.userId !== borrower.user.userId) throw new Error('Please rescan the borrower.')
+        if (updated.user.userId !== borrower.user.userId) throw new Error('Please rescan the borrower.')
 
-      setBorrower(updated); activity.current = Date.now(); setScanFocus(value => value + 1)
+        setBorrower(updated); activity.current = Date.now(); setScanFocus(value => value + 1)
 
-      setSuccess(updated.eligible ? manual?'Attendance recorded. Enter the book barcode to continue.':'Attendance recorded. Scan the book to continue.' : 'Attendance recorded. Resolve the borrowing restrictions before checkout.')
+        setSuccess(updated.eligible ? manual?'Attendance recorded. Enter the book barcode to continue.':'Attendance recorded. Scan the book to continue.' : 'Attendance recorded. Resolve the borrowing restrictions before checkout.')
+      }
 
     } catch (reason) {
 
@@ -342,7 +352,7 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
 
             {noticeLines.length ? <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl p-4 text-sm"><CircleAlert className="mt-0.5 shrink-0" size={18} aria-hidden /><div><p className="font-semibold">This checkout cannot be confirmed yet</p><ul className="mt-1.5 list-disc space-y-1 pl-4">{noticeLines.map(line => <li key={line}>{line}</li>)}</ul></div></div> : null}
 
-            {borrower.hasAttendance === false && !payload ? <div className="mb-4 rounded-xl border border-[#0b5ea2]/15 p-4 text-sm">Record entry with the user's permanent QR at the attendance scanner, then <Button disabled={busy} variant="secondary" onClick={() => { if (pickupContext) void loadPickup(pickupContext) }}>Refresh pickup</Button>.</div> : borrower.hasAttendance === false ? <div className="mb-4 rounded-xl border border-[#0b5ea2]/15 p-4 dark:border-white/15"><p className="text-sm font-semibold">Attendance is not recorded yet.</p><p className="mt-1 text-xs opacity-65">{(manual||identityManual.current)?"Record entry here after checking the borrower’s School ID.":"Use this QR to record entry here. No second scan is needed."}</p>{!entryState && !entryError ? <p role="status" className="mt-2 text-xs">Checking entry availability…</p> : null}{entryState && !entryAllowed ? <p className="mt-2 text-xs font-semibold">{!entryState.entryOpen ? 'Entry is closed for the current operating hours or closing cutoff.' : !entryState.allowBorrowing ? borrowingClosedMessage(entryState.state) : 'The library is at capacity.'}</p> : null}{entryError ? <p role="alert" className="auth-error mt-2 rounded-xl p-2 text-xs">{entryError}</p> : null}<div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !entryAllowed} onClick={() => void checkInHere()}>Check in here</Button>{!entryAllowed ? <Button variant="ghost" disabled={busy} onClick={() => setEntryAttempt(value => value + 1)}>Check availability again</Button> : null}</div></div> : null}
+            {borrower.hasAttendance === false ? <div className="mb-4 rounded-xl border border-[#0b5ea2]/15 p-4 dark:border-white/15"><p className="text-sm font-semibold">Attendance is not recorded yet.</p><p className="mt-1 text-xs opacity-65">{(manual||identityManual.current||!payload)?"Record entry right here after checking the borrower’s School ID, or open the attendance scanner without leaving this page.":"Use this QR to record entry right here, or open the inline attendance scanner."}</p>{!entryState && !entryError ? <p role="status" className="mt-2 text-xs">Checking entry availability…</p> : null}{entryState && !entryAllowed ? <p className="mt-2 text-xs font-semibold">{!entryState.entryOpen ? 'Entry is closed for the current operating hours or closing cutoff.' : !entryState.allowBorrowing ? borrowingClosedMessage(entryState.state) : 'The library is at capacity.'}</p> : null}{entryError ? <p role="alert" className="auth-error mt-2 rounded-xl p-2 text-xs">{entryError}</p> : null}<div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy || !entryAllowed} onClick={() => void checkInHere()}>Check in here</Button><Button variant="secondary" disabled={busy} onClick={() => setAttendanceScannerOpen(true)}>Open attendance scanner</Button>{!entryAllowed ? <Button variant="ghost" disabled={busy} onClick={() => setEntryAttempt(value => value + 1)}>Check availability again</Button> : null}</div></div> : null}
 
             {borrower.eligible || pickupContext ? <>
 
@@ -367,6 +377,16 @@ export function CirculationDesk({ onChanged, returnBarcode, borrowerRequest, onB
     {!dashboard ? <details className="mx-auto mb-6 max-w-4xl rounded-2xl border border-[#0b5ea2]/10 bg-white p-5 dark:border-white/15 dark:bg-[#001a4d]"><summary className="cursor-pointer text-sm font-bold">In-library use & history <span className="ml-2 font-normal opacity-60">{uses.filter(use => !use.ended_at).length} open</span></summary><div className="mt-4 space-y-3">{listError ? <p role="alert" className="auth-error rounded-xl p-3 text-sm">{listError}</p> : uses.length ? uses.map(use => <div key={use.use_id} className="flex flex-col justify-between gap-3 rounded-xl border border-[#0b5ea2]/15 p-3 sm:flex-row sm:items-center dark:border-white/15"><div className="min-w-0"><p className="break-words text-sm font-bold">{use.title}</p><p className="break-all text-xs opacity-65">{use.barcode} · {use.full_name} · {use.school_id}</p><p className="mt-1 text-xs opacity-65">{use.status === 'Review' ? 'Not handed back — staff review required' : use.status} · Hand back {when(use.hand_back_by)}</p></div>{!use.ended_at ? <Button variant="secondary" disabled={busy || Boolean(returnTarget)} onClick={() => setReturnTarget({ value: use.barcode, key: Date.now() })}>Return book</Button> : null}</div>) : <p className="text-sm opacity-65">No in-library use recorded.</p>}</div></details> : null}
 
     {returnTarget ? <CirculationReturnDialog key={`${returnTarget.value}-${returnTarget.key}`} barcode={returnTarget.value} portalRoot={portalRoot} onClose={() => setReturnTarget(null)} onReturned={message => { reset(); setMode('Return'); setReturnTarget(null); setSuccess(message); setBarcode(''); setScanFocus(value => value + 1); onChanged(); void load() }} /> : null}
+
+    <AttendanceScannerModal
+      open={attendanceScannerOpen}
+      onClose={() => setAttendanceScannerOpen(false)}
+      onRecorded={() => {
+        setAttendanceScannerOpen(false)
+        if (pickupContext) void loadPickup(pickupContext)
+        else if (payload) void verifyUser(payload, mode, manual || identityManual.current)
+      }}
+    />
 
   </div>
 

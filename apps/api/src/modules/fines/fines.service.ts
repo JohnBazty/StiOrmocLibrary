@@ -379,8 +379,8 @@ export function createFinesService(database: Pool = db, options: { previewCredit
             if (fine.fine_type === 'Overdue' && ['Borrowed','Overdue'].includes(String(fine.transaction_status)) && !fine.lost_confirmed_at) throw new HttpError(422, 'FINE_STILL_ACCRUING', 'Return the overdue book before accepting payment for its changing fine.')
             if (['Waived','Voided','Paid'].includes(String(fine.payment_status))) throw new HttpError(422, 'FINE_ALREADY_SETTLED', 'A selected fine is already settled.')
             const remaining = Math.max(0,number(fine.fine_amount)-number(fine.paid)-number(fine.adjusted))
-            if (allocation.amount > remaining + 0.001) throw new HttpError(422, 'FINE_PAYMENT_EXCEEDS_BALANCE', 'A payment allocation exceeds the remaining fine balance.')
-            prepared.push({ ...allocation, balanceBefore: remaining, balanceAfter: Math.max(0, remaining-allocation.amount) })
+            if (Math.abs(allocation.amount - remaining) > 0.001) throw new HttpError(422, 'FINE_FULL_PAYMENT_REQUIRED', 'Fines must be paid in full. Partial payments are not allowed.')
+            prepared.push({ ...allocation, balanceBefore: remaining, balanceAfter: 0 })
             ownerUserId ??= Number(fine.user_id); if (ownerUserId !== Number(fine.user_id)) throw new HttpError(422, 'FINE_PAYMENT_MIXED_USERS', 'One receipt cannot contain obligations from different users.')
           } else {
             const [rows] = await connection.execute<RowDataPacket[]>(

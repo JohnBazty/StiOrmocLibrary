@@ -378,18 +378,19 @@ export function AttendanceScannerModal({
                   ) : null}
                 </div>
 
-                <div className="grid gap-2.5 border-t border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-3.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-2.5 border-t border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-3.5">
                   <Button
                     variant={scanning ? 'danger' : 'primary'}
                     onClick={() => void (scanning ? stop() : start())}
                     disabled={busy}
+                    className="w-full"
                   >
                     <Camera size={16} />
                     {scanning ? 'Stop camera' : 'Start camera'}
                   </Button>
-                  <label className="relative inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-3.5 py-2 text-sm font-semibold text-[var(--sl-text-header)] shadow-[var(--sl-shadow-xs)] transition-colors hover:bg-[var(--sl-bg-subtle)]">
-                    <Upload size={16} />
-                    Choose saved image
+                  <label className="relative inline-flex min-h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-[6px] border border-dashed border-[var(--sl-border-strong)] bg-[var(--sl-bg-subtle)]/50 px-3.5 py-1.5 text-xs font-semibold text-[var(--sl-text-secondary)] transition-colors hover:bg-[var(--sl-bg-subtle)] hover:text-[var(--sl-text-header)]">
+                    <Upload size={14} />
+                    Upload saved QR image (optional)
                     <input
                       aria-label="Saved QR image"
                       disabled={busy}

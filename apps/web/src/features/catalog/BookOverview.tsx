@@ -72,6 +72,25 @@ export function BookOverview({
   const [copied, setCopied] = useState(false)
   const [pending, setPending] = useState<'borrow' | 'reserve' | null>(null)
   const [scheduling, setScheduling] = useState(false)
+  const [copiesOpen, setCopiesOpen] = useState(false)
+  const [copyPage, setCopyPage] = useState(1)
+
+  const copies = book?.copies ?? []
+  const copyPageSize = 5
+  const copyTotalPages = Math.max(1, Math.ceil(copies.length / copyPageSize))
+  const currentCopyPage = Math.min(copyPage, copyTotalPages)
+  const pagedCopies = copies.slice((currentCopyPage - 1) * copyPageSize, currentCopyPage * copyPageSize)
+  const groupedShelves = useMemo(() => {
+    const map = new Map<string, { shelf: string; available: number; total: number }>()
+    for (const copy of copies) {
+      const shelf = copy.shelf || 'Unassigned'
+      const entry = map.get(shelf) ?? { shelf, available: 0, total: 0 }
+      entry.total += 1
+      if (copy.availability === 'Available') entry.available += 1
+      map.set(shelf, entry)
+    }
+    return [...map.values()]
+  }, [copies])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -284,58 +303,114 @@ export function BookOverview({
                     className="overflow-hidden rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)]"
                     aria-label="Individual book copies"
                   >
-                    <div className="border-b border-[var(--sl-border)] px-4 py-3">
-                      <h3 className="font-display text-sm font-semibold text-[var(--sl-text-header)]">
-                        Individual copies
-                      </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sl-border)] px-4 py-3">
+                      <div>
+                        <h3 className="font-display text-sm font-semibold text-[var(--sl-text-header)]">
+                          Physical copies ({copies.length})
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+                          {book.availableCopiesCount} available · {book.borrowedCopiesCount} borrowed · {book.reservedCopiesCount} reserved
+                        </p>
+                      </div>
+                      {copies.length ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setCopiesOpen((open) => !open)}
+                        >
+                          {copiesOpen ? 'Hide individual copies' : `Show individual copies (${copies.length})`}
+                        </Button>
+                      ) : null}
                     </div>
-                    {book.copies?.length ? (
-                      <ResponsiveTable label="Individual book copies">
-                        <table className="w-full text-left text-xs">
-                          <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
-                            <tr>
-                              <th scope="col" className="px-3 py-2.5">
-                                Accession &amp; barcode
-                              </th>
-                              <th scope="col" className="px-3 py-2.5">
-                                Availability
-                              </th>
-                              <th scope="col" className="px-3 py-2.5">
-                                Condition
-                              </th>
-                              <th scope="col" className="px-3 py-2.5">
-                                Shelf / Dewey
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--sl-border)]">
-                            {book.copies.map((copy) => (
-                              <tr key={copy.copyId}>
-                                <td className="px-3 py-2.5">
-                                  <strong className="block text-[var(--sl-text-header)]">
-                                    {copy.accessionNumber}
-                                  </strong>
-                                  <span className="font-mono text-[var(--sl-text-muted)]">
-                                    {copy.barcode}
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2.5">
-                                  <StatusBadge status={copy.availability} />
-                                </td>
-                                <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
-                                  {copy.condition}
-                                </td>
-                                <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
-                                  <span className="block">{copy.shelf}</span>
-                                  <span className="text-[11px] text-[var(--sl-text-muted)]">
-                                    Dewey: {copy.deweyCode ?? 'Not assigned'} {copy.deweyDescription}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </ResponsiveTable>
+                    {groupedShelves.length ? (
+                      <div className="flex flex-wrap gap-2 border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/50 px-4 py-2.5 text-xs">
+                        {groupedShelves.map((group) => (
+                          <span
+                            key={group.shelf}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 font-medium text-[var(--sl-text-header)]"
+                          >
+                            <MapPin size={12} className="text-[#0f766e] dark:text-[#5eead4]" aria-hidden="true" />
+                            {group.shelf}: {group.available} / {group.total} available
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {copies.length ? (
+                      copiesOpen ? (
+                        <>
+                          <ResponsiveTable label="Individual book copies">
+                            <table className="w-full text-left text-xs">
+                              <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
+                                <tr>
+                                  <th scope="col" className="px-3 py-2.5">
+                                    Accession &amp; barcode
+                                  </th>
+                                  <th scope="col" className="px-3 py-2.5">
+                                    Availability
+                                  </th>
+                                  <th scope="col" className="px-3 py-2.5">
+                                    Condition
+                                  </th>
+                                  <th scope="col" className="px-3 py-2.5">
+                                    Shelf / Dewey
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[var(--sl-border)]">
+                                {pagedCopies.map((copy) => (
+                                  <tr key={copy.copyId}>
+                                    <td className="px-3 py-2.5">
+                                      <strong className="block text-[var(--sl-text-header)]">
+                                        {copy.accessionNumber}
+                                      </strong>
+                                      <span className="font-mono text-[var(--sl-text-muted)]">
+                                        {copy.barcode}
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2.5">
+                                      <StatusBadge status={copy.availability} />
+                                    </td>
+                                    <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
+                                      {copy.condition}
+                                    </td>
+                                    <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
+                                      <span className="block">{copy.shelf}</span>
+                                      <span className="text-[11px] text-[var(--sl-text-muted)]">
+                                        Dewey: {copy.deweyCode ?? 'Not assigned'} {copy.deweyDescription}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </ResponsiveTable>
+                          {copyTotalPages > 1 ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 px-4 py-2.5 text-xs text-[var(--sl-text-secondary)]">
+                              <span>
+                                Showing {(currentCopyPage - 1) * copyPageSize + 1}–{Math.min(currentCopyPage * copyPageSize, copies.length)} of {copies.length} copies · Page {currentCopyPage} of {copyTotalPages}
+                              </span>
+                              <div className="flex gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={currentCopyPage <= 1}
+                                  onClick={() => setCopyPage((p) => Math.max(1, p - 1))}
+                                >
+                                  Previous
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={currentCopyPage >= copyTotalPages}
+                                  onClick={() => setCopyPage((p) => Math.min(copyTotalPages, p + 1))}
+                                >
+                                  Next
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </>
+                      ) : null
                     ) : (
                       <p className="p-4 text-sm text-[var(--sl-text-muted)]">
                         No active copies are recorded.

@@ -31,16 +31,28 @@ export function LibraryFundsSummary({
 
   return (
     <section aria-label="Library balances">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <article className="rounded-[10px] border border-[#0b5ea2]/25 bg-[#0b5ea2]/5 p-5 shadow-[var(--sl-shadow-xs)] dark:border-white/15 dark:bg-white/5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <article className="rounded-[10px] border border-[#0b5ea2]/30 bg-[#0b5ea2]/8 p-5 shadow-[var(--sl-shadow-xs)] dark:border-white/20 dark:bg-white/8">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#0b5ea2] dark:text-[#93c5fd]">
-            Available to withdraw
+            Total library funds balance
           </p>
           <strong className="mt-1.5 block font-display text-2xl font-bold tabular-nums text-[var(--sl-text-header)]">
-            {typeof available === 'number' ? paymentMoney(available) : 'Unavailable'}
+            {paymentMoney(data.collections.totalCollectionsCentavos)}
           </strong>
           <p className="mt-2 text-xs text-[var(--sl-text-secondary)]">
-            Online collections and bank additions, after transfers, refunds, and holds.
+            All cash transactions handled at the counter plus net confirmed online collections.
+          </p>
+        </article>
+
+        <article className="rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-5 shadow-[var(--sl-shadow-xs)]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--sl-text-secondary)]">
+            Cash collected
+          </p>
+          <strong className="mt-1.5 block font-display text-2xl font-bold tabular-nums text-[var(--sl-text-header)]">
+            {paymentMoney(data.collections.cashCollectedCentavos)}
+          </strong>
+          <p className="mt-2 text-xs text-[var(--sl-text-secondary)]">
+            All counter cash receipts (fines, lost books, printing, and service charges).
           </p>
         </article>
 
@@ -56,15 +68,15 @@ export function LibraryFundsSummary({
           </p>
         </article>
 
-        <article className="rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-5 shadow-[var(--sl-shadow-xs)]">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--sl-text-secondary)]">
-            Cash collected
+        <article className="rounded-[10px] border border-[#0b5ea2]/25 bg-[#0b5ea2]/5 p-5 shadow-[var(--sl-shadow-xs)] dark:border-white/15 dark:bg-white/5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#0b5ea2] dark:text-[#93c5fd]">
+            Available to withdraw
           </p>
           <strong className="mt-1.5 block font-display text-2xl font-bold tabular-nums text-[var(--sl-text-header)]">
-            {paymentMoney(data.collections.cashCollectedCentavos)}
+            {typeof available === 'number' ? paymentMoney(available) : 'Unavailable'}
           </strong>
           <p className="mt-2 text-xs text-[var(--sl-text-secondary)]">
-            Received at the counter. Not available for online withdrawal.
+            Online collections and bank additions, after transfers, refunds, and holds.
           </p>
         </article>
       </div>

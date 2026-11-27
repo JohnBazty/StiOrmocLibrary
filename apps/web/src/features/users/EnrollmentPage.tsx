@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, PageHeader, SectionCard } from '../../components/ui'
+import { Button, FieldTooltip, PageHeader, SectionCard } from '../../components/ui'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { enrollmentApi as studentEnrollmentApi, facultyEnrollmentApi, EnrollmentError, type RosterPreview, type RowIssue, type Semester } from './enrollment-api'
 import { RosterPreviewTable } from './RosterPreviewTable'
@@ -106,10 +106,10 @@ function SemesterEditor({term,onCancel,onSaved}:{term?:Semester;onCancel:()=>voi
     <h2 className="text-balance text-lg font-bold">{term?'Edit semester dates':'Add semester'}</h2>
     <p className="text-pretty text-sm">Both dates lock when you start the semester. All times are Philippine time.</p>
     <div className="grid gap-4 sm:grid-cols-2">
-      <label className="text-sm font-semibold">School year<input required readOnly={!!term} className={field} placeholder="2026-2027" maxLength={9} value={year} onChange={e=>setYear(e.target.value)}/></label>
-      <label className="text-sm font-semibold">Semester<select disabled={!!term} className={field} value={name} onChange={e=>setName(e.target.value)}><option>1st Semester</option><option>2nd Semester</option><option>Summer</option></select></label>
-      <label className="text-sm font-semibold">Scheduled end date<input required type="date" className={field} value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
-      <label className="text-sm font-semibold">Earliest manual end (optional)<input type="datetime-local" className={field} value={unlock} onChange={e=>setUnlock(e.target.value)}/><span className="mt-1 block text-xs font-normal">Leave blank to prevent ending early.</span></label>
+      <label className="text-sm font-semibold">School year<FieldTooltip label="School year help" text="Academic year format YYYY-YYYY, such as 2026-2027." /><input required readOnly={!!term} className={field} placeholder="2026-2027" maxLength={9} value={year} onChange={e=>setYear(e.target.value)}/></label>
+      <label className="text-sm font-semibold">Semester<FieldTooltip label="Semester help" text="Term within the school year (1st Semester, 2nd Semester, or Summer)." /><select disabled={!!term} className={field} value={name} onChange={e=>setName(e.target.value)}><option>1st Semester</option><option>2nd Semester</option><option>Summer</option></select></label>
+      <label className="text-sm font-semibold">Scheduled end date<FieldTooltip label="Scheduled end date help" text="Last day of this semester. Locks once the semester starts." /><input required type="date" className={field} value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
+      <label className="text-sm font-semibold">Earliest manual end (optional)<FieldTooltip label="Earliest manual end help" text="Optional earliest date and time staff may manually close the semester." /><input type="datetime-local" className={field} value={unlock} onChange={e=>setUnlock(e.target.value)}/><span className="mt-1 block text-xs font-normal">Leave blank to prevent ending early.</span></label>
     </div>
     {error&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy?'Saving…':'Save semester'}</Button><Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button></div>

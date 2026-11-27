@@ -2,7 +2,7 @@ import { TimeField12, formatTime12 } from '../../components/TimeField12'
 import { AlertTriangle, CalendarClock, Plus, ScrollText, Shield } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
+import { Button, FieldTooltip, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
 import { borrowingPoliciesApi } from './borrowing-policies-api'
 import type { BorrowingPolicyList, BorrowingPolicyVersion, PublishBorrowingPolicyInput } from './types'
 import { RefreshButton } from '../../components/RefreshButton'
@@ -260,7 +260,7 @@ export function AdminBorrowingPoliciesPage() {
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Published versions are permanent. Corrections require another version.</p>
             </header>
             <form onSubmit={publish} className="grid gap-4 p-5 sm:grid-cols-2">
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Effective on<input required type="date" min={todayCampusDate()} value={draft.effectiveOn} onChange={(event) => editDraft({ ...draft, effectiveOn: event.target.value })} className={`${field} mt-1`} /></label>
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Effective on<FieldTooltip label="Effective on help" text="Date when this policy version takes effect for new checkouts." /><input required type="date" min={todayCampusDate()} value={draft.effectiveOn} onChange={(event) => editDraft({ ...draft, effectiveOn: event.target.value })} className={`${field} mt-1`} /></label>
               <TimeField12 label="Due cutoff" value={draft.dueTimeCutoff.slice(0, 5)} onChange={(value) => editDraft({ ...draft, dueTimeCutoff: value || draft.dueTimeCutoff })} />
               <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
                 <TimeField12 label="Borrowing opens" optional value={draft.borrowOpensAt ?? ''} onChange={(value) => editDraft({ ...draft, borrowOpensAt: value || null })} />
@@ -269,8 +269,8 @@ export function AdminBorrowingPoliciesPage() {
                 <TimeField12 label="Returning closes" optional value={draft.returnClosesAt ?? ''} onChange={(value) => editDraft({ ...draft, returnClosesAt: value || null })} />
                 <p className="text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">Optional. The desk lends and takes back books only between these times. Leave a pair empty for no limit.</p>
               </div>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Borrowing days<input required type="number" min={1} max={60} value={draft.borrowingDays} onChange={(event) => editDraft({ ...draft, borrowingDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Long overdue after days<input required type="number" min={1} max={365} value={draft.longOverdueAfterDays} onChange={(event) => editDraft({ ...draft, longOverdueAfterDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Borrowing days<FieldTooltip label="Borrowing days help" text="Number of library operating days a borrower can keep a take-home book." /><input required type="number" min={1} max={60} value={draft.borrowingDays} onChange={(event) => editDraft({ ...draft, borrowingDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Long overdue after days<FieldTooltip label="Long overdue help" text="Days past due before a loan is escalated as a long-overdue case." /><input required type="number" min={1} max={365} value={draft.longOverdueAfterDays} onChange={(event) => editDraft({ ...draft, longOverdueAfterDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
               <div className="sm:col-span-2">
                 <div role="tablist" aria-label="Role policy limits" className="inline-flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
                   {(['Student', 'Faculty'] as const).map((role) => (

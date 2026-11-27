@@ -23,7 +23,7 @@ export function createBulkBookService(database: Pool = db, clock: () => Date = (
   return {
     async addBulk(body: unknown, actorAccountId: number | null = null) {
       const validated = validateBulkBookInput(body)
-      const dewey = await deweyService.prepare((body as Record<string, unknown>)?.dewey, validated.isbn)
+      const dewey = await deweyService.prepare((body as Record<string, unknown>)?.dewey, validated.isbn ?? '')
       const connection = await database.getConnection()
       let storedCoverPath: string | null = null
       try {
@@ -41,7 +41,7 @@ export function createBulkBookService(database: Pool = db, clock: () => Date = (
           shelfRow: validated.shelfRow ?? (sameShelf ? category.shelfRow : 1),
         }, validated.numberOfCopies)
         const input = { ...validated, ...placement }
-        const existingTitle = await lockBookTitleByIsbn(connection, input.isbn)
+        const existingTitle = input.isbn ? await lockBookTitleByIsbn(connection, input.isbn) : null
         if (existingTitle?.lifecycleStatus === 'Archived') throw new HttpError(409, 'CATALOG_TITLE_ARCHIVED', 'Restore this archived book title before adding more copies.')
         if (existingTitle && (
           identity(existingTitle.title) !== identity(input.title)

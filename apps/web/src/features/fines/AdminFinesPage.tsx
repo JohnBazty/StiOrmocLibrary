@@ -71,7 +71,7 @@ export function AdminFinesPage() {
   const [auditReason, setAuditReason] = useState('')
   const [paying, setPaying] = useState<FineObligation | null>(null)
   const [adjusting, setAdjusting] = useState<FineObligation | null>(null)
-  const [adjustmentType, setAdjustmentType] = useState<'Reduction' | 'Waiver' | 'Void'>('Reduction')
+  const [adjustmentType, setAdjustmentType] = useState<'Waiver' | 'Void'>('Waiver')
   const [receipt, setReceipt] = useState<FineReceipt | null>(null)
   const [reversingReceipt, setReversingReceipt] = useState(false)
   const [reversalReason, setReversalReason] = useState('')
@@ -270,7 +270,7 @@ export function AdminFinesPage() {
     if (!adjusting?.fineId || busy) return
     const values = Object.fromEntries(new FormData(event.currentTarget).entries())
     ask(
-      `${adjustmentType === 'Reduction' ? 'Record a partial payment' : `Record a ${adjustmentType.toLowerCase()}`} for ${adjusting.userName}.`,
+      `Record a ${adjustmentType.toLowerCase()} for ${adjusting.userName}.`,
       () => {
         void sendAdjustment(values)
       },
@@ -282,18 +282,8 @@ export function AdminFinesPage() {
     setBusy(true)
     setFormError('')
     try {
-      if (adjustmentType === 'Reduction') {
-        const created = await finesApi.pay({
-          requestKey: paymentKey.current || (paymentKey.current = requestKey()),
-          allocations: [{ fineId: adjusting.fineId, amount: Number(values.amount) }],
-          notes: String(values.reason || '') || undefined,
-        })
-        setReceipt(created)
-        setNotice(`Partial cash payment recorded under payment record ${created.receiptNumber}.`)
-      } else {
-        await finesApi.adjust(adjusting.fineId, { type: adjustmentType, reason: String(values.reason) })
-        setNotice(`${adjustmentType} recorded. No payment record was generated.`)
-      }
+      await finesApi.adjust(adjusting.fineId, { type: adjustmentType, reason: String(values.reason) })
+      setNotice(`${adjustmentType} recorded. No payment record was generated.`)
       setAdjusting(null)
       setAuditReason('')
       setError('')
@@ -638,7 +628,7 @@ export function AdminFinesPage() {
                                   paymentKey.current = requestKey()
                                   setFormError('')
                                   setAuditReason('')
-                                  setAdjustmentType('Reduction')
+                                  setAdjustmentType('Waiver')
                                   setAdjusting(item)
                                 }}
                               >
@@ -679,11 +669,9 @@ export function AdminFinesPage() {
             <p className="mt-2 font-bold tabular-nums text-[var(--sl-text-header)]">
               Remaining balance: {fineMoney(paying.balance)}
             </p>
-            {paying.type === 'Lost Book' ? (
-              <p className="mt-1 text-xs text-[var(--sl-text-muted)]">
-                Lost-book replacement charges must be paid in full.
-              </p>
-            ) : null}
+            <p className="mt-1 text-xs text-[var(--sl-text-muted)]">
+              All fines and replacement charges must be paid in full. Partial payments are not accepted.
+            </p>
           </div>
           <UnsavedGuard className="contents" cleanOnSubmit>
             <form onSubmit={pay} className="space-y-3">
@@ -692,12 +680,12 @@ export function AdminFinesPage() {
                 aria-label="Amount received"
                 name="amount"
                 type="number"
-                min="0.01"
-                max={paying.balance}
+                min={paying.balance.toFixed(2)}
+                max={paying.balance.toFixed(2)}
                 step="0.01"
-                defaultValue={paying.balance.toFixed(2)}
-                readOnly={paying.type === 'Lost Book'}
-                className="sl-input"
+                value={paying.balance.toFixed(2)}
+                readOnly
+                className="sl-input bg-[var(--sl-bg-subtle)] font-semibold"
               />
               <textarea
                 name="notes"
@@ -715,21 +703,10 @@ export function AdminFinesPage() {
       {adjusting ? (
         <LumoDialog title="Document fine adjustment" busy={busy} onClose={() => setAdjusting(null)}>
           <div className="mb-4 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-4 text-sm">
-            {adjustmentType === 'Reduction' ? (
-              <>
-                <strong className="text-[var(--sl-text-header)]">Partial cash payment</strong>
-                <p className="mt-1 text-xs text-[var(--sl-text-secondary)]">
-                  The amount entered is the cash paid now. The unpaid amount remains as the student’s balance, and a payment record will be generated.
-                </p>
-              </>
-            ) : (
-              <>
-                <strong className="text-[var(--sl-text-header)]">No cash payment</strong>
-                <p className="mt-1 text-xs text-[var(--sl-text-secondary)]">
-                  A waiver or void changes the fine without receiving cash, so it will not generate a payment record.
-                </p>
-              </>
-            )}
+            <strong className="text-[var(--sl-text-header)]">No cash payment</strong>
+            <p className="mt-1 text-xs text-[var(--sl-text-secondary)]">
+              A waiver or void changes the fine without receiving cash, so it will not generate a payment record. Cash payments must be paid in full.
+            </p>
           </div>
           <UnsavedGuard className="contents" cleanOnSubmit>
             <form onSubmit={adjust} className="space-y-3">
@@ -741,53 +718,27 @@ export function AdminFinesPage() {
                 id="fine-adjustment-type"
                 name="type"
                 value={adjustmentType}
-                onChange={event => setAdjustmentType(event.target.value as 'Reduction' | 'Waiver' | 'Void')}
+                onChange={event => setAdjustmentType(event.target.value as 'Waiver' | 'Void')}
                 className="sl-input"
               >
-                <option value="Reduction">Reduction (partial payment)</option>
-                <option>Waiver</option>
-                <option>Void</option>
+                <option value="Waiver">Waiver</option>
+                <option value="Void">Void</option>
               </select>
-              {adjustmentType === 'Reduction' ? (
-                <>
-                  <label htmlFor="fine-reduction-payment" className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-                    Cash amount paid
-                  </label>
-                  <input
-                    id="fine-reduction-payment"
-                    name="amount"
-                    type="number"
-                    min="0.01"
-                    max={adjusting.balance}
-                    step="0.01"
-                    required
-                    placeholder={`Maximum ${fineMoney(adjusting.balance)}`}
-                    className="sl-input"
-                  />
-                  <p className="text-xs text-[var(--sl-text-muted)]">
-                    To pay half, enter {fineMoney(adjusting.balance / 2)}.
-                  </p>
-                </>
-              ) : null}
               <label htmlFor="fine-adjustment-reason" className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-                {adjustmentType === 'Reduction' ? 'Payment notes' : 'Mandatory audit reason'}
+                Mandatory audit reason
               </label>
               <textarea
                 id="fine-adjustment-reason"
                 name="reason"
                 value={auditReason}
                 onChange={event => setAuditReason(event.target.value)}
-                required={adjustmentType !== 'Reduction'}
-                minLength={adjustmentType === 'Reduction' ? undefined : 10}
-                placeholder={
-                  adjustmentType === 'Reduction'
-                    ? 'Counter notes (optional)'
-                    : 'Explain why this adjustment is authorized'
-                }
+                required
+                minLength={10}
+                placeholder="Explain why this adjustment is authorized"
                 className="sl-input h-28 py-2.5"
               />
               <Button type="submit" disabled={busy} className="w-full">
-                {adjustmentType === 'Reduction' ? 'Record payment' : `Record ${adjustmentType.toLowerCase()}`}
+                {`Record ${adjustmentType.toLowerCase()}`}
               </Button>
             </form>
           </UnsavedGuard>

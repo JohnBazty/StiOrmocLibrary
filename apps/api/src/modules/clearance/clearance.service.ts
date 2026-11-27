@@ -463,7 +463,35 @@ export function createClearanceService(database: Pool = db, options: { previewCr
             [hasQuotation ? report.current_quotation_id : null, bookPrice, charge ?? 0, replace ? 'Awaiting Replacement' : bookPrice !== null ? 'Book Price' : hasQuotation ? 'Quoted' : 'Awaiting Quotation', staffUserId, input.notes, reportId],
           )
           await connection.execute('UPDATE borrow_transactions SET lost_confirmed_at=NOW(),updated_at=NOW() WHERE transaction_id=?', [report.transaction_id])
-          if (report.physical_copy_id) await connection.execute("UPDATE physical_copies SET condition_status='Lost',availability_status='Unavailable',updated_at=NOW() WHERE physical_copy_id=?", [report.physical_copy_id])
+          if (report.physical_copy_id) {
+            if (replace) {
+              await connection.execute("UPDATE physical_copies SET condition_status='Lost',availability_status='Unavailable',updated_at=NOW() WHERE physical_copy_id=?", [report.physical_copy_id])
+            } else {
+              const archiveReason = `Confirmed lost book report #${reportId}`
+              await connection.execute(
+                `UPDATE physical_copies
+                    SET condition_status='Lost',
+                        lifecycle_status='Archived',
+                        availability_status='Archived',
+                        archived_at=NOW(),
+                        archive_reason=?,
+                        row_version=row_version+1,
+                        updated_at=NOW()
+                  WHERE physical_copy_id=?`,
+                [archiveReason, report.physical_copy_id],
+              )
+              await connection.execute(
+                `INSERT INTO inventory_audit_events
+                   (physical_copy_id, barcode_snapshot, event_type, previous_availability, new_availability,
+                    action_reason, verified_by_user_id, verified_by_label)
+                 SELECT pc.physical_copy_id, pc.barcode, 'Archived', 'Borrowed', 'Archived', ?, ?, COALESCE(u.full_name, 'Librarian')
+                   FROM physical_copies pc
+                   LEFT JOIN users u ON u.user_id = ?
+                  WHERE pc.physical_copy_id = ?`,
+                [archiveReason, staffUserId, staffUserId, report.physical_copy_id],
+              )
+            }
+          }
           await connection.execute("UPDATE materials SET availability_status='Unavailable',updated_at=NOW() WHERE material_id=?", [report.material_id])
           await connection.execute(
             `INSERT INTO admin_notifications(event_type,actor_user_id,borrow_transaction_id,message_title,message_body)
@@ -554,7 +582,7 @@ export function createClearanceService(database: Pool = db, options: { previewCr
         if (!report) throw new HttpError(404, 'LOST_BOOK_REPORT_NOT_FOUND', 'The lost-book report was not found.')
         if (report.report_status !== 'Confirmed' || report.charge_resolution !== 'Awaiting Replacement') throw new HttpError(422, 'LOST_BOOK_NOT_AWAITING_REPLACEMENT', 'This lost book is not waiting for a replacement copy.')
         if (!report.physical_copy_id) throw new HttpError(422, 'LOST_BOOK_COPY_UNKNOWN', 'This loan has no recorded copy to replace. Add the replacement as a new copy.')
-        await connection.execute("UPDATE physical_copies SET condition_status='Good',availability_status='Available',row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=?", [report.physical_copy_id])
+        await connection.execute("UPDATE physical_copies SET condition_status='Good',lifecycle_status='Active',availability_status='Available',archived_at=NULL,archive_reason=NULL,row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=?", [report.physical_copy_id])
         await connection.execute("UPDATE materials SET availability_status='Available',updated_at=NOW() WHERE material_id=?", [report.material_id])
         await connection.execute("UPDATE lost_book_reports SET charge_resolution='Replaced',replacement_received_at=NOW(),replacement_received_by_user_id=?,updated_at=NOW() WHERE lost_book_report_id=?", [staffUserId, reportId])
         if (report.title_id) await allocateWaitingRequests(connection, Number(report.title_id))

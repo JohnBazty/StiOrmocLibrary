@@ -110,3 +110,17 @@ it('renders open loans in a scannable table and offers Clear filters on empty se
  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
  expect(screen.getByText('Database Systems')).toBeTruthy()
 })
+
+it('separates Ready for counter handover and Overdue accounts into two distinct tables', async () => {
+ api.monitor.mockResolvedValue({
+  ...monitor,
+  summary: { ...monitor.summary, overdueLoans: 1 },
+  items: [{ ...monitor.items[0], transactionId: 7, title: 'Overdue Algorithms', status: 'Overdue' }],
+  requests: [{ requestKind: 'CartHandover', reservationId: 55, title: 'Ready Handover Book', userName: 'B Student', schoolId: 'STI-5', barcode: 'BOOK-55', pickupDeadline: null }],
+ })
+ render(<AdminCirculationMonitor />)
+ await screen.findByText('Ready Handover Book')
+ expect(screen.getByRole('heading', { name: /Ready for counter handover \(1\)/i })).toBeTruthy()
+ expect(screen.getByRole('heading', { name: /Overdue accounts \(1\)/i })).toBeTruthy()
+ expect(screen.getAllByRole('table')).toHaveLength(2)
+})

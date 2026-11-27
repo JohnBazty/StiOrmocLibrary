@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock3,
+  HelpCircle,
   Inbox,
   Info,
   MinusCircle,
@@ -509,10 +510,24 @@ export function EmptyState({
   )
 }
 
+export function FieldTooltip({ text }: { text: string; label?: string }) {
+  return (
+    <span
+      title={text}
+      data-tooltip={text}
+      aria-hidden="true"
+      className="relative ml-1 inline-flex cursor-help items-center align-middle text-[var(--sl-text-muted)] transition-colors hover:text-[#0b5ea2] dark:hover:text-[#93c5fd] after:pointer-events-none after:invisible after:absolute after:bottom-full after:left-1/2 after:z-50 after:mb-1.5 after:w-60 after:-translate-x-1/2 after:rounded-lg after:border after:border-slate-700 after:bg-[#132a3f] after:px-2.5 after:py-2 after:text-left after:text-[11px] after:font-medium after:normal-case after:leading-snug after:tracking-normal after:text-white after:opacity-0 after:shadow-lg after:transition-opacity after:content-[attr(data-tooltip)] hover:after:visible hover:after:opacity-100"
+    >
+      <HelpCircle size={13} aria-hidden="true" />
+    </span>
+  )
+}
+
 export function FormField({
   id,
   label,
   required = false,
+  tooltip,
   helperText,
   error,
   children,
@@ -521,6 +536,7 @@ export function FormField({
   id: string
   label: string
   required?: boolean
+  tooltip?: string
   helperText?: string
   error?: string
   children: ReactNode
@@ -528,9 +544,12 @@ export function FormField({
 }) {
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      <label htmlFor={id} className={cn('text-[13px] font-semibold text-[var(--sl-text-header)]', required && 'sl-field-required')}>
-        {label}
-      </label>
+      <div className="flex items-center">
+        <label htmlFor={id} className={cn('text-[13px] font-semibold text-[var(--sl-text-header)]', required && 'sl-field-required')}>
+          {label}
+        </label>
+        {tooltip ? <FieldTooltip text={tooltip} label={`${label} help`} /> : null}
+      </div>
       {children}
       {error ? (
         <p id={`${id}-error`} className="field-error text-[13px] font-medium leading-snug">

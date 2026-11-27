@@ -111,8 +111,11 @@ export function AdminClearancePage() {
   )
 
   useEffect(() => {
-    void load('')
-  }, [statusFilter, activeOnly]) // eslint-disable-line react-hooks/exhaustive-deps
+    const timer = window.setTimeout(() => {
+      void load(search)
+    }, search.trim() ? 220 : 0)
+    return () => window.clearTimeout(timer)
+  }, [search, statusFilter, activeOnly, load])
 
   usePaymentUpdates(() => (busy ? undefined : load()))
 

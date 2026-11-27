@@ -1,7 +1,11 @@
-import { AlertCircle, CheckCircle2, ImagePlus, QrCode, Sparkles, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ImagePlus, Plus, QrCode, X } from 'lucide-react'
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
+import { FieldTooltip } from '../../components/ui'
 import { confirmLeave, UnsavedGuard } from '../../components/UnsavedChanges'
+import { CategoryApiError, categoryApi } from '../categories/category-api'
+import { CreateCategoryModal } from '../categories/CreateCategoryModal'
+import type { CategoryPayload } from '../categories/types'
 import { ShelfPlacementFields, placementFits } from '../shelves/ShelfPlacementFields'
 import type { ManagedShelf } from '../shelves/types'
 import { useManagedShelves } from '../shelves/useManagedShelves'
@@ -20,21 +24,11 @@ const labelClass = 'mb-1.5 block text-xs font-bold uppercase tracking-wide text-
 /** Same list as the API's FUND_SOURCES (bulk-book.validation.ts). */
 const FUND_SOURCES = ['Purchase', 'Donation', 'Government grant', 'Other']
 
-function generateValidIsbn13(): string {
-  const randomDigits = String(Math.floor(100000 + Math.random() * 900000))
-  const prefix = `978621${randomDigits}`
-  let sum = 0
-  for (let i = 0; i < 12; i++) {
-    sum += Number(prefix[i]) * (i % 2 === 0 ? 1 : 3)
-  }
-  const check = (10 - (sum % 10)) % 10
-  return `${prefix}${check}`
-}
-
 function Field({
   label,
   name,
   required,
+  tooltip,
   value,
   onChange,
   list,
@@ -43,6 +37,7 @@ function Field({
   label: string
   name: string
   required?: boolean
+  tooltip?: string
   value?: string
   onChange?: (value: string) => void
   list?: string
@@ -53,6 +48,7 @@ function Field({
       <span className={labelClass}>
         {label}
         {required ? ' *' : ''}
+        {tooltip ? <FieldTooltip text={tooltip} label={`${label} help`} /> : null}
       </span>
       <input
         name={name}
@@ -82,6 +78,10 @@ export function AddMultipleCopiesModal({
   const [categoryId, setCategoryId] = useState('')
   const [subjects, setSubjects] = useState<string[]>([])
   const [createdCategories, setCreatedCategories] = useState<Category[]>([])
+  const [addingCategory, setAddingCategory] = useState(false)
+  const [savingCategory, setSavingCategory] = useState(false)
+  const [categoryFormErrors, setCategoryFormErrors] = useState<Record<string, string>>({})
+  const [categoryFormMessage, setCategoryFormMessage] = useState('')
   const allCategories = useMemo(
     () => [
       ...categories,
@@ -343,14 +343,13 @@ export function AddMultipleCopiesModal({
     if (!metadata.title.trim()) list.push('Enter a Book Title')
     else if (isDuplicateTitleInCatalog) list.push(`Duplicate book: "${metadata.title.trim()}" is already in the catalog and cannot be added again`)
     if (!metadata.author.trim()) list.push('Enter an Author name')
-    if (!isbn.trim()) list.push('Enter a 10- or 13-digit ISBN (or click Generate ISBN-13)')
-    else if (liveIsbnError) list.push(`Fix ISBN: ${liveIsbnError}`)
+    if (liveIsbnError) list.push(`Fix ISBN: ${liveIsbnError}`)
     if (!categoryId) list.push('Select a Category')
     if (!bookLocation) list.push('Choose a Book location (shelf)')
     else if (!canPlace) list.push('Choose a shelf compartment with enough remaining space')
     if (dewey?.code && !dewey.reviewed) list.push("Tick 'I reviewed this Dewey number' (or click Leave Dewey unassigned)")
     return list
-  }, [metadata.title, isDuplicateTitleInCatalog, metadata.author, isbn, liveIsbnError, categoryId, bookLocation, canPlace, dewey])
+  }, [metadata.title, isDuplicateTitleInCatalog, metadata.author, liveIsbnError, categoryId, bookLocation, canPlace, dewey])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -406,7 +405,7 @@ export function AddMultipleCopiesModal({
       const result = await catalogApi.createBulkBook({
         title: data.title,
         author: data.author,
-        isbn: normalizeIsbnInput(isbn),
+        isbn: normalizeIsbnInput(isbn) || null,
         dewey,
         number_of_copies: data.numberOfCopies,
         publication_year: data.publicationYear || null,
@@ -469,15 +468,33 @@ export function AddMultipleCopiesModal({
     setShelfRow(selected?.shelfRow ?? 1)
   }
 
-  function handleGenerateSampleIsbn() {
-    const generatedIsbn = generateValidIsbn13()
-    setIsbn(generatedIsbn)
-    setErrors((current) => {
-      const next = { ...current }
-      delete next.isbn
-      return next
-    })
-    setMessage('')
+  async function handleCreateCategory(payload: CategoryPayload) {
+    setSavingCategory(true)
+    setCategoryFormErrors({})
+    setCategoryFormMessage('')
+    try {
+      const saved = await categoryApi.create(payload)
+      const next: Category = {
+        categoryId: saved.categoryId,
+        categoryName: saved.categoryName,
+        shelfLocation: saved.shelfLocation,
+        shelfColumn: saved.shelfColumn,
+        shelfRow: saved.shelfRow,
+      }
+      setCreatedCategories((current) => [...current, next])
+      setCategoryId(String(saved.categoryId))
+      setBookLocation(saved.shelfLocation)
+      setShelfColumn(saved.shelfColumn ?? 1)
+      setShelfRow(saved.shelfRow ?? 1)
+      setAddingCategory(false)
+      setCategoryFormMessage(`Category "${saved.categoryName}" added and selected.`)
+    } catch (reason) {
+      const apiError = reason as CategoryApiError
+      setCategoryFormErrors(apiError.errors ?? {})
+      setCategoryFormMessage(apiError.message || 'Category could not be created.')
+    } finally {
+      setSavingCategory(false)
+    }
   }
 
   const filledSomething = !batch && Boolean(metadata.title || metadata.author || isbn || coverFile)
@@ -554,15 +571,15 @@ export function AddMultipleCopiesModal({
               <PredictionList id="title-predictions" suggestions={titlePredictions} />
               <PredictionList id="author-predictions" suggestions={authorPredictions} />
 
-              {/* SECTION 1: ALL REQUIRED FIELDS AT THE TOP */}
+              {/* SECTION 1: AUTO-POPULATED BIBLIOGRAPHIC FIELDS AT THE TOP */}
               <div className="rounded-2xl border border-slate-200/90 bg-slate-50/60 p-5 dark:border-slate-700/70 dark:bg-slate-800/30">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3 dark:border-slate-700/60">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      1. Required book &amp; shelf details
+                      1. Auto-populated book details
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Fill in Title, Author, ISBN, Copies, Category, and Book location. Accession numbers (STI-ACC-2026-...) and barcodes are generated automatically.
+                      Enter an officially assigned ISBN to auto-populate Title, Author, Publisher, and Publication year, or enter them manually.
                     </p>
                   </div>
                   <span className="rounded-full bg-[#0b5ea2]/10 px-2.5 py-1 text-[11px] font-bold text-[#0b5ea2] dark:bg-sky-500/20 dark:text-sky-300">
@@ -571,49 +588,19 @@ export function AddMultipleCopiesModal({
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <Field
-                      label="Title"
-                      name="title"
-                      required
-                      list="title-predictions"
-                      placeholder="e.g. Clean Code"
-                      value={metadata.title}
-                      onChange={(title) => setMetadata((current) => ({ ...current, title }))}
-                    />
-                    {isDuplicateTitleInCatalog ? (
-                      <p role="alert" className="mt-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
-                        Duplicate book error: &ldquo;{metadata.title.trim()}&rdquo; already exists in the library catalog and cannot be added again.
-                      </p>
-                    ) : null}
-                  </div>
-                  <Field
-                    label="Author"
-                    name="author"
-                    required
-                    list="author-predictions"
-                    placeholder="e.g. Robert C. Martin"
-                    value={metadata.author}
-                    onChange={(author) => setMetadata((current) => ({ ...current, author }))}
-                  />
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="sm:col-span-2">
+                    <div className="mb-1.5 flex items-center gap-1">
                       <label htmlFor="add-book-isbn-input" className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                        ISBN *
+                        ISBN
                       </label>
-                      <button
-                        type="button"
-                        onClick={handleGenerateSampleIsbn}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#0b5ea2]/10 px-2 py-0.5 text-[11px] font-bold text-[#0b5ea2] transition hover:bg-[#0b5ea2]/20 dark:bg-sky-500/20 dark:text-sky-300"
-                      >
-                        <Sparkles size={11} /> Generate valid ISBN-13
-                      </button>
+                      <FieldTooltip
+                        label="ISBN help"
+                        text="Optional. Enter only a valid, officially assigned 10- or 13-digit ISBN printed on the book. Do not fabricate ISBNs."
+                      />
                     </div>
                     <input
                       id="add-book-isbn-input"
                       name="isbn"
-                      required
                       value={isbn}
                       inputMode="text"
                       autoComplete="off"
@@ -639,10 +626,10 @@ export function AddMultipleCopiesModal({
                       onBlur={() => {
                         const normalized = normalizeIsbnInput(isbn)
                         setIsbn(normalized)
-                        if (!isbnInputError(normalized)) void lookupIsbn(normalized, true)
+                        if (normalized && !isbnInputError(normalized)) void lookupIsbn(normalized, true)
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !liveIsbnError) {
+                        if (event.key === 'Enter' && isbn.trim() && !liveIsbnError) {
                           event.preventDefault()
                           const normalized = normalizeIsbnInput(isbn)
                           setIsbn(normalized)
@@ -672,7 +659,7 @@ export function AddMultipleCopiesModal({
                         errors.isbn ??
                         (isbn
                           ? `Valid ${normalizeIsbnInput(isbn).length === 10 ? 'ISBN-10' : 'ISBN-13'} checksum`
-                          : 'Enter 10 or 13 digits (hyphens/spaces accepted), or click Generate valid ISBN-13.')}
+                          : 'Enter an official 10- or 13-digit ISBN (hyphens/spaces accepted) to auto-fill details, or leave blank if the book has no ISBN.')}
                     </span>
                     {lookupStatus.message ? (
                       <span
@@ -689,8 +676,130 @@ export function AddMultipleCopiesModal({
                     ) : null}
                   </div>
 
+                  <div>
+                    <Field
+                      label="Title"
+                      name="title"
+                      required
+                      tooltip="Full title printed on the book's title page. Auto-filled when a valid ISBN is found."
+                      list="title-predictions"
+                      placeholder="e.g. Clean Code"
+                      value={metadata.title}
+                      onChange={(title) => setMetadata((current) => ({ ...current, title }))}
+                    />
+                    {isDuplicateTitleInCatalog ? (
+                      <p role="alert" className="mt-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+                        Duplicate book error: &ldquo;{metadata.title.trim()}&rdquo; already exists in the library catalog and cannot be added again.
+                      </p>
+                    ) : null}
+                  </div>
+                  <Field
+                    label="Author"
+                    name="author"
+                    required
+                    tooltip="Primary author or editor name. Separate multiple authors with semicolons."
+                    list="author-predictions"
+                    placeholder="e.g. Robert C. Martin"
+                    value={metadata.author}
+                    onChange={(author) => setMetadata((current) => ({ ...current, author }))}
+                  />
+                  <Field
+                    label="Publisher"
+                    name="publisher"
+                    tooltip="Publishing house printed on the copyright page. Auto-filled from ISBN lookup when available."
+                    placeholder="e.g. Prentice Hall"
+                    value={metadata.publisher}
+                    onChange={(publisher) => setMetadata((current) => ({ ...current, publisher }))}
+                  />
+                  <Field
+                    label="Publication year"
+                    name="publicationYear"
+                    tooltip="4-digit year the edition was published (e.g. 2008)."
+                    placeholder="e.g. 2008"
+                    value={metadata.publicationYear}
+                    onChange={(publicationYear) => setMetadata((current) => ({ ...current, publicationYear }))}
+                  />
+                </div>
+              </div>
+
+              {/* SECTION 2: MANUAL & LIBRARY-SELECTED FIELDS UNDERNEATH */}
+              <div className="rounded-2xl border border-slate-200/90 bg-slate-50/60 p-5 dark:border-slate-700/70 dark:bg-slate-800/30">
+                <div className="mb-4 border-b border-slate-200/80 pb-3 dark:border-slate-700/60">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    2. Manual &amp; library-selected details
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Choose the library category, copy count, and shelf location. Accession numbers (STI-ACC-2026-...) and barcodes are generated automatically.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="block">
+                      <span className={labelClass}>
+                        Category *
+                        <FieldTooltip
+                          label="Category help"
+                          text="Library subject category. Selecting a category automatically fills its default shelf location."
+                        />
+                      </span>
+                      <select
+                        name="categoryId"
+                        required
+                        value={categoryId}
+                        onChange={(event) => changeCategory(event.target.value)}
+                        className={fieldClass}
+                      >
+                        <option value="">Select category</option>
+                        {allCategories.map((category) => (
+                          <option key={category.categoryId} value={category.categoryId}>
+                            {category.categoryName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={saving || Boolean(batch)}
+                        onClick={() => {
+                          setCategoryFormErrors({})
+                          setCategoryFormMessage('')
+                          setAddingCategory(true)
+                        }}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#0b5ea2]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#0b5ea2] transition hover:bg-[#0b5ea2]/5 disabled:opacity-45 dark:border-sky-400/30 dark:bg-slate-900 dark:text-sky-300"
+                      >
+                        <Plus size={14} aria-hidden="true" /> Add category
+                      </button>
+                      {categoryFormMessage ? (
+                        <span role="status" className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                          {categoryFormMessage}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <CategorySuggestion
+                    subjects={subjects}
+                    categories={allCategories}
+                    categoryId={categoryId}
+                    onSelect={(category, created) => {
+                      if (created) setCreatedCategories((current) => [...current, category])
+                      setCategoryId(String(category.categoryId))
+                      setBookLocation(category.shelfLocation)
+                      setShelfColumn(category.shelfColumn ?? 1)
+                      setShelfRow(category.shelfRow ?? 1)
+                    }}
+                  />
+
                   <label>
-                    <span className={labelClass}>Number of copies *</span>
+                    <span className={labelClass}>
+                      Number of copies *
+                      <FieldTooltip
+                        label="Number of copies help"
+                        text="How many physical copies of this book are being added now (1 to 100). Each copy receives a unique barcode and accession number."
+                      />
+                    </span>
                     <input
                       name="numberOfCopies"
                       required
@@ -705,37 +814,6 @@ export function AddMultipleCopiesModal({
                       Each copy gets its own Accession # (STI-ACC-2026-...) and barcode label.
                     </span>
                   </label>
-
-                  <label className="sm:col-span-2">
-                    <span className={labelClass}>Category *</span>
-                    <select
-                      name="categoryId"
-                      required
-                      value={categoryId}
-                      onChange={(event) => changeCategory(event.target.value)}
-                      className={fieldClass}
-                    >
-                      <option value="">Select category</option>
-                      {allCategories.map((category) => (
-                        <option key={category.categoryId} value={category.categoryId}>
-                          {category.categoryName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <CategorySuggestion
-                    subjects={subjects}
-                    categories={allCategories}
-                    categoryId={categoryId}
-                    onSelect={(category, created) => {
-                      if (created) setCreatedCategories((current) => [...current, category])
-                      setCategoryId(String(category.categoryId))
-                      setBookLocation(category.shelfLocation)
-                      setShelfColumn(category.shelfColumn ?? 1)
-                      setShelfRow(category.shelfRow ?? 1)
-                    }}
-                  />
 
                   <ShelfPlacementFields
                     shelves={shownShelves}
@@ -830,18 +908,6 @@ export function AddMultipleCopiesModal({
                   More book details
                 </summary>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <Field
-                    label="Publication year"
-                    name="publicationYear"
-                    value={metadata.publicationYear}
-                    onChange={(publicationYear) => setMetadata((current) => ({ ...current, publicationYear }))}
-                  />
-                  <Field
-                    label="Publisher"
-                    name="publisher"
-                    value={metadata.publisher}
-                    onChange={(publisher) => setMetadata((current) => ({ ...current, publisher }))}
-                  />
                   <p className="self-center text-xs text-slate-500 sm:col-span-2 dark:text-slate-400">
                     Supplier quotation optional. You can attach one from the catalog after saving this book.
                   </p>
@@ -1037,6 +1103,16 @@ export function AddMultipleCopiesModal({
           ) : null}
         </div>
       </div>
+      {addingCategory ? (
+        <CreateCategoryModal
+          category={null}
+          shelves={shownShelves.filter((shelf) => shelf.status !== 'Archived')}
+          saving={savingCategory}
+          errors={categoryFormErrors}
+          onSubmit={handleCreateCategory}
+          onClose={() => setAddingCategory(false)}
+        />
+      ) : null}
     </UnsavedGuard>
   )
 }

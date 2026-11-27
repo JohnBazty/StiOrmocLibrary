@@ -51,7 +51,7 @@ test('clearance totals and lost-charge payment accept book-price charges', async
 })
 
 function lostDecisionDatabase(report: { title_price: string | null; current_quotation_id: number | null; current_quotation_amount: string | null }) {
-  const state = { reportUpdate: null as unknown[] | null, messages: [] as string[], commits: 0, rollbacks: 0 }
+  const state = { reportUpdate: null as unknown[] | null, archivedCopy: false, messages: [] as string[], commits: 0, rollbacks: 0 }
   const connection = {
     async beginTransaction() {}, async commit() { state.commits += 1 }, async rollback() { state.rollbacks += 1 }, release() {},
     async execute(sql: string, values: unknown[] = []) {
@@ -60,7 +60,8 @@ function lostDecisionDatabase(report: { title_price: string | null; current_quot
         lost_book_report_id: 3, transaction_id: 900, user_id: 7, report_status: 'Pending', material_id: 100, physical_copy_id: 50, title: 'Clean Code', ...report,
       }]]
       if (sql.startsWith('UPDATE lost_book_reports')) { state.reportUpdate = values; return [{ affectedRows: 1 }] }
-      if (sql.includes('INSERT INTO')) { state.messages.push(String(values.find((value) => typeof value === 'string' && value.includes('Clean Code')) ?? '')); return [{ affectedRows: 1, insertId: 1 }] }
+      if (sql.includes('UPDATE physical_copies') && sql.includes("lifecycle_status='Archived'")) { state.archivedCopy = true; return [{ affectedRows: 1 }] }
+      if (sql.includes('INSERT INTO notifications') || sql.includes('INSERT INTO admin_notifications')) { state.messages.push(String(values.find((value) => typeof value === 'string' && value.includes('Clean Code')) ?? '')); return [{ affectedRows: 1, insertId: 1 }] }
       return [{ affectedRows: 1 }]
     },
   }
@@ -72,6 +73,7 @@ test('confirming a lost book charges the book price with no extra fee, even when
   await createClearanceService(database).decideLost({ role: 'Librarian', accountId: 20 }, 3, { status: 'Confirmed' })
   const [quotationId, purchasePriceSnapshot, charge, resolution] = state.reportUpdate ?? []
   assert.deepEqual({ quotationId, purchasePriceSnapshot, charge, resolution }, { quotationId: null, purchasePriceSnapshot: 450, charge: 450, resolution: 'Book Price' })
+  assert.equal(state.archivedCopy, true)
   assert.ok(state.messages.every((message) => message.includes('PHP 450.00')))
   assert.equal(state.commits, 1)
 })

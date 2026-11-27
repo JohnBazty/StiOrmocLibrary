@@ -163,18 +163,140 @@ export function AdminCirculationMonitor() {
     ) ?? []
 
   const normalizedQuery = query.trim().toLowerCase()
-  const filtered = (filter === 'all' ? openItems : lanes[filter]).filter(item =>
+  const matchesQuery = (item: CirculationMonitorData['items'][number]) =>
     [item.userName, item.schoolId, item.title, item.barcode, item.accessionNumber ?? ''].some(value =>
       value.toLowerCase().includes(normalizedQuery),
-    ),
-  )
+    )
+  const overdueItems = lanes.overdue.filter(matchesQuery)
+  const nonOverdueItems = (filter === 'all' ? openItems.filter(item => item.status !== 'Overdue') : filter === 'overdue' ? [] : lanes[filter]).filter(matchesQuery)
   const pickups = (data?.requests ?? []).filter(item =>
     [item.userName, item.schoolId, item.title, item.barcode].some(value => value.toLowerCase().includes(normalizedQuery)),
   )
   const workspace = getCurrentIdentity()?.role === 'Staff' ? '/staff' : '/librarian'
   const locked = deskBusy || busyId !== null
   const showPickups = (filter === 'all' || filter === 'pending') && pickups.length > 0
+  const showOverdue = (filter === 'all' || filter === 'overdue') && overdueItems.length > 0
+  const showNonOverdue = filter !== 'overdue' && (nonOverdueItems.length > 0 || (!showPickups && !showOverdue))
   const hasFilters = Boolean(normalizedQuery) || filter !== 'all'
+
+  const renderLoanRow = (item: CirculationMonitorData['items'][number]) => (
+    <tr
+      key={item.transactionId}
+      className={item.status === 'Overdue' ? 'bg-[#fef2f2]/45 align-top dark:bg-[rgba(180,35,24,0.10)]' : 'align-top'}
+    >
+      <td className="px-5 py-3.5">
+        <p className="font-semibold text-[var(--sl-text-header)]">{item.title}</p>
+        <p className="mt-0.5 break-all font-mono text-xs text-[var(--sl-text-muted)]">{item.barcode}</p>
+      </td>
+      <td className="px-4 py-3.5">
+        <p className="font-medium text-[var(--sl-text)]">{item.userName}</p>
+        <p className="mt-0.5 text-xs text-[var(--sl-text-muted)]">{item.schoolId}</p>
+      </td>
+      <td className="px-4 py-3.5">
+        <StatusBadge
+          status={
+            item.status === 'Pending'
+              ? item.reservationId
+                ? 'In request queue'
+                : 'Pending pickup'
+              : item.status
+          }
+        />
+      </td>
+      <td className="px-4 py-3.5 text-xs text-[var(--sl-text-secondary)] tabular-nums">
+        <p>{item.status === 'Pending' ? `Requested ${formatDate(item.requestedAt)}` : `Due ${formatDate(item.dueDate)}`}</p>
+        {item.status !== 'Pending' && typeof item.renewalCount === 'number' ? (
+          <p className="mt-1 text-[var(--sl-text-muted)]">
+            Renewed {item.renewalCount} of {item.maxRenewals}
+            {item.lastRenewalDecisionSource ? ` · Last renewal: ${item.lastRenewalDecisionSource}` : ''}
+          </p>
+        ) : null}
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="flex flex-col items-stretch gap-1.5 sm:items-end">
+          {item.status === 'Pending' && item.reservationId ? (
+            <a
+              href={`${workspace}/reservations`}
+              className="inline-flex min-h-8 items-center justify-center rounded-[6px] bg-[#0b5ea2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#094e87]"
+            >
+              Prepare request
+            </a>
+          ) : item.status === 'Pending' ? (
+            <Button
+              size="sm"
+              disabled={locked}
+              onClick={() => {
+                setError('')
+                setSuccess('')
+                setBorrowerRequest(previous => ({
+                  ...(item.reservationId ? { reservationId: item.reservationId } : { transactionId: item.transactionId }),
+                  key: (previous?.key ?? 0) + 1,
+                }))
+              }}
+            >
+              <BookOpen size={14} aria-hidden="true" /> Start checkout
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={locked}
+              onClick={() => {
+                setError('')
+                setSuccess('')
+                setReturnBarcode(previous => ({ value: item.barcode, key: (previous?.key ?? 0) + 1 }))
+              }}
+            >
+              Return book
+            </Button>
+          )}
+          <details className="text-right text-xs">
+            <summary className="inline-flex min-h-8 cursor-pointer items-center rounded-[6px] px-2.5 py-1 font-semibold text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]">
+              More actions
+            </summary>
+            <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+              {item.status === 'Pending' ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={locked}
+                  onClick={() => {
+                    setCancelError('')
+                    setCancelTarget(item)
+                  }}
+                >
+                  Cancel request
+                </Button>
+              ) : (
+                <>
+                  {item.canRequestRenewal && item.status === 'Borrowed' ? (
+                    <Button size="sm" variant="secondary" disabled={locked} onClick={() => setRenewTarget(item)}>
+                      <CalendarPlus size={13} aria-hidden="true" /> Renew on behalf
+                    </Button>
+                  ) : null}
+                  {item.status === 'Overdue' ? (
+                    <Button size="sm" variant="secondary" disabled={locked} onClick={() => void penalty(item.transactionId)}>
+                      Calculate penalty
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={locked}
+                    onClick={() => {
+                      setLostError('')
+                      setLostTarget(item)
+                    }}
+                  >
+                    Report lost
+                  </Button>
+                </>
+              )}
+            </div>
+          </details>
+        </div>
+      </td>
+    </tr>
+  )
 
   return (
     <>
@@ -196,259 +318,122 @@ export function AdminCirculationMonitor() {
         onBusyChange={setDeskBusy}
       />
 
-      <SectionCard className="overflow-hidden">
-        <div className="border-b border-[var(--sl-border)] px-5 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-semibold text-[var(--sl-text-header)]">Active counter queue &amp; open loans</h2>
-              <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
-                {data?.summary.returnedToday ?? 0} returned today · Click an action to load the copy into the counter above.
-              </p>
-            </div>
-            <label className="relative block w-full sm:w-80">
-              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sl-text-muted)]" aria-hidden="true" />
-              <span className="sr-only">Search loans</span>
-              <input
-                type="search"
-                value={query}
-                onChange={event => setQuery(event.target.value)}
-                placeholder="Search book, borrower, school ID or barcode"
-                className="sl-input pl-9"
-              />
-            </label>
+      <SectionCard className="mb-5 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[var(--sl-text-header)]">Counter queue &amp; open loans</h2>
+            <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+              {data?.summary.returnedToday ?? 0} returned today · Ready handovers and overdue accounts are shown in separate tables below.
+            </p>
           </div>
-          <div role="group" aria-label="Loan filters" className="mt-3 flex flex-wrap gap-1.5">
-            {(
-              [
-                ['all', 'All open', openItems.length + (data?.requests?.length ?? 0)],
-                ['active', 'Borrowed', lanes.active.length],
-                ['overdue', 'Overdue', lanes.overdue.length],
-                ['pending', 'Pending pickup', lanes.pending.length + (data?.requests?.length ?? 0)],
-              ] as const
-            ).map(([value, label, count]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-                className={`inline-flex min-h-9 items-center gap-1.5 rounded-[6px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  filter === value
-                    ? 'border-[#0b5ea2] bg-[#0b5ea2] text-white'
-                    : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-subtle)] hover:text-[var(--sl-text-header)]'
-                }`}
-              >
-                <span>{label}</span>
-                <span className={`rounded-full px-1.5 py-0.2 tabular-nums ${filter === value ? 'bg-white/20 text-white' : 'bg-[var(--sl-bg-subtle)] text-[var(--sl-text-muted)]'}`}>
-                  {count}
-                </span>
-              </button>
-            ))}
-          </div>
+          <label className="relative block w-full sm:w-80">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sl-text-muted)]" aria-hidden="true" />
+            <span className="sr-only">Search loans</span>
+            <input
+              type="search"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+              placeholder="Search book, borrower, school ID or barcode"
+              className="sl-input pl-9"
+            />
+          </label>
         </div>
+        <div role="group" aria-label="Loan filters" className="mt-3 flex flex-wrap gap-1.5">
+          {(
+            [
+              ['all', 'All open', openItems.length + (data?.requests?.length ?? 0)],
+              ['active', 'Borrowed', lanes.active.length],
+              ['overdue', 'Overdue', lanes.overdue.length],
+              ['pending', 'Pending pickup', lanes.pending.length + (data?.requests?.length ?? 0)],
+            ] as const
+          ).map(([value, label, count]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-[6px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                filter === value
+                  ? 'border-[#0b5ea2] bg-[#0b5ea2] text-white'
+                  : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-subtle)] hover:text-[var(--sl-text-header)]'
+              }`}
+            >
+              <span>{label}</span>
+              <span className={`rounded-full px-1.5 py-0.2 tabular-nums ${filter === value ? 'bg-white/20 text-white' : 'bg-[var(--sl-bg-subtle)] text-[var(--sl-text-muted)]'}`}>
+                {count}
+              </span>
+            </button>
+          ))}
+        </div>
+      </SectionCard>
 
-        {showPickups ? (
-          <div className="border-b border-[var(--sl-border)]">
-            <div className="bg-[var(--sl-bg-subtle)] px-5 py-2 text-xs font-semibold uppercase tracking-wider text-[var(--sl-text-secondary)]">
+      {showPickups ? (
+        <SectionCard className="mb-5 overflow-hidden border-t-[3px] border-t-[#0b5ea2]">
+          <div className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-5 py-3">
+            <h3 className="font-display text-sm font-semibold text-[var(--sl-text-header)]">
               Ready for counter handover ({pickups.length})
-            </div>
-            <ResponsiveTable label="Ready pickups and cart handovers">
-              <table className="w-full min-w-[820px] text-left text-sm">
-                <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-elevated)]">
-                  <tr>
-                    <th scope="col" className="px-5 py-2.5">Book &amp; barcode</th>
-                    <th scope="col" className="px-4 py-2.5">Borrower</th>
-                    <th scope="col" className="px-4 py-2.5">Status</th>
-                    <th scope="col" className="px-4 py-2.5">Pickup window</th>
-                    <th scope="col" className="px-5 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--sl-border)]">
-                  {pickups.map(item => (
-                    <tr key={`request-${item.reservationId}`} className="align-middle">
-                      <td className="px-5 py-3">
-                        <p className="font-semibold text-[var(--sl-text-header)]">{item.title}</p>
-                        <p className="mt-0.5 break-all font-mono text-xs text-[var(--sl-text-muted)]">{item.barcode}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-[var(--sl-text)]">{item.userName}</p>
-                        <p className="mt-0.5 text-xs text-[var(--sl-text-muted)]">{item.schoolId}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={item.requestKind === 'CartHandover' ? 'Awaiting handover' : 'Ready for pickup'} />
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[var(--sl-text-secondary)]">
-                        <p>{item.requestKind === 'CartHandover' ? 'Cart sent to desk' : `Collect by ${formatDate(item.pickupDeadline)}`}</p>
-                        <p className="mt-0.5 text-[var(--sl-text-muted)]">No loan started yet</p>
-                      </td>
-                      <td className="px-5 py-3">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            disabled={locked}
-                            onClick={() => {
-                              setError('')
-                              setSuccess('')
-                              setBorrowerRequest(previous => ({
-                                reservationId: item.reservationId,
-                                key: (previous?.key ?? 0) + 1,
-                              }))
-                            }}
-                          >
-                            <BookOpen size={14} aria-hidden="true" /> Start checkout
-                          </Button>
-                          {item.requestKind === 'CartHandover' ? (
-                            <Button size="sm" variant="secondary" disabled={locked} onClick={() => void cancelCart(item.reservationId)}>
-                              Cancel handover
-                            </Button>
-                          ) : (
-                            <a
-                              href={`${workspace}/reservations`}
-                              className="inline-flex min-h-8 items-center rounded-[6px] px-2.5 text-xs font-semibold text-[#0b5ea2] hover:bg-[var(--sl-bg-hover)] dark:text-[#93c5fd]"
-                            >
-                              Manage reservation
-                            </a>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </ResponsiveTable>
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+              Cart requests and ready reservations waiting for physical handover at the counter.
+            </p>
           </div>
-        ) : null}
-
-        {loading && !data ? (
-          <p role="status" className="p-8 text-center text-sm text-[var(--sl-text-secondary)]">
-            Loading loans…
-          </p>
-        ) : filtered.length ? (
-          <ResponsiveTable label="Open circulation loans">
-            <table className="w-full min-w-[880px] text-left text-sm">
-              <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
+          <ResponsiveTable label="Ready for counter handover">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-elevated)]">
                 <tr>
                   <th scope="col" className="px-5 py-2.5">Book &amp; barcode</th>
                   <th scope="col" className="px-4 py-2.5">Borrower</th>
                   <th scope="col" className="px-4 py-2.5">Status</th>
-                  <th scope="col" className="px-4 py-2.5">Due / requested</th>
+                  <th scope="col" className="px-4 py-2.5">Pickup window</th>
                   <th scope="col" className="px-5 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--sl-border)]">
-                {filtered.map(item => (
-                  <tr
-                    key={item.transactionId}
-                    className={item.status === 'Overdue' ? 'bg-[#fef2f2]/45 align-top dark:bg-[rgba(180,35,24,0.10)]' : 'align-top'}
-                  >
-                    <td className="px-5 py-3.5">
+                {pickups.map(item => (
+                  <tr key={`request-${item.reservationId}`} className="align-middle">
+                    <td className="px-5 py-3">
                       <p className="font-semibold text-[var(--sl-text-header)]">{item.title}</p>
                       <p className="mt-0.5 break-all font-mono text-xs text-[var(--sl-text-muted)]">{item.barcode}</p>
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-3">
                       <p className="font-medium text-[var(--sl-text)]">{item.userName}</p>
                       <p className="mt-0.5 text-xs text-[var(--sl-text-muted)]">{item.schoolId}</p>
                     </td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge
-                        status={
-                          item.status === 'Pending'
-                            ? item.reservationId
-                              ? 'In request queue'
-                              : 'Pending pickup'
-                            : item.status
-                        }
-                      />
+                    <td className="px-4 py-3">
+                      <StatusBadge status={item.requestKind === 'CartHandover' ? 'Awaiting handover' : 'Ready for pickup'} />
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-[var(--sl-text-secondary)] tabular-nums">
-                      <p>{item.status === 'Pending' ? `Requested ${formatDate(item.requestedAt)}` : `Due ${formatDate(item.dueDate)}`}</p>
-                      {item.status !== 'Pending' && typeof item.renewalCount === 'number' ? (
-                        <p className="mt-1 text-[var(--sl-text-muted)]">
-                          Renewed {item.renewalCount} of {item.maxRenewals}
-                          {item.lastRenewalDecisionSource ? ` · Last renewal: ${item.lastRenewalDecisionSource}` : ''}
-                        </p>
-                      ) : null}
+                    <td className="px-4 py-3 text-xs text-[var(--sl-text-secondary)]">
+                      <p>{item.requestKind === 'CartHandover' ? 'Cart sent to desk' : `Collect by ${formatDate(item.pickupDeadline)}`}</p>
+                      <p className="mt-0.5 text-[var(--sl-text-muted)]">No loan started yet</p>
                     </td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex flex-col items-stretch gap-1.5 sm:items-end">
-                        {item.status === 'Pending' && item.reservationId ? (
-                          <a
-                            href={`${workspace}/reservations`}
-                            className="inline-flex min-h-8 items-center justify-center rounded-[6px] bg-[#0b5ea2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#094e87]"
-                          >
-                            Prepare request
-                          </a>
-                        ) : item.status === 'Pending' ? (
-                          <Button
-                            size="sm"
-                            disabled={locked}
-                            onClick={() => {
-                              setError('')
-                              setSuccess('')
-                              setBorrowerRequest(previous => ({
-                                ...(item.reservationId ? { reservationId: item.reservationId } : { transactionId: item.transactionId }),
-                                key: (previous?.key ?? 0) + 1,
-                              }))
-                            }}
-                          >
-                            <BookOpen size={14} aria-hidden="true" /> Start checkout
+                    <td className="px-5 py-3">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          size="sm"
+                          disabled={locked}
+                          onClick={() => {
+                            setError('')
+                            setSuccess('')
+                            setBorrowerRequest(previous => ({
+                              reservationId: item.reservationId,
+                              key: (previous?.key ?? 0) + 1,
+                            }))
+                          }}
+                        >
+                          <BookOpen size={14} aria-hidden="true" /> Start checkout
+                        </Button>
+                        {item.requestKind === 'CartHandover' ? (
+                          <Button size="sm" variant="secondary" disabled={locked} onClick={() => void cancelCart(item.reservationId)}>
+                            Cancel handover
                           </Button>
                         ) : (
-                          <Button
-                            size="sm"
-                            disabled={locked}
-                            onClick={() => {
-                              setError('')
-                              setSuccess('')
-                              setReturnBarcode(previous => ({ value: item.barcode, key: (previous?.key ?? 0) + 1 }))
-                            }}
+                          <a
+                            href={`${workspace}/reservations`}
+                            className="inline-flex min-h-8 items-center rounded-[6px] px-2.5 text-xs font-semibold text-[#0b5ea2] hover:bg-[var(--sl-bg-hover)] dark:text-[#93c5fd]"
                           >
-                            Return book
-                          </Button>
+                            Manage reservation
+                          </a>
                         )}
-                        <details className="text-right text-xs">
-                          <summary className="inline-flex min-h-8 cursor-pointer items-center rounded-[6px] px-2.5 py-1 font-semibold text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]">
-                            More actions
-                          </summary>
-                          <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
-                            {item.status === 'Pending' ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={locked}
-                                onClick={() => {
-                                  setCancelError('')
-                                  setCancelTarget(item)
-                                }}
-                              >
-                                Cancel request
-                              </Button>
-                            ) : (
-                              <>
-                                {item.canRequestRenewal && item.status === 'Borrowed' ? (
-                                  <Button size="sm" variant="secondary" disabled={locked} onClick={() => setRenewTarget(item)}>
-                                    <CalendarPlus size={13} aria-hidden="true" /> Renew on behalf
-                                  </Button>
-                                ) : null}
-                                {item.status === 'Overdue' ? (
-                                  <Button size="sm" variant="secondary" disabled={locked} onClick={() => void penalty(item.transactionId)}>
-                                    Calculate penalty
-                                  </Button>
-                                ) : null}
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={locked}
-                                  onClick={() => {
-                                    setLostError('')
-                                    setLostTarget(item)
-                                  }}
-                                >
-                                  Report lost
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </details>
                       </div>
                     </td>
                   </tr>
@@ -456,37 +441,98 @@ export function AdminCirculationMonitor() {
               </tbody>
             </table>
           </ResponsiveTable>
-        ) : (
-          <EmptyState
-            title={
-              showPickups
-                ? 'Borrowed books will appear here after handover.'
-                : normalizedQuery
-                  ? 'No loans match your search.'
-                  : 'No loans in this view.'
-            }
-            description={
-              hasFilters
-                ? 'Try clearing your search or switching back to All open loans.'
-                : 'Scan a borrower ID or book barcode at the counter above to start a checkout.'
-            }
-            action={
-              hasFilters ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setQuery('')
-                    setFilter('all')
-                  }}
-                >
-                  Clear filters
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
-      </SectionCard>
+        </SectionCard>
+      ) : null}
+
+      {showOverdue ? (
+        <SectionCard className="mb-5 overflow-hidden border-t-[3px] border-t-[#b42318]">
+          <div className="border-b border-[var(--sl-border)] bg-[#fef2f2]/60 px-5 py-3 dark:bg-[rgba(180,35,24,0.14)]">
+            <h3 className="font-display text-sm font-semibold text-[#991b1b] dark:text-[#fca5a5]">
+              Overdue accounts ({overdueItems.length})
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+              Loans past their due cutoff. Process returns, calculate penalties, or report lost copies.
+            </p>
+          </div>
+          <ResponsiveTable label="Overdue accounts">
+            <table className="w-full min-w-[880px] text-left text-sm">
+              <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
+                <tr>
+                  <th scope="col" className="px-5 py-2.5">Book &amp; barcode</th>
+                  <th scope="col" className="px-4 py-2.5">Borrower</th>
+                  <th scope="col" className="px-4 py-2.5">Status</th>
+                  <th scope="col" className="px-4 py-2.5">Due date</th>
+                  <th scope="col" className="px-5 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--sl-border)]">
+                {overdueItems.map(renderLoanRow)}
+              </tbody>
+            </table>
+          </ResponsiveTable>
+        </SectionCard>
+      ) : null}
+
+      {showNonOverdue || (filter === 'overdue' && !overdueItems.length) ? (
+        <SectionCard className="overflow-hidden">
+          <div className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-5 py-3">
+            <h3 className="font-display text-sm font-semibold text-[var(--sl-text-header)]">
+              {filter === 'overdue' ? 'Overdue accounts (0)' : `Active borrowed & pending loans (${nonOverdueItems.length})`}
+            </h3>
+          </div>
+          {loading && !data ? (
+            <p role="status" className="p-8 text-center text-sm text-[var(--sl-text-secondary)]">
+              Loading loans…
+            </p>
+          ) : nonOverdueItems.length ? (
+            <ResponsiveTable label="Open circulation loans">
+              <table className="w-full min-w-[880px] text-left text-sm">
+                <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
+                  <tr>
+                    <th scope="col" className="px-5 py-2.5">Book &amp; barcode</th>
+                    <th scope="col" className="px-4 py-2.5">Borrower</th>
+                    <th scope="col" className="px-4 py-2.5">Status</th>
+                    <th scope="col" className="px-4 py-2.5">Due / requested</th>
+                    <th scope="col" className="px-5 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--sl-border)]">
+                  {nonOverdueItems.map(renderLoanRow)}
+                </tbody>
+              </table>
+            </ResponsiveTable>
+          ) : (
+            <EmptyState
+              title={
+                showPickups
+                  ? 'Borrowed books will appear here after handover.'
+                  : normalizedQuery
+                    ? 'No loans match your search.'
+                    : 'No loans in this view.'
+              }
+              description={
+                hasFilters
+                  ? 'Try clearing your search or switching back to All open loans.'
+                  : 'Scan a borrower ID or book barcode at the counter above to start a checkout.'
+              }
+              action={
+                hasFilters ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setQuery('')
+                      setFilter('all')
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+        </SectionCard>
+      ) : null}
 
       <DamageCasesPanel />
 

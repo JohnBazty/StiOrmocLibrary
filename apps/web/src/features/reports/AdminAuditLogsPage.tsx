@@ -232,6 +232,7 @@ export function AdminAuditLogsPage() {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -277,7 +278,6 @@ export function AdminAuditLogsPage() {
     })
   }, [allData, category, search, fromDate, toDate])
 
-  const pageSize = 25
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const pageItems = filteredItems.slice((currentPage - 1) * pageSize, currentPage * pageSize)
@@ -515,12 +515,30 @@ export function AdminAuditLogsPage() {
         </ResponsiveTable>
       </SectionCard>
 
-      {totalPages > 1 ? (
+      {filteredItems.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredItems.length)} of{' '}
-            {filteredItems.length} events · Page {currentPage} of {totalPages}
-          </p>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600 dark:text-slate-300">
+            <p>
+              Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredItems.length)} of{' '}
+              {filteredItems.length} events · Page {currentPage} of {totalPages}
+            </p>
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold">
+              <span>Rows per page</span>
+              <select
+                aria-label="Rows per page"
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
+                className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {[10, 25, 50].map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="flex gap-2">
             <Button
               variant="secondary"

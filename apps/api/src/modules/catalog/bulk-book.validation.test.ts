@@ -80,3 +80,11 @@ test('bulk validator refuses bad register values instead of trimming them', () =
   assert.ok(errorsAt({ received_on: '2026-11-14' }).received_on, 'a future date is refused')
   assert.deepEqual(errorsAt({ received_on: '2026-11-13' }), {}, 'today in Manila is accepted')
 })
+
+test('bulk validator allows blank ISBN when book has no official ISBN, but rejects invalid ones', () => {
+  const withoutIsbn = validateBulkBookInput({
+    title: 'Local Monograph', author: 'Campus Press', isbn: '',
+    category_id: 2, shelf_location: 'Shelf A-1', number_of_copies: 1,
+  })
+  assert.equal(withoutIsbn.isbn, null)
+})

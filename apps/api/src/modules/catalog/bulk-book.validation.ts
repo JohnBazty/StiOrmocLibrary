@@ -4,7 +4,7 @@ import { isbnValidationMessage, normalizeIsbn, placementFields } from './catalog
 export type BulkBookInput = {
   title: string
   author: string
-  isbn: string
+  isbn: string | null
   categoryId: number
   shelfLocation: string
   locationId?: number
@@ -105,7 +105,7 @@ export function validateBulkBookInput(body: unknown, now: Date = new Date()): Bu
 
   if (!title) errors.title = 'Title is required.'
   if (!author) errors.author = 'Author is required.'
-  const isbnError = isbnValidationMessage(input.isbn)
+  const isbnError = isbn ? isbnValidationMessage(input.isbn) : null
   if (isbnError) errors.isbn = isbnError
   if (!categoryId) errors.category_id = 'A valid category is required.'
   if (!shelfLocation) errors.shelf_location = 'Shelf location is required.'
@@ -121,7 +121,7 @@ export function validateBulkBookInput(body: unknown, now: Date = new Date()): Bu
     throw new HttpError(422, 'BULK_BOOK_VALIDATION_FAILED', 'The bulk book entry contains invalid fields.', { errors })
   }
   return {
-    ...placement, title, author, isbn, categoryId: categoryId!, shelfLocation, numberOfCopies: numberOfCopies!, publicationYear,
+    ...placement, title, author, isbn: isbn || null, categoryId: categoryId!, shelfLocation, numberOfCopies: numberOfCopies!, publicationYear,
     publisher: clean(input.publisher, 255) || null,
     callNumber: clean(input.call_number ?? input.callNumber, 100) || null,
     coverImageData,

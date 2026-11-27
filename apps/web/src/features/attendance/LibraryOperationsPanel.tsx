@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
-import { Button, LumoDialog, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
+import { Button, FieldTooltip, LumoDialog, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { attendanceApi, type LibraryEvent, type OperationalState } from './attendance-api'
 import { RefreshButton } from '../../components/RefreshButton'
@@ -162,6 +162,7 @@ export function LibraryOperationsPanel({
         >
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
             Event title
+            <FieldTooltip label="Event title help" text="Name of the class, meeting, or seminar shown on the library schedule." />
             <input
               className="sl-input mt-1"
               value={form.title}
@@ -172,6 +173,7 @@ export function LibraryOperationsPanel({
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
             Event type
+            <FieldTooltip label="Event type help" text="Categorize the booking as a Class, Meeting, or Seminar." />
             <select
               className="sl-input mt-1"
               value={form.kind}
@@ -184,6 +186,7 @@ export function LibraryOperationsPanel({
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
             Affected space
+            <FieldTooltip label="Affected space help" text="Library area reserved for this event, such as the Main reading area or AVR." />
             <input
               className="sl-input mt-1"
               value={form.spaceName}
@@ -195,6 +198,7 @@ export function LibraryOperationsPanel({
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
             Seats this event uses
+            <FieldTooltip label="Seats used help" text="Seats reserved by the event. Remaining seats for walk-ins are calculated automatically." />
             <input
               className="sl-input mt-1"
               type="number"

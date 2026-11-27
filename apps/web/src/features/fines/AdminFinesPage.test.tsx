@@ -42,28 +42,21 @@ describe('AdminFinesPage', () => {
     expect(screen.queryByText('An unexpected server error occurred.')).toBeNull()
   })
 
-  it('treats reduction as a partial cash payment and generates a receipt', async () => {
+  it('enforces full payment only and removes partial payment reduction from adjustments', async () => {
     api.adminList.mockResolvedValue(fineList)
     api.adminTerms.mockResolvedValue([])
-    api.pay.mockResolvedValue({
-      receiptId: 12, receiptNumber: 'OR-20260903-000012', requestKey: 'cash-reduction-12',
-      verificationCode: '8A35C0C777F102AB',
-      student: { userId: 7, schoolId: '02000871654', name: 'Buentheo Nathaniel Noval' },
-      amountReceived: 14, paymentMethod: 'Cash', receivedBy: 'Library Admin', receivedAt: '2026-09-03T08:00:00.000Z', status: 'Issued',
-      reversedBy: null, reversedAt: null, reversalReason: null, notes: null,
-      allocations: [{ fineId: 2, lostBookReportId: null, type: 'Overdue', title: '1984', assessed: 28, paid: 14, balanceBefore: 28, balanceAfter: 14 }],
-    })
     render(<AdminFinesPageUnderTest />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Adjust' }))
-    fireEvent.change(screen.getByLabelText('Cash amount paid'), { target: { value: '14' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cash payment' }))
+    const amount = screen.getByLabelText('Amount received') as HTMLInputElement
+    expect(amount.value).toBe('28.00')
+    expect(amount.readOnly).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }))
 
-    await waitFor(() => expect(api.pay).toHaveBeenCalledWith(expect.objectContaining({ allocations: [{ fineId: 2, amount: 14 }] })))
-    expect(api.adjust).not.toHaveBeenCalled()
-    expect(await screen.findByText('Payment record OR-20260903-000012')).toBeTruthy()
-    expect(screen.getByText(/Remaining.*₱14\.00/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Adjust' }))
+    expect(screen.queryByRole('option', { name: /Reduction/i })).toBeNull()
+    expect(screen.getByRole('option', { name: 'Waiver' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'Void' })).toBeTruthy()
   })
 
   it('refreshes verified payment status on focus and removes settled actions without losing a draft', async () => {
@@ -71,11 +64,11 @@ describe('AdminFinesPage', () => {
     api.adminTerms.mockResolvedValue([])
     render(<AdminFinesPageUnderTest />)
     fireEvent.click(await screen.findByRole('button', { name: 'Cash payment' }))
-    const amount = screen.getByLabelText('Amount received') as HTMLInputElement
-    fireEvent.change(amount, { target: { value: '12' } })
+    const notes = screen.getByPlaceholderText('Counter notes (optional)') as HTMLTextAreaElement
+    fireEvent.change(notes, { target: { value: 'Exact cash received' } })
     window.dispatchEvent(new Event('focus'))
     await waitFor(() => expect(api.adminList).toHaveBeenCalledTimes(2))
-    expect(amount.value).toBe('12')
+    expect(notes.value).toBe('Exact cash received')
     api.adminList.mockResolvedValue({ ...fineList, items: [{ ...fineList.items[0], balance: 0, paid: 28, status: 'Paid', paymentAllowed: false }] })
     window.dispatchEvent(new Event('library-payments-updated'))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cash payment' })).toBeNull())
