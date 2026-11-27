@@ -2,10 +2,10 @@
 
 - **Date created:** 2026-11-28
 - **Date last updated:** 2026-11-28
-- **Status:** `inprogress` (Phase 1 active on branch `feat/sir-gerzon-revisions-phase-1`)
+- **Status:** `built` (Phases 1, 2, and 3 all implemented and stacked on `feat/sir-gerzon-revisions-phase-3`; migrations `089`–`091` applied to live Supabase)
 - **Source:** Sir Gerzon Revisions PDF (3 pages, 2026-11-28)
 - **Explicit Exclusion (per Ethan's instruction):** *Suggestion for import students — Second option* ("At the end of each semester, all student accounts must be automatically deactivated. When a new semester is created and the updated roster is uploaded, the system should cross-reference the new roster against previously deactivated accounts. Only returning students listed on the new roster may be reactivated; students absent from the new roster must remain deactivated and must not receive an activation code via Outlook email if ever user tries to activate account") is **excluded** from this plan; *First option (Automatic year-level promotion)* is included in Phase 3.
-- **Migrations tracker (from `.cursor/agent-protocol.md`):** Latest applied migration is **`088_violation_warnings_any_number.sql`** (2026-11-25); next available migration number is **`089`**. Any schema changes in Phases 2 and 3 will be allocated sequentially starting at **`089`** only when approved for building.
+- **Migrations tracker (from `.cursor/agent-protocol.md`):** Latest applied migration is **`091_student_promotion_rules.sql`** (2026-11-28; `089`, `090`, `091` applied); next available migration number is **`092`**.
 
 ---
 
@@ -232,7 +232,7 @@ Before or alongside the three coding phases, the following three items from *"Co
 
 - [x] **Phase 1:** UI/UX Cleanups, Bug Fixes, Table Layouts & Form Reordering (`1a`–`1f`) — implemented on `feat/sir-gerzon-revisions-phase-1` (no schema migrations)
 - [x] **Phase 2:** Catalog API Auto-Populate, Specific Import Validation, Post-Save Copy Inventory & Interactive Cart / Quick Actions (`2a`–`2e`) — implemented on `feat/sir-gerzon-revisions-phase-2` (no schema migrations)
-- [x] **Phase 3:** System Maintenance Policies, Attendance Purpose & No-Mobile Workaround, Event Lifecycle, Student Promotion & Offline Caching (`3a`–`3e`, migrations `089`–`091` drafted — pending Ethan's approval to apply live) — implemented on `feat/sir-gerzon-revisions-phase-3`
+- [x] **Phase 3:** System Maintenance Policies, Attendance Purpose & No-Mobile Workaround, Event Lifecycle, Student Promotion & Offline Caching (`3a`–`3e`, migrations `089`–`091` applied to live Supabase) — implemented on `feat/sir-gerzon-revisions-phase-3`
 
 ---
 
