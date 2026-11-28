@@ -655,10 +655,13 @@ export function AddMultipleCopiesModal({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <div className="mb-1.5 flex items-center gap-1">
+                    <div className="mb-1.5 flex items-center gap-1.5">
                       <label htmlFor="add-book-isbn-input" className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
                         ISBN
                       </label>
+                      <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                        Optional
+                      </span>
                       <FieldTooltip
                         label="ISBN help"
                         text="Optional. Enter only a valid, officially assigned 10- or 13-digit ISBN printed on the book. Do not fabricate ISBNs."
