@@ -65,20 +65,28 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
       if (!validPhonePushId(input.id)) throw new HttpError(422, 'PHONE_PUSH_ID_INVALID', 'This phone could not be registered for notifications.')
       const [owner] = await database.execute<RowDataPacket[]>(`SELECT user_id FROM accounts WHERE account_id=? AND account_status='Active' AND user_id IS NOT NULL`, [identity.accountId])
       if (!owner[0]) throw new HttpError(403, 'PUSH_ACCOUNT_UNAVAILABLE', 'Sign in with an active library account.')
-      const q = await database.getConnection()
-      try {
-        await q.beginTransaction()
-        const [existing] = await q.execute<RowDataPacket[]>('SELECT device_id,account_id FROM phone_push_devices WHERE fcm_id=? FOR UPDATE', [input.id])
-        // One active phone per account: this one replaces any other (D-17).
-        await q.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE account_id=? AND active AND fcm_id<>?', [identity.accountId, input.id])
-        // An id that moves to another account never delivers the old account's pending pushes.
-        if (existing[0] && Number(existing[0].account_id) !== identity.accountId) await q.execute(`DELETE FROM phone_push_deliveries WHERE device_id=? AND state='Pending'`, [existing[0].device_id])
-        await q.execute(`INSERT INTO phone_push_devices(account_id,fcm_id,session_id,auth_version) VALUES (?,?,?,?)
-          ON CONFLICT(fcm_id) DO UPDATE SET account_id=EXCLUDED.account_id,session_id=EXCLUDED.session_id,auth_version=EXCLUDED.auth_version,
-          registered_at=CASE WHEN phone_push_devices.account_id<>EXCLUDED.account_id OR NOT phone_push_devices.active THEN NOW() ELSE phone_push_devices.registered_at END,
-          active=TRUE,last_seen_at=NOW(),updated_at=NOW()`, [identity.accountId, input.id, identity.sessionId, identity.authVersion])
-        await q.commit()
-      } catch (error) { await q.rollback(); throw error } finally { q.release() }
+      // A second register for the same account can win the one-active-phone index first (23505); the retry then replaces it cleanly.
+      for (let attempt = 0; ; attempt++) {
+        const q = await database.getConnection()
+        try {
+          await q.beginTransaction()
+          const [existing] = await q.execute<RowDataPacket[]>('SELECT device_id,account_id FROM phone_push_devices WHERE fcm_id=? FOR UPDATE', [input.id])
+          // One active phone per account: this one replaces any other (D-17).
+          await q.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE account_id=? AND active AND fcm_id<>?', [identity.accountId, input.id])
+          // An id that moves to another account never delivers the old account's pending pushes.
+          if (existing[0] && Number(existing[0].account_id) !== identity.accountId) await q.execute(`DELETE FROM phone_push_deliveries WHERE device_id=? AND state='Pending'`, [existing[0].device_id])
+          await q.execute(`INSERT INTO phone_push_devices(account_id,fcm_id,session_id,auth_version) VALUES (?,?,?,?)
+            ON CONFLICT(fcm_id) DO UPDATE SET account_id=EXCLUDED.account_id,session_id=EXCLUDED.session_id,auth_version=EXCLUDED.auth_version,
+            registered_at=CASE WHEN phone_push_devices.account_id<>EXCLUDED.account_id OR NOT phone_push_devices.active THEN NOW() ELSE phone_push_devices.registered_at END,
+            active=TRUE,last_seen_at=NOW(),updated_at=NOW()`, [identity.accountId, input.id, identity.sessionId, identity.authVersion])
+          await q.commit()
+          break
+        } catch (error) {
+          await q.rollback()
+          if (attempt === 0 && (error as { code?: string }).code === '23505') continue
+          throw error
+        } finally { q.release() }
+      }
       return { registered: true }
     },
 
