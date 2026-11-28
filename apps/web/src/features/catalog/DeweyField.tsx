@@ -2,7 +2,7 @@ import { Sparkles } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '../../components/ui'
 import { describeDdcCode, generateDdcAndCutter, type GeneratedDdcCutter } from './ddc-cutter'
-import { deweyApi, type DeweyResult, type DeweySelection } from './dewey-api'
+import { deweyApi, type AiDeweySuggestion, type DeweyResult, type DeweySelection } from './dewey-api'
 import { isbnInputError, normalizeIsbnInput } from './isbn'
 
 export function DeweyField({
@@ -13,6 +13,7 @@ export function DeweyField({
   title = '',
   author = '',
   categoryName = '',
+  abstract = '',
   onGenerateCallNumber,
 }: {
   isbn: string
@@ -22,12 +23,15 @@ export function DeweyField({
   title?: string
   author?: string
   categoryName?: string
+  abstract?: string
   onGenerateCallNumber?: (generated: GeneratedDdcCutter) => void
 }) {
   const id = useId()
   const normalized = normalizeIsbnInput(isbn)
   const [result, setResult] = useState<DeweyResult | null>(null)
   const [loading, setLoading] = useState(false)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiNote, setAiNote] = useState<AiDeweySuggestion | null>(null)
   const [retry, setRetry] = useState(0)
   const [generated, setGenerated] = useState<GeneratedDdcCutter | null>(null)
   const latest = useRef({ value, onChange })
@@ -80,13 +84,36 @@ export function DeweyField({
   const valid = !value?.code || (/^\d{3}(\.\d+)?$/.test(value.code) && value.code.length <= 64)
   const identifiedSubject = value?.code && valid ? describeDdcCode(value.code) : null
 
-  function handleGenerate() {
-    const candidateCode =
+  async function handleGenerate() {
+    if (aiBusy) return
+    let candidateCode =
       value?.code && valid
         ? value.code
         : result?.status === 'matched' && result.candidates[0]?.code
           ? result.candidates[0].code
           : ''
+    let suggestion: AiDeweySuggestion | null = null
+
+    if (title.trim() && typeof deweyApi.aiSuggest === 'function') {
+      setAiBusy(true)
+      try {
+        suggestion = await deweyApi.aiSuggest({
+          title: title.trim(),
+          author: author.trim() || undefined,
+          categoryName: categoryName.trim() || undefined,
+          abstract: abstract.trim() || undefined,
+          isbn: normalized || undefined,
+        })
+        if (suggestion.code && /^\d{3}(\.\d+)?$/.test(suggestion.code)) {
+          candidateCode = suggestion.code
+        }
+      } catch {
+        suggestion = null
+      } finally {
+        setAiBusy(false)
+      }
+    }
+
     const next = generateDdcAndCutter({
       title,
       author,
@@ -94,10 +121,11 @@ export function DeweyField({
       deweyCode: candidateCode,
     })
     edited.current = true
+    setAiNote(suggestion)
     setGenerated(next)
     onChange({
       code: next.ddcCode,
-      source: value?.source === 'open_library' && candidateCode === value.code ? 'open_library' : 'manual',
+      source: !suggestion && value?.source === 'open_library' && candidateCode === value.code ? 'open_library' : 'manual',
       reviewed: true,
     })
     onGenerateCallNumber?.(next)
@@ -173,8 +201,8 @@ export function DeweyField({
             }}
           />
         </label>
-        <Button type="button" variant="secondary" onClick={handleGenerate}>
-          <Sparkles size={15} aria-hidden="true" /> Generate DDC &amp; Cutter
+        <Button type="button" variant="secondary" disabled={aiBusy} onClick={() => void handleGenerate()}>
+          <Sparkles size={15} aria-hidden="true" /> {aiBusy ? 'Asking AI…' : 'Generate DDC & Cutter (AI)'}
         </Button>
       </div>
 
@@ -188,12 +216,15 @@ export function DeweyField({
         <div className="rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[var(--sl-text-header)]">
-              Classification: <span className="font-mono text-[#0b5ea2] dark:text-[#93c5fd]">{value?.code}</span> — {identifiedSubject}
+              Classification: <span className="font-mono text-[#0b5ea2] dark:text-[#93c5fd]">{value?.code}</span> — {aiNote && aiNote.code === value?.code ? aiNote.subject : identifiedSubject}
             </span>
             <span className="text-[var(--sl-text-muted)]">
-              Source: {value?.source === 'open_library' ? 'Open Library ISBN record' : 'Entered manually'}
+              Source: {aiNote && aiNote.code === value?.code ? (aiNote.source === 'ai' ? 'Gemini AI' : 'Built-in rules (fallback)') : value?.source === 'open_library' ? 'Open Library ISBN record' : 'Entered manually'}
             </span>
           </div>
+          {aiNote && aiNote.code === value?.code && aiNote.reason ? (
+            <p className="mt-1 text-[11px] text-[var(--sl-text-secondary)]">{aiNote.reason}</p>
+          ) : null}
           {generated && generated.ddcCode === value?.code ? (
             <dl className="mt-2 grid gap-2 border-t border-[var(--sl-border)] pt-2 sm:grid-cols-3">
               <div>

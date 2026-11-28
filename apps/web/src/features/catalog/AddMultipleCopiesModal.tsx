@@ -956,6 +956,7 @@ export function AddMultipleCopiesModal({
                     title={metadata.title}
                     author={metadata.author}
                     categoryName={selectedCategoryName}
+                    abstract={metadata.abstract}
                     value={dewey}
                     onChange={setDewey}
                     onGenerateCallNumber={(generated) => setCallNumber(generated.callNumber)}

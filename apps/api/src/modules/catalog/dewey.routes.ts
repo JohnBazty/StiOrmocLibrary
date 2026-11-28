@@ -4,6 +4,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { requireCatalogManager } from './catalog.rbac.ts'
 import { deweyLookup } from './dewey-lookup.service.ts'
+import { suggestDeweyWithAi } from './dewey-ai.service.ts'
 import { automaticDewey } from './dewey-auto-assign.service.ts'
 import { deweyService } from './dewey.service.ts'
 
@@ -16,6 +17,7 @@ export function createDeweyRouter(service = deweyService, lookup = deweyLookup) 
   }
   const actor = (res:Response) => Number(res.locals.authenticatedUser?.accountId)
   router.get('/lookup/:isbn',rateLimit({windowMs:60000,limit:30,standardHeaders:true,legacyHeaders:false}),run(req=>lookup.lookup(req.params.isbn)))
+  router.post('/ai-suggest',rateLimit({windowMs:60000,limit:20,standardHeaders:true,legacyHeaders:false,message:{success:false,code:'DEWEY_AI_RATE_LIMITED',message:'Wait a moment before requesting another AI Dewey suggestion.'}}),run(req=>suggestDeweyWithAi(req.body)))
   router.get('/automatic/books',run(req=>automaticDewey.books(req.query)))
   router.post('/automatic/start',run((req,res)=>automaticDewey.start(req.body,actor(res))))
   router.post('/automatic/step',rateLimit({windowMs:60000,limit:60,standardHeaders:true,legacyHeaders:false,message:{success:false,code:'DEWEY_RATE_LIMITED',message:'Wait a minute before continuing automatic Dewey assignment. Completed assignments are kept.'}}),run((req,res)=>automaticDewey.step(req.body?.token,actor(res))))
