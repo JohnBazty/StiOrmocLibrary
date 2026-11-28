@@ -9,7 +9,7 @@ import { HttpError } from '../../core/http-error.ts'
 import { createFcmSender, httpsTransport, type FcmTransport } from './fcm-sender.ts'
 import { createPhonePush, phonePushHandlers } from './phone-push.ts'
 import { groupForSend, validPhonePushId } from './phone-push.rules.ts'
-import { createPhonePushTestDatabase, insertNotice, seedPhoneUser } from './phone-push.test.helper.ts'
+import { createPhonePushTestDatabase, daytime, insertNotice, seedPhoneUser } from './phone-push.test.helper.ts'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const SEND_URL = 'https://fcm.googleapis.com/v1/projects/test-project/messages:send'
@@ -65,7 +65,7 @@ async function publishAnnouncement(pg: PGlite) {
   const r = await pg.query<{ announcement_id: number }>(`INSERT INTO announcements(announcement_status,published_at) VALUES ('Published',CURRENT_TIMESTAMP) RETURNING announcement_id`)
   return Number(r.rows[0].announcement_id)
 }
-const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+const later = daytime
 
 test('a registered phone gets one signed, data-only FCM request for a new announcement, once', async () => {
   const { pg, user, fake, service, app } = await setup()
@@ -213,7 +213,7 @@ test('429, 500 and 503 leave the delivery Pending with backoff, and the fifth fa
     assert.deepEqual(await states(pg), [{ state: 'Pending', attempts: 1 }], String(status))
     const next = (await pg.query<{ ok: boolean }>(`SELECT next_attempt_at>$1::timestamptz AS ok FROM phone_push_deliveries`, [first])).rows[0]
     assert.equal(next.ok, true, 'next attempt is after the failed run')
-    for (let run = 2; run <= 5; run++) await service.deliver(later(10 + run * 1000))
+    for (let run = 2; run <= 5; run++) await service.deliver(later(10 + run * 60))
     assert.deepEqual(await states(pg), [{ state: 'Failed', attempts: 5 }], String(status))
     assert.equal(await deviceActive(pg), true)
   }

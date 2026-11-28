@@ -3,11 +3,11 @@ import test from 'node:test'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFcmSender } from './fcm-sender.ts'
 import { createPhonePush } from './phone-push.ts'
-import { bumpAuthVersion, createPhonePushTestDatabase, deactivate, fakeFcm, identityOf, releaseAnnouncement, revokeSession, seedPhoneUser, seedSession, usePushEnv } from './phone-push.test.helper.ts'
+import { bumpAuthVersion, createPhonePushTestDatabase, daytime, deactivate, fakeFcm, identityOf, releaseAnnouncement, revokeSession, seedPhoneUser, seedSession, usePushEnv } from './phone-push.test.helper.ts'
 
 usePushEnv()
 const FID = 'fidlife_0001_abcdefgh'
-const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+const later = daytime
 
 async function setup(role = 'Student') {
   const { pg, pool } = await createPhonePushTestDatabase()
