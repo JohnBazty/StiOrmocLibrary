@@ -56,11 +56,29 @@ type Send = (id: string, payload: { type: string; count: number }) => Promise<{ 
 // Only these FCM reasons prove a phone is gone. A bare 404 (wrong project id) must never retire anyone (T-10-12).
 const DEAD_PHONE_REASONS = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH'])
 
+function assertAvailable() {
+  if (!mobilePushEnabled()) throw new HttpError(404, 'PHONE_PUSH_DISABLED', 'Phone notifications are not available yet.')
+  if (!fcmConfiguration()) throw new HttpError(503, 'PUSH_UNAVAILABLE', 'Phone notifications are not configured yet.')
+}
+
 export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) {
   return {
+    /** Whether the phone can ask for notifications at all (D-13, D-15). */
+    async status() {
+      assertAvailable()
+      return { available: true }
+    },
+
+    /** Turn this account's phone off. Idempotent; only ever touches the caller's own account (T-10-18). */
+    async unregister(identity: AuthenticatedJwtUser) {
+      assertAvailable()
+      await database.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE account_id=? AND active', [identity.accountId])
+      await database.execute(`DELETE FROM phone_push_deliveries WHERE state='Pending' AND device_id IN (SELECT device_id FROM phone_push_devices WHERE account_id=?)`, [identity.accountId])
+      return { registered: false }
+    },
+
     async register(identity: AuthenticatedJwtUser, input: Record<string, unknown>) {
-      if (!mobilePushEnabled()) throw new HttpError(404, 'PHONE_PUSH_DISABLED', 'Phone notifications are not available yet.')
-      if (!fcmConfiguration()) throw new HttpError(503, 'PUSH_UNAVAILABLE', 'Phone notifications are not configured yet.')
+      assertAvailable()
       if (!identity.sessionId) throw new HttpError(409, 'PHONE_PUSH_SESSION_REQUIRED', 'Sign in again to turn on phone notifications.')
       if (!validPhonePushId(input.id)) throw new HttpError(422, 'PHONE_PUSH_ID_INVALID', 'This phone could not be registered for notifications.')
       const [owner] = await database.execute<RowDataPacket[]>(`SELECT user_id FROM accounts WHERE account_id=? AND account_status='Active' AND user_id IS NOT NULL`, [identity.accountId])
@@ -141,10 +159,13 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
 }
 
 export function phonePushHandlers(service = createPhonePush()) {
+  const reply = (response: Response, next: NextFunction, work: Promise<unknown>) =>
+    void work.then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data })).catch(next)
   return {
+    status(_request: Request, response: Response, next: NextFunction) { reply(response, next, service.status()) },
+    unregister(_request: Request, response: Response, next: NextFunction) { reply(response, next, service.unregister(response.locals.authenticatedUser as AuthenticatedJwtUser)) },
     register(request: Request, response: Response, next: NextFunction) {
-      void service.register(response.locals.authenticatedUser as AuthenticatedJwtUser, (request.body ?? {}) as Record<string, unknown>)
-        .then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data })).catch(next)
+      reply(response, next, service.register(response.locals.authenticatedUser as AuthenticatedJwtUser, (request.body ?? {}) as Record<string, unknown>))
     },
   }
 }

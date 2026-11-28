@@ -21,9 +21,9 @@ Draft for review on branch `feat/phone-push`, based on `main`, independent of PR
 **Contract (approved by Ethan 2026-11-25, option-a; one-way, read by every installed APK).**
 - FCM message, data only, no `notification` block: `message.fid` = the phone's id, `message.data = {type, count}` with `count` a string `"1"`..`"999"`, `android.priority` `HIGH`, `android.ttl` `21600s`. The target field is the constant `FCM_TARGET_FIELD = 'fid'`; plan 10-05's spike may switch it to `token`.
 - `type` codes: `announcement`, `reservation_ready`, `due_soon`, `overdue`, `fine` (only a violation that carries a fine), `clearance`, `print_ready`, and `updates` for a reminders batch that mixes codes. Announcements never join a reminders batch: a run sends each phone at most two pushes, one for reminders and one for announcements.
-- `GET /api/v1/notifications/push/phone`: 200 `{available:true}`; 404 `PHONE_PUSH_DISABLED` while the switch is off; 503 `PUSH_UNAVAILABLE` when FCM env is missing. (Later plan.)
+- `GET /api/v1/notifications/push/phone`: 200 `{available:true}`; 404 `PHONE_PUSH_DISABLED` while the switch is off; 503 `PUSH_UNAVAILABLE` when FCM env is missing. Needs a signed-in session, nothing else.
 - `PUT` same path, body `{id}`: 200 `{registered:true}`; 409 `PHONE_PUSH_SESSION_REQUIRED` for a token without `sessionId`; 422 `PHONE_PUSH_ID_INVALID`; 403 `PUSH_ACCOUNT_UNAVAILABLE`. One active phone per account; an id that moves accounts is rebound and its pending deliveries are dropped.
-- `DELETE` same path, no body: 200 `{registered:false}`. (Later plan.)
+- `DELETE` same path, no body: 200 `{registered:false}`. Deactivates the caller's own phone and deletes its pending pushes; calling it twice is fine; 404 `PHONE_PUSH_DISABLED` while the switch is off.
 
 **Who gets a push.** The existing `notifications` rows are the audience authority. A row pushes only when it belongs to the phone's user, is released (`delivered_at`), was created (`notification_timestamp`) after the phone registered, is not deleted or expired, and the phone's account, user and exact sign-in session are still live. Announcements must also still be published.
 
@@ -53,7 +53,7 @@ It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it wit
 
 - [x] 10-01 Tracer: migration, rules, FCM sender, `PUT /push/phone`, `phone-push` job, PGlite tests (announcements only)
 - [x] 10-03 Access-token cache, FCM reply handling, retire on unregistered id
-- [ ] 10-04 Quiet hours, combined pushes, `GET` and `DELETE` routes
+- [x] 10-04 Liveness sweep, one phone per account, safe rebind, `GET` and `DELETE` routes (quiet hours are not in this plan)
 - [ ] 10-06 The other six category mappings
 - [ ] 10-08 Session-end paths drop the registration
 
@@ -62,3 +62,4 @@ It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it wit
 - 2026-11-24: planned (Phase 10 of the STI ILMS Mobile app).
 - 2026-11-25: contract approved (option-a). Migration renumbered 087 to 089 because 087 and 088 landed on `main`. Tracer built: announcements only, one phone, one request, proven on PGlite.
 - 2026-11-25: FCM reply handling (10-03): token cache, one retry on 401, retire only on UNREGISTERED or SENDER_ID_MISMATCH, manual `send-test-phone-push` script, env example entries.
+- 2026-11-28: phone lifecycle (10-04): `deliver()` first switches off phones whose session, account or user is no longer live and drops every pending push of an inactive phone, so no session-end code is touched (D-16). No idle clause: an hour-old session still receives. Added `GET` and `DELETE /push/phone`; a lost race on the one-active-phone index is retried once.
