@@ -31,6 +31,7 @@ export function DeweyField({
   const [result, setResult] = useState<DeweyResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
   const [aiNote, setAiNote] = useState<AiDeweySuggestion | null>(null)
   const [retry, setRetry] = useState(0)
   const [generated, setGenerated] = useState<GeneratedDdcCutter | null>(null)
@@ -96,6 +97,7 @@ export function DeweyField({
 
     if (title.trim() && typeof deweyApi.aiSuggest === 'function') {
       setAiBusy(true)
+      setAiError('')
       try {
         suggestion = await deweyApi.aiSuggest({
           title: title.trim(),
@@ -107,8 +109,9 @@ export function DeweyField({
         if (suggestion.code && /^\d{3}(\.\d+)?$/.test(suggestion.code)) {
           candidateCode = suggestion.code
         }
-      } catch {
+      } catch (err) {
         suggestion = null
+        setAiError(err instanceof Error ? err.message : 'AI suggestion could not be reached. Restart the API server and check GEMINI_API_KEY.')
       } finally {
         setAiBusy(false)
       }
@@ -209,6 +212,11 @@ export function DeweyField({
       {!valid ? (
         <p id={`${id}-error`} role="alert" className="field-error">
           Use three digits and an optional decimal, such as 005.1.
+        </p>
+      ) : null}
+      {aiError ? (
+        <p role="alert" className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+          AI lookup unavailable ({aiError}) — fell back to built-in rules.
         </p>
       ) : null}
 

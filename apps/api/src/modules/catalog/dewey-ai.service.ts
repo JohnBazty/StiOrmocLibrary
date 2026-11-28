@@ -10,7 +10,14 @@ export interface AiDeweySuggestion {
 }
 
 const DDC_CODE_PATTERN = /^\d{3}(?:\.\d{1,4})?$/
-const DEFAULT_GEMINI_MODEL = 'gemini-2.0-flash'
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash'
+
+function geminiEndpoint(apiKey: string, model: string) {
+  if (apiKey.startsWith('AQ.')) {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+  }
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+}
 
 function cleanField(value: unknown, max: number) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : ''
@@ -77,12 +84,12 @@ export async function suggestDeweyWithAi(
     .join('\n')
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+    const endpoint = geminiEndpoint(apiKey, model)
     const response = await fetchImpl(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.1,
           responseMimeType: 'application/json',
@@ -92,7 +99,7 @@ export async function suggestDeweyWithAi(
     })
 
     if (!response.ok) {
-      return fallbackSuggestion(title, abstract, 'AI lookup was temporarily unavailable; used built-in subject rules.')
+      return fallbackSuggestion(title, abstract, `AI lookup returned HTTP ${response.status}; used built-in subject rules.`)
     }
 
     const payload = (await response.json()) as {
