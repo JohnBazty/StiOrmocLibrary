@@ -701,6 +701,27 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
             throw new HttpError(422, 'BOOK_ALREADY_IN_ACCOUNT', 'You already have this title in a book request or active loan.')
           }
         }
+        {
+          const [limitRows] = await connection.execute<RowDataPacket[]>(
+            'SELECT max_borrowable_copies FROM titles WHERE title_id = ? LIMIT 1',
+            [copy.title_id],
+          )
+          const maxBorrowable = limitRows[0]?.max_borrowable_copies == null ? null : Number(limitRows[0].max_borrowable_copies)
+          if (maxBorrowable !== null) {
+            const [borrowedRows] = await connection.execute<RowDataPacket[]>(
+              `SELECT COUNT(*) AS count FROM physical_copies
+                WHERE title_id = ? AND lifecycle_status = 'Active' AND availability_status = 'Borrowed'`,
+              [copy.title_id],
+            )
+            if (Number(borrowedRows[0]?.count ?? 0) >= maxBorrowable) {
+              throw new HttpError(
+                422,
+                'TITLE_BORROW_LIMIT_REACHED',
+                `This title has reached its borrowable copy limit (${maxBorrowable} copies currently borrowed). Remaining copies are reserved for in-library reading.`,
+              )
+            }
+          }
+        }
         const borrowedAt = clock()
         const policy = await policyService.resolveActive(connection, borrowedAt)
         const flow: CheckoutFlow = requirePendingDeskClaim ? 'claim' : 'walk_in'

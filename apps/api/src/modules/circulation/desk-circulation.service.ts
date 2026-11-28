@@ -41,7 +41,7 @@ export function conditionAssessment(v:Record<string,unknown>){
  return {condition,note:note||null}
 }
 async function copy(q:PoolConnection,barcode:string){
- const [rows]=await q.execute<RowDataPacket[]>(`SELECT pc.*,t.title,t.record_type,t.lifecycle_status AS title_status,m.material_type FROM physical_copies pc JOIN titles t ON t.title_id=pc.title_id LEFT JOIN materials m ON m.material_id=pc.material_id WHERE pc.barcode=? LIMIT 1 FOR UPDATE OF pc,t`,[barcode])
+ const [rows]=await q.execute<RowDataPacket[]>(`SELECT pc.*,t.title,t.record_type,t.lifecycle_status AS title_status,t.max_borrowable_copies,m.material_type FROM physical_copies pc JOIN titles t ON t.title_id=pc.title_id LEFT JOIN materials m ON m.material_id=pc.material_id WHERE pc.barcode=? LIMIT 1 FOR UPDATE OF pc,t`,[barcode])
  if(!rows[0]){
   const [research]=await q.execute<RowDataPacket[]>(`SELECT ri.research_inventory_id,ri.title_id,NULL::bigint AS physical_copy_id,NULL::bigint AS material_id,ri.barcode,ri.accession_number,ri.lifecycle_status,INITCAP(ri.availability_status) AS availability_status,CASE ri.condition_state WHEN 'good' THEN 'Good' WHEN 'fair' THEN 'Worn' WHEN 'for_repair' THEN 'Damaged' WHEN 'damaged' THEN 'Damaged' ELSE 'Lost' END AS condition_status,t.title,t.record_type,t.lifecycle_status AS title_status,'Thesis/Manuscript' AS material_type FROM research_inventory ri JOIN titles t ON t.title_id=ri.title_id WHERE ri.barcode=? LIMIT 1 FOR UPDATE OF ri,t`,[barcode])
   if(research[0])return research[0]
@@ -75,6 +75,12 @@ async function copyBlockers(q:PoolConnection,c:RowDataPacket,userId:number,mode:
  if(mode==='TakeHome'){
   const [rules]=await q.execute<RowDataPacket[]>('SELECT is_borrowable FROM borrowing_policy_material_rules WHERE borrowing_policy_version_id=? AND material_type=?',[policyId,c.material_type])
   if(c.record_type!=='Book'||!rules[0]?.is_borrowable)blockers.push('This material is for in-library reading only.')
+  if(c.max_borrowable_copies!=null){
+   const [outRows]=await q.execute<RowDataPacket[]>(`SELECT COUNT(*) AS count FROM physical_copies WHERE title_id=? AND lifecycle_status='Active' AND availability_status='Borrowed'`,[c.title_id])
+   if(Number(outRows[0]?.count??0)>=Number(c.max_borrowable_copies)){
+    blockers.push(`This title has reached its borrowable copy limit (${c.max_borrowable_copies} copies currently borrowed). Remaining copies are reserved for in-library reading.`)
+   }
+  }
   const fulfillingOwn=Boolean(
     (assigned && Number(assigned.user_id)===userId && (
       assigned.reservation_status==='ready_for_pickup'
