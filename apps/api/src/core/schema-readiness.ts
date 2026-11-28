@@ -2,6 +2,7 @@ import type { Pool, RowDataPacket } from '../config/db.js'
 import { db } from '../config/db.js'
 import { enrollmentEnabled } from '../modules/enrollment/enrollment-policy.ts'
 import { loginDevicesEnabled } from '../modules/auth/login-device-policy.ts'
+import { mobilePushEnabled } from '../modules/notifications/phone-push.ts'
 import { env } from '../config/env.js'
 
 const REQUIRED_COLUMNS: Record<string, string[]> = {
@@ -121,6 +122,11 @@ export async function checkSchemaReadiness(database: Pool = db as Pool,features:
     login_otp_challenges: ['challenge_id', 'account_id', 'auth_version', 'code_hash', 'failed_count', 'expires_at', 'sent_at', 'consumed_at', 'resend_count', ...(enrollmentEnabled() ? ['restoration_semester_id'] : []), ...(loginDevicesEnabled() ? ['remember_device'] : [])],
     library_login_sessions: ['session_id', 'account_id', 'auth_version', 'last_activity_at', 'revoked_at', ...(loginDevicesEnabled() ? ['device_token_hash', 'remembered_until'] : [])],
     ...(loginDevicesEnabled() ? { login_device_switches: ['token_hash', 'account_id', 'auth_version', 'replaced_session_id', 'remember_device', 'expires_at'] } : {}),
+    // Phone push (089) is required only once the flag is on, so the code can be deployed before the migration (D-25).
+    ...(mobilePushEnabled() ? {
+      phone_push_devices: ['device_id', 'account_id', 'fcm_id', 'session_id', 'auth_version', 'active', 'registered_at'],
+      phone_push_deliveries: ['delivery_id', 'device_id', 'notification_id', 'category', 'state', 'attempts', 'next_attempt_at'],
+    } : {}),
     ...(process.env.HOSTED_PAYMENT_PREVIEW === 'true' ? { hosted_payment_preview: ['singleton','attempts','funds','lease_owner','lease_until'] } : {}),
     clearance_semester_schedules: ['academic_term_id', 'deadline_at', 'row_version', 'updated_by', 'updated_at'],
     clearance_schedule_events: ['event_id', 'academic_term_id', 'previous_deadline', 'deadline_at', 'actor_id', 'created_at'],

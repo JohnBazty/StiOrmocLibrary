@@ -16,6 +16,7 @@ const JOB_LABELS: Record<string, string> = {
   'collection-review-refresh': 'Collection review',
   'payment-recovery': 'Payment confirmation checks',
   'announcement-push':'Device announcement alerts',
+  'phone-push': 'Phone alerts',
   'printing-document-expiry':'Completed print document expiry',
   'printing-analysis-cleanup': 'Expired document previews',
 }

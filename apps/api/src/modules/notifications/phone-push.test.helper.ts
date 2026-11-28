@@ -40,9 +40,10 @@ const DDL = `
   );
 `
 
-export async function createPhonePushTestDatabase({ applyTwice = false } = {}) {
+/** `migrate: false` builds the database as it is before 089 is applied (the dark-deploy case, D-25). */
+export async function createPhonePushTestDatabase({ applyTwice = false, migrate = true } = {}) {
   const { pg, pool } = await createNoticeTestDatabase(DDL)
-  await pg.exec(MIGRATION)
+  if (migrate) await pg.exec(MIGRATION)
   if (applyTwice) await pg.exec(MIGRATION)
   return { pg, pool }
 }
