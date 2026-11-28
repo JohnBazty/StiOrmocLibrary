@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | **Date created** | 2026-11-24 |
-| **Date last updated** | 2026-11-25 |
+| **Date last updated** | 2026-11-28 |
 | **Status** | inprogress |
 
 ## Why
@@ -26,6 +26,26 @@ Draft for review on branch `feat/phone-push`, based on `main`, independent of PR
 - `DELETE` same path, no body: 200 `{registered:false}`. Deactivates the caller's own phone and deletes its pending pushes; calling it twice is fine; 404 `PHONE_PUSH_DISABLED` while the switch is off.
 
 **Who gets a push.** The existing `notifications` rows are the audience authority. A row pushes only when it belongs to the phone's user, is released (`delivered_at`), was created (`notification_timestamp`) after the phone registered, is not deleted or expired, and the phone's account, user and exact sign-in session are still live. Announcements must also still be published.
+
+**What pushes.** The category is decided from the notification row's `trigger_type`, `source_type` and `dedupe_key` (`PHONE_PUSH_CATEGORY_SQL` in `phone-push.rules.ts` is the single source; one test fixture per row below). Dedupe patterns start at the beginning of the key, so the staff copies (`staff:...`) never match. Faculty get the same as students.
+
+| Code | Channel | `trigger_type` / `source_type` | `dedupe_key` |
+| --- | --- | --- | --- |
+| `announcement` | Announcements | `Announcement`, announcement still Published, not archived, not expired | any |
+| `reservation_ready` | Reminders | `Reservation Arrival` / `Reservation` | `book-request:<id>:ready_for_pickup` (optionally `:copy:<n>`). The older `reservation:<id>:ready_for_pickup` row for the same reservation stays in-app only, so a reservation buzzes once |
+| `due_soon` | Reminders | `Due Date` | `loan:<id>:due-12h`, `loan:<id>:due-1h`, and the `loan:<id>:renewal:<n>:` forms of both |
+| `overdue` | Reminders | `Overdue Penalty`, released (`delivered_at` set) | any. A desk reminder queued with `scheduled_for = infinity` waits until it is released |
+| `fine` | Reminders | `Fine` / `Fine` | `conduct:<incident_id>:recorded` and that incident has a `fine_id` and no `voided_at` (D-27). Warnings without a fine, fine receipts, fine adjustments and lost-book charges stay in-app only |
+| `clearance` | Reminders | `Clearance` / `Clearance Override` | `clearance-override:<id>:granted` or `:revoked`. Cleared and blocked both push `{type: clearance, count: 1}`; the payload carries no status text |
+| `print_ready` | Reminders | `Printing Update` | `print:<id>:ready-for-pickup` |
+
+Everything else (attendance, returns, receipts, payments, system notices, collection review, library schedule, circulation cases, other reservation and print statuses, borrow confirmations, renewal approvals) stays in the in-app list only.
+
+**Combining.** For one phone, one run sends at most two pushes. Reminder rows go as one push: one code gives `{type: <code>, count: N}`, mixed codes give `{type: "updates", count: N}`. Announcement rows go as their own `{type: "announcement", count: N}` and are never counted in a reminders or `updates` push, so muting the Announcements channel on the phone silences every announcement.
+
+**Quiet hours (Asia/Manila).** From 21:00 to 07:00 Philippine time the job still queues rows but claims and sends nothing; the first run at or after 07:00 sends what is waiting as above. Manila is UTC+8 with no daylight saving, so the code uses plain hour arithmetic and no date library. A waiting push whose notification was deleted, expired or (for an announcement) unpublished before 07:00 is marked Dropped, not sent late. The in-app list is never delayed.
+
+**Run limits.** One run locks at most `PHONE_PUSH_DEVICE_CAP` (200) phones, keeps at most `PHONE_PUSH_CONCURRENCY` (8) sends in flight and starts no new send after `PHONE_PUSH_BUDGET_MS` (30 s), inside Vercel's 60 s function limit. Rows it did not reach are due again at once, so the next minute's run takes them; about 700 phones drain in four runs. The three constants are in `phone-push.rules.ts` if John wants other values.
 
 **Privacy.** The payload carries only a category code and a count. No FCM id, token, access token or message text appears in a log line, an error message or a job result.
 
@@ -54,7 +74,7 @@ It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it wit
 - [x] 10-01 Tracer: migration, rules, FCM sender, `PUT /push/phone`, `phone-push` job, PGlite tests (announcements only)
 - [x] 10-03 Access-token cache, FCM reply handling, retire on unregistered id
 - [x] 10-04 Liveness sweep, one phone per account, safe rebind, `GET` and `DELETE` routes (quiet hours are not in this plan)
-- [ ] 10-06 The other six category mappings
+- [x] 10-06 The six other category mappings, Manila quiet hours with a 07:00 release, combined pushes, run caps
 - [ ] 10-08 Session-end paths drop the registration
 
 ## Change log
@@ -63,3 +83,4 @@ It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it wit
 - 2026-11-25: contract approved (option-a). Migration renumbered 087 to 089 because 087 and 088 landed on `main`. Tracer built: announcements only, one phone, one request, proven on PGlite.
 - 2026-11-25: FCM reply handling (10-03): token cache, one retry on 401, retire only on UNREGISTERED or SENDER_ID_MISMATCH, manual `send-test-phone-push` script, env example entries.
 - 2026-11-28: phone lifecycle (10-04): `deliver()` first switches off phones whose session, account or user is no longer live and drops every pending push of an inactive phone, so no session-end code is touched (D-16). No idle clause: an hour-old session still receives. Added `GET` and `DELETE /push/phone`; a lost race on the one-active-phone index is retried once.
+- 2026-11-28: categories, quiet hours and caps (10-06): the full D-01 set with D-27's fine rule (an incident with a fine, not voided), clearance cleared/blocked/revoked as one `clearance` push, 21:00 to 07:00 Manila hold with a drop for rows deleted or expired meanwhile, at most two pushes per phone per run, and device, concurrency and time caps per run.

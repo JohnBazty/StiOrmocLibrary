@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFcmSender } from './fcm-sender.ts'
 import { createPhonePush } from './phone-push.ts'
-import { PHONE_PUSH_CATEGORY_SQL, PHONE_PUSH_LOOKBACK_HOURS } from './phone-push.rules.ts'
+import { PHONE_PUSH_BUDGET_MS, PHONE_PUSH_CATEGORY_SQL, PHONE_PUSH_CONCURRENCY, PHONE_PUSH_DEVICE_CAP, PHONE_PUSH_LOOKBACK_HOURS } from './phone-push.rules.ts'
 import { createPhonePushTestDatabase, daytime, fakeFcm, identityOf, insertNotice, seedPhoneUser, usePushEnv } from './phone-push.test.helper.ts'
 import { publishQueuedOverdueReminders } from './queued-overdue-reminders.ts'
 
@@ -249,4 +249,66 @@ test('the category SQL names every D-01 pair and has no question mark', () => {
   for (const needle of ['fine_id IS NOT NULL', 'voided_at IS NULL', 'ready_for_pickup', 'due-12h', 'due-1h', 'ready-for-pickup', 'Clearance Override', 'clearance-override:%:granted', 'clearance-override:%:revoked'])
     assert.ok(PHONE_PUSH_CATEGORY_SQL.includes(needle), needle)
   assert.ok(!PHONE_PUSH_CATEGORY_SQL.includes('?'), 'the SQL layer reads every question mark as a placeholder')
+})
+
+// The 7 AM wave: caps on phones per run, sends in flight and time spent.
+/** A database with `count` phones, each owning one announcement released a minute after registration. */
+async function phonesWithAnnouncement(count: number, send: (id: string, payload: { type: string; count: number }) => Promise<{ code: number }>) {
+  const { pg, pool } = await createPhonePushTestDatabase()
+  for (let i = 0; i < count; i++) {
+    const user = await seedPhoneUser(pg)
+    await pg.query(`INSERT INTO phone_push_devices(account_id,fcm_id,session_id,auth_version) VALUES ($1,$2,$3,$4)`, [user.accountId, `fidwave_${String(i).padStart(5, '0')}_abcd`, user.sessionId, user.authVersion])
+  }
+  const announcementId = Number((await pg.query<{ announcement_id: number }>(`INSERT INTO announcements(announcement_status,published_at) VALUES ('Published',CURRENT_TIMESTAMP) RETURNING announcement_id`)).rows[0].announcement_id)
+  await pg.query(`INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,notification_timestamp,delivered_at)
+    SELECT a.user_id,'Test notice','Test body','Announcement','Announcement',$1,(now()+INTERVAL '1 minute')::timestamp,(now()+INTERVAL '1 minute')::timestamp FROM accounts a`, [announcementId])
+  return { pg, service: createPhonePush(pool, send) }
+}
+const accepted = async (pg: PGlite) => Number((await pg.query<{ n: number }>(`SELECT count(*) AS n FROM phone_push_deliveries WHERE state='Accepted'`)).rows[0].n)
+
+test('one run sends to at most PHONE_PUSH_DEVICE_CAP phones and the next run takes the rest', async () => {
+  const { pg, service } = await phonesWithAnnouncement(PHONE_PUSH_DEVICE_CAP + 5, async () => ({ code: 200 }))
+  const first = await service.deliver(daytime())
+  assert.equal(first.sent, PHONE_PUSH_DEVICE_CAP)
+  assert.equal(await accepted(pg), PHONE_PUSH_DEVICE_CAP)
+  const second = await service.deliver(daytime())
+  assert.equal(second.sent, 5)
+  assert.equal(await accepted(pg), PHONE_PUSH_DEVICE_CAP + 5)
+})
+
+test('never more than PHONE_PUSH_CONCURRENCY sends are in flight', async () => {
+  let inFlight = 0, peak = 0
+  const { service } = await phonesWithAnnouncement(PHONE_PUSH_CONCURRENCY * 3, async () => {
+    peak = Math.max(peak, ++inFlight)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    inFlight--
+    return { code: 200 }
+  })
+  assert.equal((await service.deliver(daytime())).sent, PHONE_PUSH_CONCURRENCY * 3)
+  assert.equal(peak, PHONE_PUSH_CONCURRENCY)
+})
+
+test('once the time budget is spent no new send starts, and the unsent rows are due again at once', async () => {
+  let started = 0
+  const { pg, service } = await phonesWithAnnouncement(12, async () => { started++; return { code: 200 } })
+  const now = daytime()
+  const result = await service.deliver(now, () => (started >= 3 ? PHONE_PUSH_BUDGET_MS + 1 : 0))
+  assert.equal(result.sent, 3)
+  const waiting = await pg.query<{ n: number }>(`SELECT count(*) AS n FROM phone_push_deliveries WHERE state='Pending' AND next_attempt_at=$1::timestamptz`, [now])
+  assert.equal(Number(waiting.rows[0].n), 9, 'not the two-minute claim bump')
+  const next = await service.deliver(daytime())
+  assert.equal(next.sent, 9)
+  assert.equal(await accepted(pg), 12)
+})
+
+test('a phone with a fine and two announcements gets exactly two sends in one run (D-29)', async () => {
+  const p = await phone()
+  await violation(p, { action: 'Fine issued', fined: true })
+  const announcementId = await announcement(p)
+  await notice(p, { sourceType: 'Announcement', sourceId: announcementId })
+  await notice(p, { sourceType: 'Announcement', sourceId: announcementId })
+  const sent = await pushesTo(p)
+  assert.deepEqual([...sent].sort((a, b) => a.type.localeCompare(b.type)), [{ type: 'announcement', count: '2' }, { type: 'fine', count: '1' }])
+  const states = await p.pg.query<{ state: string }>(`SELECT DISTINCT p.state FROM phone_push_deliveries p JOIN phone_push_devices d USING (device_id) WHERE d.fcm_id=$1`, [p.fid])
+  assert.deepEqual(states.rows.map(r => r.state), ['Accepted'])
 })

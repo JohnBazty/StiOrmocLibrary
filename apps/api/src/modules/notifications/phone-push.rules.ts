@@ -44,11 +44,11 @@ export function groupForSend(categories: string[]): PushGroup[] {
 export const PHONE_PUSH_CATEGORY_SQL = `CASE
  WHEN n.trigger_type='Announcement' THEN 'announcement'
  WHEN n.trigger_type='Reservation Arrival' AND n.source_type='Reservation' AND n.dedupe_key ~ '^book-request:[0-9]+:ready_for_pickup(:copy:[0-9]+){0,1}$' THEN 'reservation_ready'
- WHEN n.trigger_type='Due Date' AND (n.dedupe_key LIKE 'loan:%:due-12h' OR n.dedupe_key LIKE 'loan:%:due-1h') THEN 'due_soon'
+ WHEN n.trigger_type='Due Date' AND (n.dedupe_key ILIKE 'loan:%:due-12h' OR n.dedupe_key ILIKE 'loan:%:due-1h') THEN 'due_soon'
  WHEN n.trigger_type='Overdue Penalty' AND n.delivered_at IS NOT NULL THEN 'overdue'
  WHEN n.trigger_type='Fine' AND n.source_type='Fine' AND EXISTS (SELECT 1 FROM conduct_incidents i
    WHERE n.dedupe_key='conduct:'||i.incident_id||':recorded' AND i.user_id=n.user_id AND i.fine_id IS NOT NULL AND i.voided_at IS NULL) THEN 'fine'
  WHEN n.trigger_type='Clearance' AND n.source_type='Clearance Override'
-   AND (n.dedupe_key LIKE 'clearance-override:%:granted' OR n.dedupe_key LIKE 'clearance-override:%:revoked') THEN 'clearance'
- WHEN n.trigger_type='Printing Update' AND n.dedupe_key LIKE 'print:%:ready-for-pickup' THEN 'print_ready'
+   AND (n.dedupe_key ILIKE 'clearance-override:%:granted' OR n.dedupe_key ILIKE 'clearance-override:%:revoked') THEN 'clearance'
+ WHEN n.trigger_type='Printing Update' AND n.dedupe_key ILIKE 'print:%:ready-for-pickup' THEN 'print_ready'
 END`
