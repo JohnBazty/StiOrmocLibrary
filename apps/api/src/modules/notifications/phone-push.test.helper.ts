@@ -119,14 +119,19 @@ export async function releaseAnnouncement(pg: PGlite, userId: number, offset = '
   return insertNotice(pg, { userId, sourceType: 'Announcement', sourceId: Number(a.rows[0].announcement_id), notificationTimestamp: t.rows[0].t, deliveredAt: t.rows[0].t })
 }
 
-const NOON_MANILA_UTC_HOUR = 4
+const HOUR_MS = 3_600_000
+const MANILA_OFFSET_MS = 8 * HOUR_MS
 /**
- * A deliver() time `minutes` after the next 12:00 Manila, so tests never land in quiet hours (21:00 to 07:00) whatever the real clock says.
- * It is always later than the database clock, which stamps registered_at and release times.
+ * A deliver() time `minutes` after a moment that is never in quiet hours (21:00 to 07:00 Manila), whatever the real clock says:
+ * now when now is between 07:00 and 15:30 Manila (so five more hours stay awake), otherwise the next 07:00.
+ * Never earlier than the database clock, and less than 16 hours ahead of it, so 24-hour lookbacks still hold.
  */
 export function daytime(minutes = 0) {
-  const noon = new Date()
-  noon.setUTCHours(NOON_MANILA_UTC_HOUR, 0, 0, 0)
-  if (noon.getTime() <= Date.now()) noon.setUTCDate(noon.getUTCDate() + 1)
-  return new Date(noon.getTime() + minutes * 60_000)
+  const now = Date.now()
+  const manilaMs = now + MANILA_OFFSET_MS
+  const dayStart = Math.floor(manilaMs / (24 * HOUR_MS)) * 24 * HOUR_MS
+  const sinceMidnight = manilaMs - dayStart
+  const awake = sinceMidnight >= 7 * HOUR_MS && sinceMidnight < 15.5 * HOUR_MS
+  const base = awake ? now : dayStart + (sinceMidnight < 7 * HOUR_MS ? 0 : 24 * HOUR_MS) + 7 * HOUR_MS - MANILA_OFFSET_MS
+  return new Date(base + minutes * 60_000)
 }
