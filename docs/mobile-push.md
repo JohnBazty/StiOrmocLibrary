@@ -14,12 +14,12 @@ Students and faculty should get a phone notification for time-sensitive library 
 
 Draft for review on branch `feat/phone-push`, based on `main`, independent of PR #39. Nothing here is merged, deployed or applied to a live database until John approves.
 
-**Switch.** The whole server part is off unless `MOBILE_PUSH_ENABLED=true`. While off, `PUT /api/v1/notifications/push/phone` answers 404 `PHONE_PUSH_DISABLED` and the `phone-push` job returns `{configured:false}` without touching the database. Delivery also needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON` (the downloaded service-account key as one JSON string). The key is a Vercel secret and never goes in git.
+**Switch.** The whole server part is off unless `MOBILE_PUSH_ENABLED=true`. While off, `PUT /api/v1/notifications/push/phone` answers 404 `PHONE_PUSH_DISABLED` and the `phone-push` job returns `{configured:false}` without touching the database. Delivery also needs `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON` (the downloaded service-account key as one JSON string). The key is a Vercel secret and never goes in git. While the switch is off, `/api/health` does not require the two phone tables, so the code can be deployed before the migration is applied (once the switch is on, they are required).
 
 **Migration.** `database/supabase/089_phone_push.sql` adds `phone_push_devices` and `phone_push_deliveries` (row level security on, no anon or authenticated access, safe to run twice). It is a draft: no one runs it against a live database until John approves (no `db:supabase`). Numbers 087 and 088 were taken on `main` on 2026-11-25, so this plan uses 089.
 
 **Contract (approved by Ethan 2026-11-25, option-a; one-way, read by every installed APK).**
-- FCM message, data only, no `notification` block: `message.fid` = the phone's id, `message.data = {type, count}` with `count` a string `"1"`..`"999"`, `android.priority` `HIGH`, `android.ttl` `21600s`. The target field is the constant `FCM_TARGET_FIELD = 'fid'`; plan 10-05's spike may switch it to `token`.
+- FCM message, data only, no `notification` block: `message.fid` = the phone's id, `message.data = {type, count}` with `count` a string `"1"`..`"999"`, `android.priority` `HIGH`, `android.ttl` `21600s`. The target field is the constant `FCM_TARGET_FIELD = 'fid'`. The device spike on 2026-11-28 sent through this sender to a killed, locked phone by that field, so it stays `fid`.
 - `type` codes: `announcement`, `reservation_ready`, `due_soon`, `overdue`, `fine` (only a violation that carries a fine), `clearance`, `print_ready`, and `updates` for a reminders batch that mixes codes. Announcements never join a reminders batch: a run sends each phone at most two pushes, one for reminders and one for announcements.
 - `GET /api/v1/notifications/push/phone`: 200 `{available:true}`; 404 `PHONE_PUSH_DISABLED` while the switch is off; 503 `PUSH_UNAVAILABLE` when FCM env is missing. Needs a signed-in session, nothing else.
 - `PUT` same path, body `{id}`: 200 `{registered:true}`; 409 `PHONE_PUSH_SESSION_REQUIRED` for a token without `sessionId`; 422 `PHONE_PUSH_ID_INVALID`; 403 `PUSH_ACCOUNT_UNAVAILABLE`. One active phone per account; an id that moves accounts is rebound and its pending deliveries are dropped.
@@ -75,7 +75,7 @@ It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it wit
 - [x] 10-03 Access-token cache, FCM reply handling, retire on unregistered id
 - [x] 10-04 Liveness sweep, one phone per account, safe rebind, `GET` and `DELETE` routes (quiet hours are not in this plan)
 - [x] 10-06 The six other category mappings, Manila quiet hours with a 07:00 release, combined pushes, run caps
-- [ ] 10-08 Session-end paths drop the registration
+- [x] 10-08 Dark deploy: phone tables required by `/api/health` only with the switch on, flag-off proof on a database without 089, "Phone alerts" label in the admin Scheduled jobs panel (session-end handling is the lazy sweep of 10-04; no session-end path is edited)
 
 ## Change log
 
@@ -84,3 +84,4 @@ It prints only `FCM status <code> <reason or ok>` and exits 0 on 2xx. Run it wit
 - 2026-11-25: FCM reply handling (10-03): token cache, one retry on 401, retire only on UNREGISTERED or SENDER_ID_MISMATCH, manual `send-test-phone-push` script, env example entries.
 - 2026-11-28: phone lifecycle (10-04): `deliver()` first switches off phones whose session, account or user is no longer live and drops every pending push of an inactive phone, so no session-end code is touched (D-16). No idle clause: an hour-old session still receives. Added `GET` and `DELETE /push/phone`; a lost race on the one-active-phone index is retried once.
 - 2026-11-28: categories, quiet hours and caps (10-06): the full D-01 set with D-27's fine rule (an incident with a fine, not voided), clearance cleared/blocked/revoked as one `clearance` push, 21:00 to 07:00 Manila hold with a drop for rows deleted or expired meanwhile, at most two pushes per phone per run, and device, concurrency and time caps per run.
+- 2026-11-28: dark deploy (10-08): `checkSchemaReadiness` requires `phone_push_devices` and `phone_push_deliveries` only while `MOBILE_PUSH_ENABLED=true`; `phone-push.darkdeploy.test.ts` proves the three routes answer 404 `PHONE_PUSH_DISABLED` and the job runs no SQL on a database without 089. Admin jobs panel label "Phone alerts". `FCM_TARGET_FIELD` stays `fid` (spike). Status stays `inprogress` while the PR is a draft.

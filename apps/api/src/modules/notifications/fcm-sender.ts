@@ -1,7 +1,7 @@
 import { createPrivateKey, sign } from 'node:crypto'
 import { request } from 'node:https'
 
-/** RESEARCH Open Question 1: plan 10-05's spike may switch this to 'token'. */
+/** The spike (plan 10-05, 2026-11-28) delivered to a killed, locked phone through the installation id, so this stays 'fid'. */
 export const FCM_TARGET_FIELD: 'fid' | 'token' = 'fid'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
