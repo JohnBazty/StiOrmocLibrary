@@ -44,6 +44,13 @@ const CLAIM_SQL = `SELECT p.delivery_id,p.category,d.device_id,d.fcm_id
  WHERE p.state='Pending' AND p.next_attempt_at<=?::timestamptz AND ${CREATED_AFTER_REGISTRATION_SQL} AND ${ANNOUNCEMENT_OK_SQL}
  ORDER BY p.next_attempt_at,p.delivery_id LIMIT ${CLAIM_LIMIT} FOR UPDATE OF p SKIP LOCKED`
 
+// Lazy D-16: nothing hooks the session-end paths. A phone whose session, account or user stopped being live is switched off
+// here, and every Pending push for an inactive phone (dead, retired or replaced) is dropped so it can never be claimed.
+const SWEEP_DEVICES_SQL = `UPDATE phone_push_devices SET active=FALSE,updated_at=NOW()
+ WHERE active AND device_id NOT IN (SELECT d.device_id FROM phone_push_devices d ${LIVE_DEVICE_SQL})`
+const DROP_INACTIVE_PENDING_SQL = `UPDATE phone_push_deliveries SET state='Dropped'
+ WHERE state='Pending' AND device_id IN (SELECT device_id FROM phone_push_devices WHERE NOT active)`
+
 type Send = (id: string, payload: { type: string; count: number }) => Promise<{ code: number; reason?: string }>
 
 // Only these FCM reasons prove a phone is gone. A bare 404 (wrong project id) must never retire anyone (T-10-12).
@@ -78,6 +85,8 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
     /** Counts only: no id, token or message text is returned or logged. */
     async deliver(now = new Date()) {
       if (!mobilePushEnabled() || !fcmConfiguration()) return { ...NOT_CONFIGURED }
+      await database.execute(SWEEP_DEVICES_SQL, everyPlaceholder(SWEEP_DEVICES_SQL, now))
+      await database.execute(DROP_INACTIVE_PENDING_SQL)
       await database.execute(ENQUEUE_SQL, everyPlaceholder(ENQUEUE_SQL, now))
       const q = await database.getConnection()
       let claimed: RowDataPacket[] = []
