@@ -10,7 +10,12 @@ export interface AiDeweySuggestion {
 }
 
 const DDC_CODE_PATTERN = /^\d{3}(?:\.\d{1,4})?$/
-const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
+const FALLBACK_GEMINI_MODELS = [
+  'gemini-3.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-flash-latest',
+]
 
 function geminiEndpoint(model: string) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
@@ -61,7 +66,10 @@ export async function suggestDeweyWithAi(
     )
   }
 
-  const model = (options.model ?? process.env.GEMINI_DDC_MODEL ?? DEFAULT_GEMINI_MODEL).trim()
+  const configuredModel = (options.model ?? process.env.GEMINI_DDC_MODEL ?? '').trim()
+  const modelsToTry = configuredModel
+    ? [configuredModel, ...FALLBACK_GEMINI_MODELS.filter((m) => m !== configuredModel)]
+    : FALLBACK_GEMINI_MODELS
   const fetchImpl = options.fetchImpl ?? fetch
 
   const prompt = [
@@ -80,43 +88,55 @@ export async function suggestDeweyWithAi(
     .filter(Boolean)
     .join('\n')
 
-  try {
-    const endpoint = geminiEndpoint(model)
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-      signal: AbortSignal.timeout(10_000),
-    })
+  let lastStatus: number | null = null
+  for (const model of modelsToTry) {
+    try {
+      const endpoint = geminiEndpoint(model)
+      const response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(10_000),
+      })
 
-    if (!response.ok) {
-      return fallbackSuggestion(title, abstract, `AI lookup returned HTTP ${response.status}; used built-in subject rules.`)
-    }
+      if (!response.ok) {
+        lastStatus = response.status
+        if ([404, 429, 500, 503].includes(response.status)) continue
+        return fallbackSuggestion(title, abstract, `AI lookup returned HTTP ${response.status}; used built-in subject rules.`)
+      }
 
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-    }
-    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
-    const parsed = JSON.parse(rawText) as { code?: unknown; subject?: unknown; reason?: unknown }
-    const code = cleanField(parsed.code, 16)
-    if (!DDC_CODE_PATTERN.test(code)) {
-      return fallbackSuggestion(title, abstract, 'AI returned an invalid Dewey format; used built-in subject rules.')
-    }
+      const payload = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+      }
+      const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+      const parsed = JSON.parse(rawText) as { code?: unknown; subject?: unknown; reason?: unknown }
+      const code = cleanField(parsed.code, 16)
+      if (!DDC_CODE_PATTERN.test(code)) {
+        return fallbackSuggestion(title, abstract, 'AI returned an invalid Dewey format; used built-in subject rules.')
+      }
 
-    return {
-      code,
-      subject: cleanField(parsed.subject, 120) || 'AI-suggested classification',
-      reason: cleanField(parsed.reason, 220) || 'Suggested by Gemini AI based on the book title and details.',
-      source: 'ai',
-      model,
+      return {
+        code,
+        subject: cleanField(parsed.subject, 120) || 'AI-suggested classification',
+        reason: cleanField(parsed.reason, 220) || 'Suggested by Gemini AI based on the book title and details.',
+        source: 'ai',
+        model,
+      }
+    } catch {
+      continue
     }
-  } catch {
-    return fallbackSuggestion(title, abstract, 'AI lookup could not be reached; used built-in subject rules.')
   }
+  return fallbackSuggestion(
+    title,
+    abstract,
+    lastStatus
+      ? `AI lookup returned HTTP ${lastStatus}; used built-in subject rules.`
+      : 'AI lookup could not be reached; used built-in subject rules.',
+  )
 }
