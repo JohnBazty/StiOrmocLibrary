@@ -10,13 +10,10 @@ export interface AiDeweySuggestion {
 }
 
 const DDC_CODE_PATTERN = /^\d{3}(?:\.\d{1,4})?$/
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash'
+const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
 
-function geminiEndpoint(apiKey: string, model: string) {
-  if (apiKey.startsWith('AQ.')) {
-    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
-  }
-  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+function geminiEndpoint(model: string) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
 }
 
 function cleanField(value: unknown, max: number) {
@@ -84,10 +81,10 @@ export async function suggestDeweyWithAi(
     .join('\n')
 
   try {
-    const endpoint = geminiEndpoint(apiKey, model)
+    const endpoint = geminiEndpoint(model)
     const response = await fetchImpl(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
