@@ -83,3 +83,5 @@ Applied `044_hosted_payment_preview.sql`: API-only durable practice ledger, RLS 
 -- 2026-11-15: 045_attendance_user_confirmation.sql applied individually with owner approval.
 -- Private API-only attendance scan handoff; checksum, RLS and existing records verified.
 -- Latest applied 045; next unused 046.
+
+-- 2026-11-28: 089_phone_push.sql is reserved by branch feat/phone-push (draft PR, not applied to any database). Applied and next-available numbers are unchanged.

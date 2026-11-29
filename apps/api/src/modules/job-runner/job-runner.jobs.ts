@@ -1,6 +1,7 @@
 import {createOwnershipTransfer} from '../users/ownership-transfer.service.ts'
 import {createPasswordResetLinks} from '../auth/password-reset-links.service.ts'
 import {createWebPush} from '../notifications/web-push.ts'
+import {createPhonePush} from '../notifications/phone-push.ts'
 import {createDocumentRetention} from '../printing/document-retention.ts'
 import { createUrgentCases } from '../fines/urgent-cases.ts'
 import { createPrintingPhaseOneService } from '../printing/printing-phase-one.service.ts'
@@ -39,6 +40,7 @@ export const JOB_NAMES = [
   'printing-analysis-cleanup',
   'announcement-push',
   'printing-document-expiry',
+  'phone-push',
 ] as const
 
 export type JobName = (typeof JOB_NAMES)[number]
@@ -77,6 +79,7 @@ export function createJobHandlers(database: Pool = db, clock = () => new Date(),
     'book-request-emails': async () => ({ result: counts(await deliverBookRequestEmails(database, clock())) }),
     'collection-review-refresh': async () => ({ result: counts(await createCollectionReviewService(database).refresh()) }),
     'announcement-push':async()=>({result:counts(await createWebPush(database).deliver(clock()))}),
+    'phone-push':async()=>({result:counts(await createPhonePush(database).deliver(clock()))}),
     'printing-document-expiry':async()=>({result:counts(await createDocumentRetention(database).cleanup(clock()))}),
     'printing-analysis-cleanup': async () => ({result:{removed:await createPrintingPhaseOneService(database).cleanupExpired()}}),
     'payment-recovery': async () => {
