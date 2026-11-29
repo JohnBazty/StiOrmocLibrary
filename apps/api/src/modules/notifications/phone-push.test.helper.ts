@@ -27,6 +27,14 @@ const DDL = `
     announcement_id BIGSERIAL PRIMARY KEY, announcement_status TEXT NOT NULL DEFAULT 'Draft',
     published_at TIMESTAMP, archived_at TIMESTAMP, expires_at TIMESTAMP
   );
+  -- Only the columns semesterAccessEnded reads (031_semester_enrollment.sql).
+  CREATE TABLE enrollment_semesters (
+    semester_id BIGSERIAL PRIMARY KEY, scheduled_end_at timestamptz NOT NULL, started_at timestamptz, ended_at timestamptz
+  );
+  CREATE TABLE enrollment_semester_members (
+    semester_id BIGINT NOT NULL REFERENCES enrollment_semesters(semester_id), account_id BIGINT NOT NULL REFERENCES accounts(account_id),
+    PRIMARY KEY (semester_id, account_id)
+  );
   ALTER TABLE notifications ADD COLUMN deleted_at TIMESTAMP;
   -- Only the columns phone push and the overdue release read; types mirror 056 and 001_from_baseline.
   CREATE TABLE conduct_incidents (
@@ -76,7 +84,7 @@ export async function insertNotice(pg: PGlite, f: NoticeFields) {
 export type PhoneUser = Awaited<ReturnType<typeof seedPhoneUser>>
 
 /** The identity the auth middleware would put on the request for this user's sign-in session. */
-export const identityOf = (u: PhoneUser) => ({ id: u.accountId, accountId: u.accountId, schoolId: u.schoolId, role: u.role as 'Student', authVersion: u.authVersion, sessionId: u.sessionId })
+export const identityOf = (u: PhoneUser) => ({ id: u.accountId, accountId: u.accountId, schoolId: u.schoolId, role: u.role as 'Student' | 'Faculty' | 'Librarian' | 'Staff' | 'Admin', authVersion: u.authVersion, sessionId: u.sessionId })
 
 /** A second sign-in session for the same account (a second phone, or the web). */
 export async function seedSession(pg: PGlite, u: PhoneUser) {
@@ -135,4 +143,10 @@ export function daytime(minutes = 0) {
   const awake = sinceMidnight >= 7 * HOUR_MS && sinceMidnight < 15.5 * HOUR_MS
   const base = awake ? now : dayStart + (sinceMidnight < 7 * HOUR_MS ? 0 : 24 * HOUR_MS) + 7 * HOUR_MS - MANILA_OFFSET_MS
   return new Date(base + minutes * 60_000)
+}
+
+/** Put the account in a semester: `ends` is a SQL interval from now for scheduled_end_at (negative = already past), `endedNow` closes it early. */
+export async function seedSemester(pg: PGlite, u: PhoneUser, { ends = '60 days', endedNow = false } = {}) {
+  const t = await pg.query<{ semester_id: number }>(`INSERT INTO enrollment_semesters(scheduled_end_at,started_at,ended_at) VALUES (now()+INTERVAL '${ends}',now()-INTERVAL '90 days',${endedNow ? 'now()' : 'NULL'}) RETURNING semester_id`)
+  await pg.query('INSERT INTO enrollment_semester_members(semester_id,account_id) VALUES ($1,$2)', [t.rows[0].semester_id, u.accountId])
 }

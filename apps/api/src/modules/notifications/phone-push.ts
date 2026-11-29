@@ -3,6 +3,7 @@ import type { Pool, RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
 import type { AuthenticatedJwtUser } from '../auth/jwt-auth.middleware.ts'
+import { enrollmentEnabled } from '../enrollment/enrollment-policy.ts'
 import { FcmTokenError, fcmConfiguration, fcmSend } from './fcm-sender.ts'
 import { groupForSend, isQuietHour, PHONE_PUSH_BUDGET_MS, PHONE_PUSH_CATEGORY_SQL, PHONE_PUSH_CONCURRENCY, PHONE_PUSH_DEVICE_CAP, PHONE_PUSH_LOOKBACK_HOURS, validPhonePushId } from './phone-push.rules.ts'
 
@@ -16,8 +17,12 @@ const NOT_CONFIGURED = { sent: 0, retired: 0, failed: 0, held: 0, configured: fa
 
 // A phone is live only while its account, user and the exact sign-in session that registered it are. Shared by
 // ENQUEUE and CLAIM so both judge a phone the same way. No idle-time clause (RESEARCH Pitfall 1). Each ? is "now".
+// D-32: the same rule as semesterAccessEnded (enrollment-policy.ts) so a Student or Faculty whose semester ended gets nothing, even while Active.
+// It is only applied while enrollment is on (bind() strips it otherwise), exactly like semesterAccessEnded returns false when it is off.
+const SEMESTER_LIVE_SQL = ` AND NOT (a.role IN ('Student','Faculty') AND COALESCE((SELECT s.ended_at IS NOT NULL OR s.scheduled_end_at<=?::timestamptz
+  FROM enrollment_semester_members m JOIN enrollment_semesters s USING(semester_id) WHERE m.account_id=a.account_id ORDER BY s.started_at DESC LIMIT 1),FALSE))`
 const LIVE_DEVICE_SQL = `
- JOIN accounts a ON a.account_id=d.account_id AND a.account_status='Active' AND a.auth_version=d.auth_version
+ JOIN accounts a ON a.account_id=d.account_id AND a.account_status='Active' AND a.auth_version=d.auth_version${SEMESTER_LIVE_SQL}
  JOIN users u ON u.user_id=a.user_id AND u.account_status='Active'
  JOIN library_login_sessions s ON s.session_id=d.session_id AND s.account_id=d.account_id AND s.revoked_at IS NULL AND (s.remembered_until IS NULL OR s.remembered_until>?::timestamptz)`
 // The notification must belong to the phone's user and still be visible; announcements must still be published.
@@ -29,8 +34,11 @@ const ANNOUNCEMENT_OK_SQL = `(n.source_type IS DISTINCT FROM 'Announcement' OR a
 // notification_timestamp is the creation time and delivered_at the release time; D-06 compares creation (SRV-07).
 const CREATED_AFTER_REGISTRATION_SQL = `n.notification_timestamp>=d.registered_at`
 
-// Every placeholder in the statements below is "now", so fill them all with it.
-const everyPlaceholder = (sql: string, now: Date) => Array<Date>(sql.split('?').length - 1).fill(now)
+// Every placeholder in the statements below is "now", so fill them all with it. The semester rule is dropped while enrollment is off.
+const bind = (sql: string, now: Date): [string, Date[]] => {
+  const text = enrollmentEnabled() ? sql : sql.replaceAll(SEMESTER_LIVE_SQL, '')
+  return [text, Array<Date>(text.split('?').length - 1).fill(now)]
+}
 
 const ENQUEUE_SQL = `INSERT INTO phone_push_deliveries(device_id,notification_id,category,next_attempt_at)
  SELECT d.device_id,n.notification_id,cat.category,?::timestamptz
@@ -95,6 +103,8 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
 
     async register(identity: AuthenticatedJwtUser, input: Record<string, unknown>) {
       assertAvailable()
+      // D-33: only Students and Faculty have a phone to register; the other roles reach this route through the shared mount.
+      if (identity.role !== 'Student' && identity.role !== 'Faculty') throw new HttpError(403, 'PHONE_PUSH_ROLE_NOT_ALLOWED', 'Phone notifications are for Students and Faculty.')
       if (!identity.sessionId) throw new HttpError(409, 'PHONE_PUSH_SESSION_REQUIRED', 'Sign in again to turn on phone notifications.')
       if (!validPhonePushId(input.id)) throw new HttpError(422, 'PHONE_PUSH_ID_INVALID', 'This phone could not be registered for notifications.')
       const [owner] = await database.execute<RowDataPacket[]>(`SELECT user_id FROM accounts WHERE account_id=? AND account_status='Active' AND user_id IS NOT NULL`, [identity.accountId])
@@ -127,21 +137,21 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
     /** Counts only: no id, token or message text is returned or logged. `elapsed` is injectable so tests can pass the time budget. */
     async deliver(now = new Date(), elapsed: () => number = runClock()) {
       if (!mobilePushEnabled() || !fcmConfiguration()) return { ...NOT_CONFIGURED }
-      await database.execute(SWEEP_DEVICES_SQL, everyPlaceholder(SWEEP_DEVICES_SQL, now))
+      await database.execute(...bind(SWEEP_DEVICES_SQL, now))
       await database.execute(DROP_INACTIVE_PENDING_SQL)
       await database.execute(FAIL_EXHAUSTED_SQL, [now])
-      await database.execute(ENQUEUE_SQL, everyPlaceholder(ENQUEUE_SQL, now))
+      await database.execute(...bind(ENQUEUE_SQL, now))
       // Quiet hours (D-04): rows stay queued, nothing is claimed or sent; the first run from 07:00 Manila sends them.
       if (isQuietHour(now)) {
-        const [held] = await database.execute<RowDataPacket[]>(HELD_SQL, everyPlaceholder(HELD_SQL, now))
+        const [held] = await database.execute<RowDataPacket[]>(...bind(HELD_SQL, now))
         return { sent: 0, retired: 0, failed: 0, held: Number(held[0]?.held ?? 0), configured: true }
       }
-      await database.execute(DROP_STALE_SQL, everyPlaceholder(DROP_STALE_SQL, now))
+      await database.execute(...bind(DROP_STALE_SQL, now))
       const q = await database.getConnection()
       let claimed: RowDataPacket[] = []
       try {
         await q.beginTransaction()
-        ;[claimed] = await q.execute<RowDataPacket[]>(CLAIM_SQL, everyPlaceholder(CLAIM_SQL, now))
+        ;[claimed] = await q.execute<RowDataPacket[]>(...bind(CLAIM_SQL, now))
         // Push the retry time out so a second runner cannot send these while this one is in flight, and count the attempt now.
         if (claimed.length) await q.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,next_attempt_at=?::timestamptz+INTERVAL '2 minutes' WHERE delivery_id=ANY(?::bigint[])`, [now, claimed.map(row => Number(row.delivery_id))])
         await q.commit()

@@ -4,7 +4,7 @@
 -- so a session that ends (sign-out, password change, takeover) stops the pushes (see phone-push.ts).
 CREATE TABLE IF NOT EXISTS phone_push_devices (
  device_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
- account_id BIGINT NOT NULL REFERENCES accounts(account_id),
+ account_id BIGINT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
  fcm_id TEXT NOT NULL UNIQUE,
  session_id UUID NOT NULL REFERENCES library_login_sessions(session_id) ON DELETE CASCADE,
  auth_version INTEGER NOT NULL,
@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS phone_push_devices (
  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Deleting a session or an account takes its phone row with it; the index serves that cascade.
+CREATE INDEX IF NOT EXISTS phone_push_devices_session_idx ON phone_push_devices(session_id);
 -- One active phone per account: registering a new phone moves push to it.
 CREATE UNIQUE INDEX IF NOT EXISTS phone_push_one_active_per_account ON phone_push_devices(account_id) WHERE active;
 CREATE TABLE IF NOT EXISTS phone_push_deliveries (

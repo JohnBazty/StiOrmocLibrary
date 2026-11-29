@@ -132,6 +132,20 @@ test('migration applies twice, both tables have row level security and anon and 
   }
 })
 
+test('migration 089 indexes session_id, and deleting an account removes its phone and that phone deliveries (D-34)', async () => {
+  const { pg } = await createPhonePushTestDatabase({ applyTwice: true })
+  const index = await pg.query(`SELECT 1 FROM pg_indexes WHERE indexname='phone_push_devices_session_idx' AND tablename='phone_push_devices'`)
+  assert.equal(index.rows.length, 1)
+  const user = await seedPhoneUser(pg)
+  await pg.query('INSERT INTO phone_push_devices(account_id,fcm_id,session_id,auth_version) VALUES ($1,$2,$3,1)', [user.accountId, FID, user.sessionId])
+  const notice = await insertNotice(pg, { userId: user.userId })
+  await pg.query(`INSERT INTO phone_push_deliveries(device_id,notification_id,category) SELECT device_id,$1,'announcement' FROM phone_push_devices`, [notice])
+  await pg.query('DELETE FROM library_login_sessions WHERE session_id=$1', [user.sessionId])
+  await pg.query('DELETE FROM accounts WHERE account_id=$1', [user.accountId])
+  assert.equal((await pg.query('SELECT 1 FROM phone_push_devices')).rows.length, 0)
+  assert.equal((await pg.query('SELECT 1 FROM phone_push_deliveries')).rows.length, 0)
+})
+
 test('a notification created before the phone registered never pushes, even when released after registration (D-06)', async () => {
   const { pg, user, fake, service, app } = await setup()
   await request(app).put('/push/phone').send({ id: FID }).expect(200)

@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFcmSender } from './fcm-sender.ts'
 import { createPhonePush } from './phone-push.ts'
-import { bumpAuthVersion, createPhonePushTestDatabase, daytime, deactivate, fakeFcm, identityOf, releaseAnnouncement, revokeSession, seedPhoneUser, seedSession, usePushEnv } from './phone-push.test.helper.ts'
+import { bumpAuthVersion, createPhonePushTestDatabase, daytime, deactivate, fakeFcm, identityOf, releaseAnnouncement, revokeSession, seedPhoneUser, seedSemester, seedSession, usePushEnv } from './phone-push.test.helper.ts'
 
 usePushEnv()
 const FID = 'fidlife_0001_abcdefgh'
@@ -143,3 +143,50 @@ test('a lost race on the one-active-phone index is retried once and replaces the
   assert.equal(lost, true)
   assert.equal((await device(pg)).active, true)
 })
+
+// D-32: the push job uses the server's own rule (semesterAccessEnded): the account's latest semester ended or is past its scheduled end.
+async function withEnrollment(on: boolean, work: () => Promise<void>) {
+  const saved = process.env.ENROLLMENT_ROSTER_ENABLED
+  if (on) process.env.ENROLLMENT_ROSTER_ENABLED = 'true'; else delete process.env.ENROLLMENT_ROSTER_ENABLED
+  try { await work() } finally { if (saved === undefined) delete process.env.ENROLLMENT_ROSTER_ENABLED; else process.env.ENROLLMENT_ROSTER_ENABLED = saved }
+}
+
+for (const role of ['Student', 'Faculty']) {
+  for (const [name, semester] of [['ended early', { endedNow: true }], ['past its scheduled end', { ends: '-1 hour' }]] as const) {
+    test(`an Active ${role} whose semester ${name} gets no push and the phone is switched off (D-32)`, () => withEnrollment(true, async () => {
+      const { pg, fake, service, user } = await setup(role)
+      await seedSemester(pg, user, semester)
+      await releaseAnnouncement(pg, user.userId)
+      assert.equal((await service.deliver(later(10))).sent, 0)
+      assert.equal(fake.sends(), 0)
+      assert.equal((await device(pg)).active, false)
+      assert.equal((await pg.query('SELECT 1 FROM phone_push_deliveries')).rows.length, 0, 'nothing was even queued')
+    }))
+  }
+}
+
+test('a student in a running semester still gets the push (D-32)', () => withEnrollment(true, async () => {
+  const { pg, fake, service, user } = await setup()
+  await seedSemester(pg, user)
+  await releaseAnnouncement(pg, user.userId)
+  assert.equal((await service.deliver(later(10))).sent, 1)
+  assert.equal(fake.sends(FID), 1)
+}))
+
+test('only the latest semester of the account counts: an old ended one does not silence a running one (D-32)', () => withEnrollment(true, async () => {
+  const { pg, fake, service, user } = await setup()
+  await pg.query(`INSERT INTO enrollment_semesters(scheduled_end_at,started_at,ended_at) VALUES (now()-INTERVAL '100 days',now()-INTERVAL '200 days',now()-INTERVAL '100 days')`)
+  await pg.query('INSERT INTO enrollment_semester_members(semester_id,account_id) SELECT max(semester_id),$1 FROM enrollment_semesters', [user.accountId])
+  await seedSemester(pg, user)
+  await releaseAnnouncement(pg, user.userId)
+  assert.equal((await service.deliver(later(10))).sent, 1)
+  assert.equal(fake.sends(FID), 1)
+}))
+
+test('with enrollment off an ended semester changes nothing, like semesterAccessEnded (D-32)', () => withEnrollment(false, async () => {
+  const { pg, fake, service, user } = await setup()
+  await seedSemester(pg, user, { endedNow: true })
+  await releaseAnnouncement(pg, user.userId)
+  assert.equal((await service.deliver(later(10))).sent, 1)
+  assert.equal(fake.sends(FID), 1)
+}))

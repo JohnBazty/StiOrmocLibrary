@@ -11,9 +11,9 @@ import { createPhonePushTestDatabase, fakeFcm, identityOf, releaseAnnouncement, 
 usePushEnv()
 const FID = 'fidroute_0001_abcdefgh'
 
-async function setup(withSession = true) {
+async function setup(withSession = true, role = 'Student') {
   const { pg, pool } = await createPhonePushTestDatabase()
-  const user = await seedPhoneUser(pg)
+  const user = await seedPhoneUser(pg, { role })
   const service = createPhonePush(pool, createFcmSender({ transport: fakeFcm().transport }).send)
   const handlers = phonePushHandlers(service)
   const app = express()
@@ -71,6 +71,22 @@ test('PUT answers 403 PUSH_ACCOUNT_UNAVAILABLE for an inactive account', async (
   await pg.query(`UPDATE accounts SET account_status='Inactive' WHERE account_id=$1`, [user.accountId])
   const inactive = await request(app).put('/push/phone').send({ id: FID })
   assert.equal(inactive.status, 403); assert.equal(inactive.body.code, 'PUSH_ACCOUNT_UNAVAILABLE')
+})
+
+test('PUT answers 200 for Student and Faculty, and 403 PHONE_PUSH_ROLE_NOT_ALLOWED for Librarian, Staff and Admin; GET and DELETE stay open to them (D-33)', async () => {
+  for (const role of ['Student', 'Faculty']) {
+    const { app, pg } = await setup(true, role)
+    await request(app).put('/push/phone').send({ id: FID }).expect(200)
+    assert.deepEqual(await phones(pg), [true], role)
+  }
+  for (const role of ['Librarian', 'Staff', 'Admin']) {
+    const { app, pg } = await setup(true, role)
+    const denied = await request(app).put('/push/phone').send({ id: FID })
+    assert.equal(denied.status, 403, role); assert.equal(denied.body.code, 'PHONE_PUSH_ROLE_NOT_ALLOWED', role)
+    assert.deepEqual(await phones(pg), [], role)
+    await request(app).get('/push/phone').expect(200)
+    await request(app).delete('/push/phone').expect(200)
+  }
 })
 
 test('PUT answers 404 PHONE_PUSH_DISABLED with the switch off', async () => {
