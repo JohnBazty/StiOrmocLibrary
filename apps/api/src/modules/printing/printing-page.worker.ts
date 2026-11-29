@@ -39,5 +39,8 @@ try {
     } finally { factory.destroy(surface);page.cleanup() }
   }
   parentPort?.postMessage({pages,engine:'pdfjs-6.4.299-raster-v1'})
-} catch { parentPort?.postMessage({error:true}) }
+} catch (error) {
+  // Name and message only (never document content), so a production failure is diagnosable.
+  parentPort?.postMessage({error:true,reason:error instanceof Error?`${error.name}: ${error.message}`.slice(0,300):'Unknown failure'})
+}
 finally { await task.destroy() }

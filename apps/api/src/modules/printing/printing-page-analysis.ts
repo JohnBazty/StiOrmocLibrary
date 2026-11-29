@@ -15,11 +15,12 @@ export async function analyzePrintPages(contents:Buffer):Promise<{pages:PageFind
         if(settled)return;settled=true;clearTimeout(timer);void worker.terminate()
         if(error)reject(error);else resolve(result!)
       }
-      const failure=()=>new HttpError(422,'PRINT_ANALYSIS_UNAVAILABLE','The document could not be fully analyzed. Try a smaller PDF or contact the library.')
-      const timer=setTimeout(()=>finish(failure()),25000)
-      worker.once('message',result=>result?.error||!Array.isArray(result?.pages)?finish(failure()):finish(null,result))
-      worker.once('error',()=>finish(failure()))
-      worker.once('exit',()=>{if(!settled)finish(failure())})
+      // Every failure path logs one short reason (never document content) before the generic 422.
+      const failure=(reason:string)=>{console.error(`[Printing] Page analysis failed: ${reason}`);return new HttpError(422,'PRINT_ANALYSIS_UNAVAILABLE','The document could not be fully analyzed. Try a smaller PDF or contact the library.')}
+      const timer=setTimeout(()=>finish(failure('timed out after 25 s')),25000)
+      worker.once('message',result=>result?.error||!Array.isArray(result?.pages)?finish(failure(String(result?.reason??'worker returned no pages'))):finish(null,result))
+      worker.once('error',error=>finish(failure(`worker crashed (${error instanceof Error?`${error.name}: ${error.message.slice(0,300)}`:'unknown error'})`)))
+      worker.once('exit',code=>{if(!settled)finish(failure(`worker exited early (code ${code})`))})
     })
   } finally {running--}
 }
