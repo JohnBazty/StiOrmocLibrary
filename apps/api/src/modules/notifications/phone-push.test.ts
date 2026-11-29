@@ -230,3 +230,52 @@ test('a send that throws is retried like a 503, and the result carries no secret
   assert.deepEqual(await states(pg), [{ state: 'Pending', attempts: 1 }])
   for (const secret of [FID, 'test-access', 'PRIVATE KEY']) assert.ok(!JSON.stringify(result).includes(secret), `${secret} leaked`)
 })
+
+/** `count` registered phones, each with one released announcement. */
+async function manyPhones(count: number, send: Parameters<typeof createPhonePush>[1]) {
+  const { pg, pool } = await createPhonePushTestDatabase()
+  for (let i = 0; i < count; i++) {
+    const user = await seedPhoneUser(pg)
+    await pg.query(`INSERT INTO phone_push_devices(account_id,fcm_id,session_id,auth_version) VALUES ($1,$2,$3,$4)`, [user.accountId, `fidmany_${String(i).padStart(5, '0')}_abcd`, user.sessionId, user.authVersion])
+  }
+  const announcementId = await publishAnnouncement(pg)
+  await pg.query(`INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,notification_timestamp,delivered_at)
+    SELECT a.user_id,'Test notice','Test body','Announcement','Announcement',$1,(now()+INTERVAL '1 minute')::timestamp,(now()+INTERVAL '1 minute')::timestamp FROM accounts a`, [announcementId])
+  return { pg, pool }
+}
+
+test('a bad service-account key stops the run after the first failed token exchange: at most two token calls, every row Pending, no phone retired', async () => {
+  const { pg, pool } = await manyPhones(20, async () => ({ code: 200 }))
+  let tokenCalls = 0
+  const transport: FcmTransport = async (url) => {
+    await new Promise(resolve => setImmediate(resolve))
+    if (url === TOKEN_URL) { tokenCalls++; return { status: 400, body: '{"error":"invalid_grant"}' } }
+    return { status: 200, body: '{}' }
+  }
+  const service = createPhonePush(pool, createFcmSender({ transport, now: () => FIXED_NOW }).send)
+  const result = await service.deliver(later(10))
+  assert.ok(tokenCalls >= 1 && tokenCalls <= 2, `token endpoint called ${tokenCalls} times`)
+  assert.equal(result.sent, 0); assert.equal(result.retired, 0)
+  const rows = await states(pg)
+  assert.equal(rows.length, 20)
+  assert.ok(rows.every(row => row.state === 'Pending' && row.attempts === 1), JSON.stringify(rows))
+  assert.equal(Number((await pg.query<{ n: number }>('SELECT count(*) AS n FROM phone_push_devices WHERE active')).rows[0].n), 20)
+})
+
+test('a run that crashes after claiming still counts the attempt, so the row stops being claimed after five and is Failed', async () => {
+  const { pg, pool } = await manyPhones(1, async () => ({ code: 503 }))
+  // Every result update fails, as if the process died right after claiming.
+  const crashing = new Proxy(pool, { get: (target, key, receiver) => key === 'execute'
+    ? (sql: string, params?: unknown[]) => { if (sql.includes('delivery_id=ANY')) throw new Error('crash'); return target.execute(sql, params as never) }
+    : Reflect.get(target, key, receiver) })
+  const service = createPhonePush(crashing)
+  for (let run = 1; run <= 5; run++) {
+    await assert.rejects(service.deliver(later(10 + run * 60)), /crash/)
+    assert.deepEqual(await states(pg), [{ state: 'Pending', attempts: run }])
+  }
+  const sent: string[] = []
+  const healthy = createPhonePush(pool, async id => { sent.push(id); return { code: 200 } })
+  assert.equal((await healthy.deliver(later(10 + 6 * 60))).sent, 0)
+  assert.deepEqual(sent, [])
+  assert.deepEqual(await states(pg), [{ state: 'Failed', attempts: 5 }])
+})

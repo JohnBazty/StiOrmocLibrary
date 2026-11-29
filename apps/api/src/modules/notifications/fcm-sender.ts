@@ -13,6 +13,8 @@ const DEFAULT_TOKEN_SECONDS = 3600
 
 export type ServiceAccount = { client_email: string; private_key: string }
 export type FcmConfiguration = { projectId: string; account: ServiceAccount }
+/** The token exchange threw: the same for every phone in a run, so deliver() stops sending. The message never carries the cause. */
+export class FcmTokenError extends Error {}
 export type FcmTransport = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; body: string }>
 
 /** Reads the project id and the downloaded service-account key (one JSON string) from env. Never logs either. */
@@ -34,22 +36,34 @@ export function serviceAccountJwt(account: ServiceAccount, now: Date) {
   return `${unsigned}.${sign('RSA-SHA256', Buffer.from(unsigned), createPrivateKey(account.private_key)).toString('base64url')}`
 }
 
-/** HTTPS only, and only to Google's OAuth and FCM hosts. No redirects. Errors carry no provider text. */
-export const httpsTransport: FcmTransport = (url, { method, headers, body }) => new Promise((resolve, reject) => {
-  let target: URL
-  try { target = new URL(url) } catch { return reject(new Error('Push service unavailable')) }
-  if (target.protocol !== 'https:' || target.port || target.username || !ALLOWED_HOSTS.has(target.hostname)) return reject(new Error('Push service unavailable'))
-  const req = request(target, { method, headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } }, res => {
-    const chunks: Buffer[] = []
-    let size = 0
-    res.on('data', (chunk: Buffer) => { size += chunk.length; if (size <= MAX_RESPONSE_BYTES) chunks.push(chunk) })
-    res.on('end', () => resolve({ status: res.statusCode ?? 503, body: Buffer.concat(chunks).toString('utf8') }))
-    res.on('error', () => reject(new Error('Push service unavailable')))
+/** HTTPS only, and only to Google's OAuth and FCM hosts. No redirects. Errors carry no provider text. Idle and total time are both capped. */
+export function createHttpsTransport({ requester = request, idleMs = 4000, totalMs = 10_000 }: { requester?: typeof request; idleMs?: number; totalMs?: number } = {}): FcmTransport {
+  return (url, { method, headers, body }) => new Promise((resolve, reject) => {
+    let target: URL
+    try { target = new URL(url) } catch { return reject(new Error('Push service unavailable')) }
+    if (target.protocol !== 'https:' || target.port || target.username || !ALLOWED_HOSTS.has(target.hostname)) return reject(new Error('Push service unavailable'))
+    const req = requester(target, { method, headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } }, res => {
+      const chunks: Buffer[] = []
+      let size = 0
+      res.on('data', (chunk: Buffer) => {
+        size += chunk.length
+        // A capped response is never a success: cut the connection and report the generic failure.
+        if (size > MAX_RESPONSE_BYTES) { req.destroy(); return fail() }
+        chunks.push(chunk)
+      })
+      res.on('end', () => { if (size <= MAX_RESPONSE_BYTES) done(() => resolve({ status: res.statusCode ?? 503, body: Buffer.concat(chunks).toString('utf8') })) })
+      res.on('error', fail)
+    })
+    // The idle timer alone is reset by every byte, so a server that drips forever needs this total limit too.
+    const total = setTimeout(() => req.destroy(new Error('Push service timed out')), totalMs)
+    const done = (settle: () => void) => { clearTimeout(total); settle() }
+    const fail = () => done(() => reject(new Error('Push service unavailable')))
+    req.setTimeout(idleMs, () => req.destroy(new Error('Push service timed out')))
+    req.on('error', fail)
+    req.end(body)
   })
-  req.setTimeout(4000, () => req.destroy(new Error('Push service timed out')))
-  req.on('error', () => reject(new Error('Push service unavailable')))
-  req.end(body)
-})
+}
+export const httpsTransport = createHttpsTransport()
 
 /** FCM's error JSON carries the machine reason (UNREGISTERED, SENDER_ID_MISMATCH...) in details[].errorCode. The body itself is never kept. */
 export function fcmReason(body: string): string | undefined {
@@ -82,7 +96,7 @@ export function createFcmSender({ transport = httpsTransport, configuration = fc
         const lifetime = Number(parsed.expires_in)
         cached = { token: parsed.access_token, expiresAt: now().getTime() + (lifetime > 0 ? lifetime : DEFAULT_TOKEN_SECONDS) * 1000 }
         return cached.token
-      } catch { throw new Error('FCM token request failed') } // never the cause: it could name the key or the account
+      } catch { throw new FcmTokenError('FCM token request failed') } // never the cause: it could name the key or the account
     })().finally(() => { inFlight = null })
     return inFlight
   }
@@ -97,18 +111,18 @@ export function createFcmSender({ transport = httpsTransport, configuration = fc
   }
 
   return {
-    /** Sends one data-only message. `code` is the FCM HTTP status and `reason` FCM's own error code, when it gave one. */
-    async send(id: string, payload: { type: string; count: number }): Promise<{ code: number; reason?: string }> {
+    /** Sends one data-only message. `code` is the FCM HTTP status and `reason` FCM's own error code, when it gave one. `tokenFailed` means Google refused the access token (a bad key), so more sends this run would fail the same way. */
+    async send(id: string, payload: { type: string; count: number }): Promise<{ code: number; reason?: string; tokenFailed?: true }> {
       const config = configuration()
       if (!config) return { code: 503 }
       let token = await accessToken(config)
-      if (!token) return { code: 503 }
+      if (!token) return { code: 503, tokenFailed: true }
       let result = await post(config, token, id, payload)
       if (result.status === 401) {
         // The token was revoked or expired early: get a fresh one and try exactly once more.
         cached = null
         token = await accessToken(config)
-        if (!token) return { code: 503 }
+        if (!token) return { code: 503, tokenFailed: true }
         result = await post(config, token, id, payload)
       }
       return { code: result.status, reason: fcmReason(result.body) }

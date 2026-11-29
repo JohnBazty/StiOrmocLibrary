@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createVerify, generateKeyPairSync } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import test from 'node:test'
-import { createFcmSender, fcmReason, serviceAccountJwt, type FcmTransport } from './fcm-sender.ts'
+import { createFcmSender, createHttpsTransport, FcmTokenError, fcmReason, serviceAccountJwt, type FcmTransport } from './fcm-sender.ts'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const FID = 'fidtest_0001_abcdefgh'
@@ -53,7 +54,7 @@ test('two concurrent first sends share one in-flight token request', async () =>
 test('a failed token request is not cached: it reports 503 and the next send asks again', async () => {
   let failing = true
   const h = harness({ tokenReply: () => failing ? { status: 400, body: '{"error":"invalid_grant"}' } : { status: 200, body: JSON.stringify({ access_token: 'test-access', expires_in: 3600 }) } })
-  assert.deepEqual(await h.sender.send(FID, PAYLOAD), { code: 503 })
+  assert.deepEqual(await h.sender.send(FID, PAYLOAD), { code: 503, tokenFailed: true })
   assert.equal(h.sendRequests(), 0)
   failing = false
   assert.equal((await h.sender.send(FID, PAYLOAD)).code, 200)
@@ -116,4 +117,44 @@ test('thrown errors and returned values never carry the id, the access token, th
   for (const text of [failure.message, brokenToken.message, JSON.stringify(ok)]) {
     for (const secret of [FID, 'test-access', 'PRIVATE KEY', EMAIL]) assert.ok(!text.includes(secret), `${secret} leaked`)
   }
+})
+
+test('a 401 whose token refresh also fails is reported as a token failure, and a throwing token request is an FcmTokenError', async () => {
+  let tokens = 0
+  const transport: FcmTransport = async (url) => url === TOKEN_URL ? (tokens++ === 0 ? { status: 200, body: JSON.stringify({ access_token: 'test-access', expires_in: 3600 }) } : { status: 400, body: '{}' }) : { status: 401, body: '{}' }
+  assert.deepEqual(await createFcmSender({ transport, configuration }).send(FID, PAYLOAD), { code: 503, tokenFailed: true })
+  const thrown = await createFcmSender({ transport: async () => { throw new Error('reset') }, configuration }).send(FID, PAYLOAD).then(() => null, (error: unknown) => error)
+  assert.ok(thrown instanceof FcmTokenError)
+})
+
+test('a response past the 16 KB cap is not a success: the request is destroyed and the call rejects with the generic error', async () => {
+  const made: { destroyed: boolean }[] = []
+  const requester = ((_target: URL, _options: unknown, callback: (res: EventEmitter) => void) => {
+    const req = Object.assign(new EventEmitter(), {
+      destroyed: false, setTimeout: () => req,
+      destroy() { req.destroyed = true; return req },
+      end() { const res = new EventEmitter(); callback(res); res.emit('data', Buffer.alloc(20 * 1024)); res.emit('end') },
+    })
+    made.push(req)
+    return req
+  }) as never
+  const transport = createHttpsTransport({ requester })
+  await assert.rejects(transport('https://fcm.googleapis.com/v1/x', { method: 'POST', headers: {}, body: '{}' }), /^Error: Push service unavailable$/)
+  assert.equal(made[0].destroyed, true)
+})
+
+test('a server that drips bytes forever is cut off by the total-time limit, not only the idle one', async () => {
+  const made: { destroyed: boolean }[] = []
+  const requester = ((_target: URL, _options: unknown, callback: (res: EventEmitter) => void) => {
+    const req = Object.assign(new EventEmitter(), {
+      destroyed: false, setTimeout: () => req, // the idle timer never fires: bytes keep arriving
+      destroy(error?: Error) { req.destroyed = true; if (error) queueMicrotask(() => req.emit('error', error)); return req },
+      end() { const res = new EventEmitter(); callback(res); const drip = setInterval(() => res.emit('data', Buffer.from('x')), 2); req.once('error', () => clearInterval(drip)) },
+    })
+    made.push(req)
+    return req
+  }) as never
+  const transport = createHttpsTransport({ requester, totalMs: 40 })
+  await assert.rejects(transport('https://fcm.googleapis.com/v1/x', { method: 'POST', headers: {}, body: '{}' }), /^Error: Push service unavailable$/)
+  assert.equal(made[0].destroyed, true)
 })

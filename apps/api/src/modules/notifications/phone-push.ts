@@ -3,11 +3,14 @@ import type { Pool, RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
 import type { AuthenticatedJwtUser } from '../auth/jwt-auth.middleware.ts'
-import { fcmConfiguration, fcmSend } from './fcm-sender.ts'
+import { FcmTokenError, fcmConfiguration, fcmSend } from './fcm-sender.ts'
 import { groupForSend, isQuietHour, PHONE_PUSH_BUDGET_MS, PHONE_PUSH_CATEGORY_SQL, PHONE_PUSH_CONCURRENCY, PHONE_PUSH_DEVICE_CAP, PHONE_PUSH_LOOKBACK_HOURS, validPhonePushId } from './phone-push.rules.ts'
 
 /** Off unless the env switch says 'true', so the server part can be deployed before anyone turns it on (D-25). */
 export const mobilePushEnabled = () => process.env.MOBILE_PUSH_ENABLED === 'true'
+
+/** A delivery counts as an attempt when it is claimed, so a run that dies after claiming cannot retry it forever. */
+const MAX_ATTEMPTS = 5
 
 const NOT_CONFIGURED = { sent: 0, retired: 0, failed: 0, held: 0, configured: false }
 
@@ -59,10 +62,12 @@ const DROP_STALE_SQL = `UPDATE phone_push_deliveries p SET state='Dropped' WHERE
 // here, and every Pending push for an inactive phone (dead, retired or replaced) is dropped so it can never be claimed.
 const SWEEP_DEVICES_SQL = `UPDATE phone_push_devices SET active=FALSE,updated_at=NOW()
  WHERE active AND device_id NOT IN (SELECT d.device_id FROM phone_push_devices d ${LIVE_DEVICE_SQL})`
+// A row claimed MAX_ATTEMPTS times with no recorded result belongs to runs that crashed mid-send: stop retrying it.
+const FAIL_EXHAUSTED_SQL = `UPDATE phone_push_deliveries SET state='Failed' WHERE state='Pending' AND attempts>=${MAX_ATTEMPTS} AND next_attempt_at<=?::timestamptz`
 const DROP_INACTIVE_PENDING_SQL = `UPDATE phone_push_deliveries SET state='Dropped'
  WHERE state='Pending' AND device_id IN (SELECT device_id FROM phone_push_devices WHERE NOT active)`
 
-type Send = (id: string, payload: { type: string; count: number }) => Promise<{ code: number; reason?: string }>
+type Send = (id: string, payload: { type: string; count: number }) => Promise<{ code: number; reason?: string; tokenFailed?: true }>
 
 // Only these FCM reasons prove a phone is gone. A bare 404 (wrong project id) must never retire anyone (T-10-12).
 const DEAD_PHONE_REASONS = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH'])
@@ -124,6 +129,7 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
       if (!mobilePushEnabled() || !fcmConfiguration()) return { ...NOT_CONFIGURED }
       await database.execute(SWEEP_DEVICES_SQL, everyPlaceholder(SWEEP_DEVICES_SQL, now))
       await database.execute(DROP_INACTIVE_PENDING_SQL)
+      await database.execute(FAIL_EXHAUSTED_SQL, [now])
       await database.execute(ENQUEUE_SQL, everyPlaceholder(ENQUEUE_SQL, now))
       // Quiet hours (D-04): rows stay queued, nothing is claimed or sent; the first run from 07:00 Manila sends them.
       if (isQuietHour(now)) {
@@ -136,8 +142,8 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
       try {
         await q.beginTransaction()
         ;[claimed] = await q.execute<RowDataPacket[]>(CLAIM_SQL, everyPlaceholder(CLAIM_SQL, now))
-        // Push the retry time out so a second runner cannot send these while this one is in flight.
-        if (claimed.length) await q.execute(`UPDATE phone_push_deliveries SET next_attempt_at=?::timestamptz+INTERVAL '2 minutes' WHERE delivery_id=ANY(?::bigint[])`, [now, claimed.map(row => Number(row.delivery_id))])
+        // Push the retry time out so a second runner cannot send these while this one is in flight, and count the attempt now.
+        if (claimed.length) await q.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,next_attempt_at=?::timestamptz+INTERVAL '2 minutes' WHERE delivery_id=ANY(?::bigint[])`, [now, claimed.map(row => Number(row.delivery_id))])
         await q.commit()
       } catch (error) { await q.rollback(); throw error } finally { q.release() }
 
@@ -146,26 +152,33 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
       for (const row of claimed) byDevice.set(Number(row.device_id), [...(byDevice.get(Number(row.device_id)) ?? []), row])
       const parts = [...byDevice.values()].flatMap(rows => [rows.filter(row => row.category !== 'announcement'), rows.filter(row => row.category === 'announcement')]).filter(part => part.length)
       let sent = 0, failed = 0, retired = 0
+      let tokenBroken = false // once Google refuses the token exchange the rest of the run fails the same way: stop asking
       const sendPart = async (part: RowDataPacket[]) => {
         const [group] = groupForSend(part.map(row => String(row.category)))
         let code = 503, reason: string | undefined
-        try { ({ code, reason } = await send(String(part[0].fcm_id), group)) } catch { /* retried; transport errors are never stored or logged */ }
+        if (!tokenBroken) {
+          try {
+            const result = await send(String(part[0].fcm_id), group)
+            ;({ code, reason } = result)
+            if (result.tokenFailed) tokenBroken = true
+          } catch (error) { if (error instanceof FcmTokenError) tokenBroken = true /* retried; transport errors are never stored or logged */ }
+        }
         const ids = part.map(row => Number(row.delivery_id))
         if (code >= 200 && code < 300) {
           sent++
-          await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Accepted',accepted_at=?::timestamptz WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
+          await database.execute(`UPDATE phone_push_deliveries SET state='Accepted',accepted_at=?::timestamptz WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
         } else if (reason && DEAD_PHONE_REASONS.has(reason)) {
           retired++
           await database.execute('UPDATE phone_push_devices SET active=FALSE,updated_at=NOW() WHERE device_id=?', [Number(part[0].device_id)])
-          await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Retired' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
+          await database.execute(`UPDATE phone_push_deliveries SET state='Retired' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
         } else if (code === 400) {
           // A request FCM rejects as malformed will not improve on retry, and says nothing about the phone: no retire (T-10-12).
           failed++
-          await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state='Failed' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
+          await database.execute(`UPDATE phone_push_deliveries SET state='Failed' WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [ids])
         } else {
           failed++
-          await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'Failed' ELSE 'Pending' END,
-            next_attempt_at=?::timestamptz+INTERVAL '5 minutes'*power(2,LEAST(attempts,5)) WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
+          await database.execute(`UPDATE phone_push_deliveries SET state=CASE WHEN attempts>=${MAX_ATTEMPTS} THEN 'Failed' ELSE 'Pending' END,
+            next_attempt_at=?::timestamptz+INTERVAL '5 minutes'*power(2,LEAST(attempts-1,5)) WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, ids])
         }
       }
       // A small worker pool: PHONE_PUSH_CONCURRENCY sends in flight, and no new send once the budget is spent.
@@ -177,9 +190,9 @@ export function createPhonePush(database: Pool = db, send: Send = fcmSend.send) 
         }
       }
       await Promise.all(Array.from({ length: Math.min(PHONE_PUSH_CONCURRENCY, queue.length) }, worker))
-      // Never started: due again right now, so the next run does not wait out the 2-minute claim bump.
+      // Never started: the attempt is handed back and the row is due again right now, so the next run does not wait out the 2-minute claim bump.
       const unsent = queue.flat().map(row => Number(row.delivery_id))
-      if (unsent.length) await database.execute(`UPDATE phone_push_deliveries SET next_attempt_at=?::timestamptz WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, unsent])
+      if (unsent.length) await database.execute(`UPDATE phone_push_deliveries SET attempts=attempts-1,next_attempt_at=?::timestamptz WHERE delivery_id=ANY(?::bigint[]) AND state='Pending'`, [now, unsent])
       return { sent, retired, failed, held: 0, configured: true }
     },
   }
