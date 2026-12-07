@@ -104,9 +104,9 @@ Always know and document:
 | Item | Value |
 | --- | --- |
 | Migrations directory | `database/supabase/` (Postgres only; MySQL was retired 2026-11-10) |
-| Latest applied migration | `091_student_promotion_rules.sql` (2026-11-28; `087`–`091` applied to live Supabase from `feat/sir-gerzon-revisions-phase-3`; `078`–`086` on `origin/main`) |
-| Latest file pending review | `092_gcash_payment_records.sql` (2026-12-08; written on `feat/gcash-payments-phase-1-backend`, tested in PGlite, not yet applied to live Supabase) |
-| **Next available number** | **`093`** (`092` written pending live apply) |
+| Latest applied migration | `092_gcash_payment_records.sql` (2026-12-08; applied cleanly to live Supabase — 28 statements) |
+| Latest file pending review | None (`092` applied 2026-12-08) |
+| **Next available number** | **`093`** (`092` applied 2026-12-08) |
 
 Applied enrollment 031 supersedes the removed 028 draft. Keep applied filenames and source bytes, including line endings. The 003 source still needs checksum reconciliation. Apply reviewed individual files with `npm run db:supabase -w @sti-library/api -- filename.sql` when `DATABASE_URL` is set.
 

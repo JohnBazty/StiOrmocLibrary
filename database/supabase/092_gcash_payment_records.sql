@@ -91,11 +91,16 @@ CREATE INDEX IF NOT EXISTS gcash_payment_event_history
 -- Extend receipt tables with GCash reference/submission links and update 040 source constraints.
 
 ALTER TABLE print_payment_receipts
+  ALTER COLUMN print_cash_payment_id DROP NOT NULL,
   ADD COLUMN IF NOT EXISTS gcash_reference CHAR(13),
   ADD COLUMN IF NOT EXISTS gcash_submission_id UUID UNIQUE REFERENCES gcash_payment_submissions(submission_id),
   ADD COLUMN IF NOT EXISTS reversed_by_user_id BIGINT REFERENCES users(user_id),
   ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS reversal_reason TEXT;
+  ADD COLUMN IF NOT EXISTS reversal_reason TEXT,
+  ADD COLUMN IF NOT EXISTS confirmation_source TEXT NOT NULL DEFAULT 'Legacy',
+  ADD COLUMN IF NOT EXISTS transaction_fee_centavos BIGINT NOT NULL DEFAULT 0;
+
+ALTER TABLE print_payment_receipts ALTER COLUMN confirmation_source SET DEFAULT 'Staff';
 
 DO $$ BEGIN
   IF NOT EXISTS (
@@ -118,18 +123,31 @@ DO $$ BEGIN
             AND reversal_reason IS NOT NULL AND length(trim(reversal_reason)) BETWEEN 3 AND 1000)
       );
   END IF;
-END $$;
 
-ALTER TABLE print_payment_receipts DROP CONSTRAINT IF EXISTS print_payment_source;
-ALTER TABLE print_payment_receipts ADD CONSTRAINT print_payment_source CHECK (
-  (confirmation_source = 'Legacy' AND print_cash_payment_id IS NOT NULL AND online_payment_attempt_id IS NULL AND transaction_fee_centavos = 0)
-  OR (confirmation_source = 'Staff' AND print_cash_payment_id IS NOT NULL AND online_payment_attempt_id IS NULL
-      AND received_by_user_id IS NOT NULL AND payment_method = 'Cash' AND transaction_fee_centavos = 0)
-  OR (confirmation_source = 'Staff' AND print_cash_payment_id IS NULL AND online_payment_attempt_id IS NULL
-      AND received_by_user_id IS NOT NULL AND payment_method = 'GCash' AND gcash_reference IS NOT NULL AND transaction_fee_centavos = 0)
-  OR (confirmation_source = 'Xendit' AND print_cash_payment_id IS NULL AND online_payment_attempt_id IS NOT NULL
-      AND received_by_user_id IS NULL AND payment_method <> 'Cash')
-);
+  ALTER TABLE print_payment_receipts DROP CONSTRAINT IF EXISTS print_payment_source;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'print_payment_receipts' AND column_name = 'online_payment_attempt_id'
+  ) THEN
+    ALTER TABLE print_payment_receipts ADD CONSTRAINT print_payment_source CHECK (
+      (confirmation_source = 'Legacy' AND print_cash_payment_id IS NOT NULL AND online_payment_attempt_id IS NULL AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND print_cash_payment_id IS NOT NULL AND online_payment_attempt_id IS NULL
+          AND received_by_user_id IS NOT NULL AND payment_method = 'Cash' AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND print_cash_payment_id IS NULL AND online_payment_attempt_id IS NULL
+          AND received_by_user_id IS NOT NULL AND payment_method = 'GCash' AND gcash_reference IS NOT NULL AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Xendit' AND print_cash_payment_id IS NULL AND online_payment_attempt_id IS NOT NULL
+          AND received_by_user_id IS NULL AND payment_method <> 'Cash')
+    );
+  ELSE
+    ALTER TABLE print_payment_receipts ADD CONSTRAINT print_payment_source CHECK (
+      (confirmation_source = 'Legacy' AND print_cash_payment_id IS NOT NULL AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND print_cash_payment_id IS NOT NULL
+          AND received_by_user_id IS NOT NULL AND payment_method = 'Cash' AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND print_cash_payment_id IS NULL
+          AND received_by_user_id IS NOT NULL AND payment_method = 'GCash' AND gcash_reference IS NOT NULL AND transaction_fee_centavos = 0)
+    );
+  END IF;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS print_receipt_issued_gcash_ref
   ON print_payment_receipts(gcash_reference)
@@ -137,7 +155,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS print_receipt_issued_gcash_ref
 
 ALTER TABLE fine_payment_receipts
   ADD COLUMN IF NOT EXISTS gcash_reference CHAR(13),
-  ADD COLUMN IF NOT EXISTS gcash_submission_id UUID UNIQUE REFERENCES gcash_payment_submissions(submission_id);
+  ADD COLUMN IF NOT EXISTS gcash_submission_id UUID UNIQUE REFERENCES gcash_payment_submissions(submission_id),
+  ADD COLUMN IF NOT EXISTS confirmation_source TEXT NOT NULL DEFAULT 'Legacy',
+  ADD COLUMN IF NOT EXISTS transaction_fee_centavos BIGINT NOT NULL DEFAULT 0;
+
+ALTER TABLE fine_payment_receipts ALTER COLUMN confirmation_source SET DEFAULT 'Staff';
 
 DO $$ BEGIN
   IF NOT EXISTS (
@@ -148,18 +170,31 @@ DO $$ BEGIN
       ADD CONSTRAINT fine_receipt_gcash_ref_check
       CHECK (gcash_reference IS NULL OR gcash_reference ~ '^[0-9]{13}$');
   END IF;
-END $$;
 
-ALTER TABLE fine_payment_receipts DROP CONSTRAINT IF EXISTS fine_payment_source;
-ALTER TABLE fine_payment_receipts ADD CONSTRAINT fine_payment_source CHECK (
-  (confirmation_source = 'Legacy' AND online_payment_attempt_id IS NULL AND transaction_fee_centavos = 0)
-  OR (confirmation_source = 'Staff' AND online_payment_attempt_id IS NULL AND received_by_user_id IS NOT NULL
-      AND payment_method = 'Cash' AND transaction_fee_centavos = 0)
-  OR (confirmation_source = 'Staff' AND online_payment_attempt_id IS NULL AND received_by_user_id IS NOT NULL
-      AND payment_method = 'GCash' AND gcash_reference IS NOT NULL AND transaction_fee_centavos = 0)
-  OR (confirmation_source = 'Xendit' AND online_payment_attempt_id IS NOT NULL
-      AND received_by_user_id IS NULL AND payment_method <> 'Cash')
-);
+  ALTER TABLE fine_payment_receipts DROP CONSTRAINT IF EXISTS fine_payment_source;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'fine_payment_receipts' AND column_name = 'online_payment_attempt_id'
+  ) THEN
+    ALTER TABLE fine_payment_receipts ADD CONSTRAINT fine_payment_source CHECK (
+      (confirmation_source = 'Legacy' AND online_payment_attempt_id IS NULL AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND online_payment_attempt_id IS NULL AND received_by_user_id IS NOT NULL
+          AND payment_method = 'Cash' AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND online_payment_attempt_id IS NULL AND received_by_user_id IS NOT NULL
+          AND payment_method = 'GCash' AND gcash_reference IS NOT NULL AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Xendit' AND online_payment_attempt_id IS NOT NULL
+          AND received_by_user_id IS NULL AND payment_method <> 'Cash')
+    );
+  ELSE
+    ALTER TABLE fine_payment_receipts ADD CONSTRAINT fine_payment_source CHECK (
+      (confirmation_source = 'Legacy' AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND received_by_user_id IS NOT NULL
+          AND payment_method = 'Cash' AND transaction_fee_centavos = 0)
+      OR (confirmation_source = 'Staff' AND received_by_user_id IS NOT NULL
+          AND payment_method = 'GCash' AND gcash_reference IS NOT NULL AND transaction_fee_centavos = 0)
+    );
+  END IF;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS fine_receipt_issued_gcash_ref
   ON fine_payment_receipts(gcash_reference)
