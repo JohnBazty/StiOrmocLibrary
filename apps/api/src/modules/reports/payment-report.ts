@@ -27,7 +27,7 @@ export function paymentReportSql(kind:'payments'|'printRevenue',online:boolean){
     ${principal} principal,${fee} transaction_fee,(${principal}+${fee})::numeric(14,2) gross,r.payment_method,r.receipt_status status,
     CASE WHEN ${source}='Xendit' THEN 'Sandbox test' ELSE 'Library record' END environment,
     to_char(${received},'YYYY-MM-DD HH24:MI') received,${source} confirmation_source,
-    ${online?'p.provider_payment_id':'NULL::text'} provider_reference,${settlement},
+    ${online ? "COALESCE(to_jsonb(r)->>'gcash_reference', p.provider_payment_id)" : "to_jsonb(r)->>'gcash_reference'"} provider_reference,${settlement},
     ${fine?"'Not applicable'::text":"COALESCE(to_jsonb(pr)->>'entry_source','Recorded request')"} historical_entry,
     ${received} recorded_at
     FROM ${table} r JOIN users u ON u.user_id=r.user_id

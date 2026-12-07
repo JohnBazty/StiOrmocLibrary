@@ -24,6 +24,7 @@ import {
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { usePaymentUpdates } from '../payments/payment-updates'
+import { GcashReferenceInput, type GcashReferenceStatus } from '../payments/GcashReferenceInput'
 import { ServiceChargesPanel } from '../payments/ServiceChargesPanel'
 import { currentMonth, fineDate, fineMoney, today } from './fine-format'
 import { finesApi } from './fines-api'
@@ -70,6 +71,9 @@ export function AdminFinesPage() {
   const [formError, setFormError] = useState('')
   const [auditReason, setAuditReason] = useState('')
   const [paying, setPaying] = useState<FineObligation | null>(null)
+  const [payMethod, setPayMethod] = useState<'Cash' | 'GCash'>('Cash')
+  const [payGcashRef, setPayGcashRef] = useState('')
+  const [payGcashStatus, setPayGcashStatus] = useState<GcashReferenceStatus>('idle')
   const [adjusting, setAdjusting] = useState<FineObligation | null>(null)
   const [adjustmentType, setAdjustmentType] = useState<'Reduction' | 'Waiver' | 'Void'>('Reduction')
   const [receipt, setReceipt] = useState<FineReceipt | null>(null)
@@ -233,8 +237,12 @@ export function AdminFinesPage() {
   function pay(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!paying || busy) return
+    if (payMethod === 'GCash' && (payGcashRef.length !== 13 || payGcashStatus === 'duplicate' || payGcashStatus === 'checking')) {
+      setFormError('Enter an available 13-digit GCash reference number before recording.')
+      return
+    }
     const values = Object.fromEntries(new FormData(event.currentTarget).entries())
-    ask(`Record a cash payment of ${values.amount} for ${paying.userName}.`, () => {
+    ask(`Record a ${payMethod} payment of ${values.amount} for ${paying.userName}.`, () => {
       void sendPayment(values)
     })
   }
@@ -246,6 +254,8 @@ export function AdminFinesPage() {
     try {
       const created = await finesApi.pay({
         requestKey: paymentKey.current || (paymentKey.current = requestKey()),
+        paymentMethod: payMethod,
+        ...(payMethod === 'GCash' ? { gcashReference: payGcashRef } : {}),
         allocations: [
           {
             ...(paying.fineId ? { fineId: paying.fineId } : { lostBookReportId: paying.lostBookReportId! }),
@@ -256,10 +266,12 @@ export function AdminFinesPage() {
       })
       setReceipt(created)
       setPaying(null)
-      setNotice(`Cash payment recorded under payment record ${created.receiptNumber}.`)
+      setPayMethod('Cash')
+      setPayGcashRef('')
+      setNotice(`${payMethod} payment recorded under payment record ${created.receiptNumber}.`)
       await load()
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'The cash payment could not be recorded.')
+      setFormError(cause instanceof Error ? cause.message : `The ${payMethod} payment could not be recorded.`)
     } finally {
       setBusy(false)
     }
@@ -672,7 +684,15 @@ export function AdminFinesPage() {
       </div>
 
       {paying ? (
-        <LumoDialog title="Record cash payment" busy={busy} onClose={() => setPaying(null)}>
+        <LumoDialog
+          title="Receive counter payment"
+          busy={busy}
+          onClose={() => {
+            setPaying(null)
+            setPayMethod('Cash')
+            setPayGcashRef('')
+          }}
+        >
           <div className="mb-4 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-4 text-sm">
             <strong className="text-[var(--sl-text-header)]">{paying.userName}</strong>
             <p className="text-[var(--sl-text-secondary)]">{paying.title}</p>
@@ -688,6 +708,23 @@ export function AdminFinesPage() {
           <UnsavedGuard className="contents" cleanOnSubmit>
             <form onSubmit={pay} className="space-y-3">
               {formError ? <NoticeBanner tone="error">{formError}</NoticeBanner> : null}
+              <div role="group" aria-label="Counter payment method" className="grid grid-cols-2 gap-2">
+                {(['Cash', 'GCash'] as const).map(opt => (
+                  <button
+                    key={opt}
+                    type="button"
+                    aria-pressed={payMethod === opt}
+                    onClick={() => setPayMethod(opt)}
+                    className={`min-h-[40px] rounded-[6px] border px-3 py-2 text-sm font-semibold transition ${
+                      payMethod === opt
+                        ? 'border-[#0b5ea2] bg-[#0b5ea2] text-white'
+                        : 'border-[var(--sl-border)] bg-[var(--sl-surface)] text-[var(--sl-text)]'
+                    }`}
+                  >
+                    {opt === 'Cash' ? 'Cash' : 'GCash (Walk-in)'}
+                  </button>
+                ))}
+              </div>
               <input
                 aria-label="Amount received"
                 name="amount"
@@ -699,13 +736,26 @@ export function AdminFinesPage() {
                 readOnly={paying.type === 'Lost Book'}
                 className="sl-input"
               />
+              {payMethod === 'GCash' ? (
+                <GcashReferenceInput
+                  value={payGcashRef}
+                  onChange={setPayGcashRef}
+                  scope="admin"
+                  disabled={busy}
+                  onAvailabilityChange={setPayGcashStatus}
+                />
+              ) : null}
               <textarea
                 name="notes"
                 placeholder="Counter notes (optional)"
                 className="sl-input h-24 py-2.5"
               />
-              <Button type="submit" disabled={busy} className="w-full">
-                Record cash payment
+              <Button
+                type="submit"
+                disabled={busy || (payMethod === 'GCash' && (payGcashRef.length !== 13 || payGcashStatus === 'duplicate' || payGcashStatus === 'checking'))}
+                className="w-full"
+              >
+                {payMethod === 'GCash' ? 'Record GCash payment' : 'Record cash payment'}
               </Button>
             </form>
           </UnsavedGuard>

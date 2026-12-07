@@ -16,6 +16,7 @@ import { inspectPrintDocument } from './printing.document.ts'
 import { parseFinanceFilters, parseNewInkStock, parsePrintRequest, parseQueueFilters, parseRestock, parseServiceStatus, parseStatusUpdate, parseStockMovement } from './printing.validation.ts'
 import { PrintingRepository, printingRepository } from './printing.repository.ts'
 import type { PrintingPaymentView } from './printing-payment-view.ts'
+import { assertGcashReferenceUnused } from '../payments/gcash-reference.ts'
 import { centavos, paymentId, positiveId } from '../payments/payments.validation.ts'
 
 type Actor = { accountId?: number; schoolId?: string; role?: string }
@@ -140,23 +141,96 @@ export function createPrintingService(pool: Pool = db, repository: PrintingRepos
           const amount=Number(input.amount)/100,remaining=Number(balance-input.amount)/100,status=remaining===0?'Paid':'Partially Paid'
           const[staffRows]=await connection.execute<RowDataPacket[]>('SELECT full_name FROM users WHERE user_id=? LIMIT 1',[staffId])
           const receivedBy=String(staffRows[0]?.full_name??'Authorized library personnel'),receivedAt=new Date()
-          const[payment]=await connection.execute<ResultSetHeader>(`INSERT INTO print_cash_payments(request_id,amount_paid,received_by_user_id,received_at,notes,request_key) VALUES (?,?,?,?,?,?)`,[requestId,amount,staffId,receivedAt,input.notes,input.requestKey])
-          const receiptNumber=`PR-${receiptDateKey(receivedAt)}-${String(payment.insertId).padStart(6,'0')}`,verificationCode=randomBytes(8).toString('hex').toUpperCase()
-          const[receipt]=await connection.execute<ResultSetHeader>(`INSERT INTO print_payment_receipts
-            (print_cash_payment_id,request_id,user_id,receipt_number,verification_code,student_name_snapshot,school_id_snapshot,file_name_snapshot,page_count_snapshot,copies_snapshot,total_sheets_snapshot,print_type_snapshot,paper_size_snapshot,amount_received,payment_method,received_by_user_id,received_by_name_snapshot,received_at,balance_before,balance_after)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Cash',?,?,?,?,?)`,[payment.insertId,requestId,row.user_id,receiptNumber,verificationCode,row.student_name,row.school_id,row.file_name,row.page_count,row.number_of_copies,row.total_sheets,row.print_type,row.paper_size,amount,staffId,receivedBy,receivedAt,Number(balance)/100,remaining])
+          const verificationCode=randomBytes(8).toString('hex').toUpperCase()
+          let receiptNumber=''
+          let receiptIdValue=0
+          if (input.paymentMethod === 'GCash' && input.gcashReference) {
+            await assertGcashReferenceUnused(connection, input.gcashReference)
+            receiptNumber=`PG-${receiptDateKey(receivedAt)}-${randomBytes(4).toString('hex').toUpperCase()}`
+            const[receipt]=await connection.execute<ResultSetHeader>(`INSERT INTO print_payment_receipts
+              (print_cash_payment_id,request_id,user_id,receipt_number,verification_code,student_name_snapshot,school_id_snapshot,file_name_snapshot,page_count_snapshot,copies_snapshot,total_sheets_snapshot,print_type_snapshot,paper_size_snapshot,amount_received,payment_method,received_by_user_id,received_by_name_snapshot,received_at,balance_before,balance_after,confirmation_source,transaction_fee_centavos,gcash_reference)
+              VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,'GCash',?,?,?,?,?,'Staff',0,?) RETURNING print_receipt_id`,[requestId,row.user_id,receiptNumber,verificationCode,row.student_name,row.school_id,row.file_name,row.page_count,row.number_of_copies,row.total_sheets,row.print_type,row.paper_size,amount,staffId,receivedBy,receivedAt,Number(balance)/100,remaining,input.gcashReference])
+            receiptIdValue=Number(receipt.rows?.[0]?.print_receipt_id ?? receipt.insertId)
+          } else {
+            const[payment]=await connection.execute<ResultSetHeader>(`INSERT INTO print_cash_payments(request_id,amount_paid,received_by_user_id,received_at,notes,request_key) VALUES (?,?,?,?,?,?)`,[requestId,amount,staffId,receivedAt,input.notes,input.requestKey])
+            receiptNumber=`PR-${receiptDateKey(receivedAt)}-${String(payment.insertId).padStart(6,'0')}`
+            const[receipt]=await connection.execute<ResultSetHeader>(`INSERT INTO print_payment_receipts
+              (print_cash_payment_id,request_id,user_id,receipt_number,verification_code,student_name_snapshot,school_id_snapshot,file_name_snapshot,page_count_snapshot,copies_snapshot,total_sheets_snapshot,print_type_snapshot,paper_size_snapshot,amount_received,payment_method,received_by_user_id,received_by_name_snapshot,received_at,balance_before,balance_after)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Cash',?,?,?,?,?)`,[payment.insertId,requestId,row.user_id,receiptNumber,verificationCode,row.student_name,row.school_id,row.file_name,row.page_count,row.number_of_copies,row.total_sheets,row.print_type,row.paper_size,amount,staffId,receivedBy,receivedAt,Number(balance)/100,remaining])
+            receiptIdValue=Number(receipt.insertId)
+          }
           await connection.execute(`UPDATE print_requests SET payment_status=?,paid_at=?,processed_by_user_id=?,updated_at=NOW(),row_version=row_version+1 WHERE request_id=?`,[status,status==='Paid'?receivedAt:null,staffId,requestId])
           const actionPath=row.user_role==='Faculty'?'/faculty/printing':'/student/printing'
+          const methodLabel=input.paymentMethod==='GCash'?'GCash':'Cash'
+          const refLabel=input.gcashReference?` (Ref. ${input.gcashReference})`:''
           await connection.execute(`INSERT INTO notifications
             (user_id,message_title,message_body,trigger_type,source_type,source_id,action_path,priority,dedupe_key,delivered_at)
             VALUES (?,'Printing receipt available',?,'Printing Update','Printing Receipt',?,?,'Normal',?,NOW())
-            ON CONFLICT (user_id, dedupe_key) DO NOTHING`,[row.user_id,`Cash payment PHP ${amount.toFixed(2)} recorded. Balance PHP ${remaining.toFixed(2)}. Payment record ${receiptNumber}.`,receipt.insertId,actionPath,`printing-receipt:${receipt.insertId}`])
-          await notifyStaffRolesSafe(connection,{key:`printing-receipt:${receipt.insertId}`,title:'Printing cash payment recorded',body:`Cash payment PHP ${amount.toFixed(2)} recorded for ${row.file_name} (${receiptNumber}). Balance PHP ${remaining.toFixed(2)}.`,type:'Printing Update',sourceType:'Printing Receipt',sourceId:Number(receipt.insertId),personUserId:Number(row.user_id),librarianPath:'/librarian/printing',staffPath:'/staff/printing',priority:'Normal'})
+            ON CONFLICT (user_id, dedupe_key) DO NOTHING`,[row.user_id,`${methodLabel} payment PHP ${amount.toFixed(2)} recorded${refLabel}. Balance PHP ${remaining.toFixed(2)}. Payment record ${receiptNumber}.`,receiptIdValue,actionPath,`printing-receipt:${receiptIdValue}`])
+          await notifyStaffRolesSafe(connection,{key:`printing-receipt:${receiptIdValue}`,title:`Printing ${methodLabel.toLowerCase()} payment recorded`,body:`${methodLabel} payment PHP ${amount.toFixed(2)} recorded for ${row.file_name} (${receiptNumber}${refLabel}). Balance PHP ${remaining.toFixed(2)}.`,type:'Printing Update',sourceType:'Printing Receipt',sourceId:receiptIdValue,personUserId:Number(row.user_id),librarianPath:'/librarian/printing',staffPath:'/staff/printing',priority:'Normal'})
           await connection.commit()
-          return{request_id:requestId,payment_status:status,amount_paid:amount,balance:remaining,receipt:{print_receipt_id:Number(receipt.insertId),request_id:requestId,receipt_number:receiptNumber,verification_code:verificationCode,receipt_status:'Issued',student_name:String(row.student_name),school_id:String(row.school_id),file_name:String(row.file_name),page_count:Number(row.page_count),number_of_copies:Number(row.number_of_copies),total_sheets:Number(row.total_sheets),print_type:String(row.print_type),paper_size:String(row.paper_size),amount_received:amount,payment_method:'Cash',received_by:receivedBy,received_at:receivedAt,balance_before:Number(balance)/100,balance_after:remaining}}
+          return{request_id:requestId,payment_status:status,amount_paid:amount,balance:remaining,receipt:{print_receipt_id:receiptIdValue,request_id:requestId,receipt_number:receiptNumber,verification_code:verificationCode,receipt_status:'Issued',student_name:String(row.student_name),school_id:String(row.school_id),file_name:String(row.file_name),page_count:Number(row.page_count),number_of_copies:Number(row.number_of_copies),total_sheets:Number(row.total_sheets),print_type:String(row.print_type),paper_size:String(row.paper_size),amount_received:amount,payment_method:input.paymentMethod,gcash_reference:input.gcashReference,received_by:receivedBy,received_at:receivedAt,balance_before:Number(balance)/100,balance_after:remaining}}
         }catch(error){await connection.rollback();throw error}finally{connection.release()}
       }
       return localPayments?localPayments.withPrintingLock(run):run()
+    },
+
+    async reverseReceipt(actor:Actor,receiptIdValue:unknown,body:Record<string,unknown>){
+      const targetReceiptId=receiptId(receiptIdValue)
+      const reason=String(body?.reason??'').trim()
+      if(reason.length<10||reason.length>1000)throw new HttpError(422,'PRINT_REVERSAL_REASON_INVALID','Enter a reversal reason between 10 and 1000 characters.')
+      const staffId=await actorUserId(actor.schoolId)
+      const connection=await pool.getConnection()
+      try{
+        await connection.beginTransaction()
+        await requireLibraryActor(connection,positiveId(actor.accountId),'library.manage')
+        const[rows]=await connection.execute<RowDataPacket[]>(
+          `SELECT r.print_receipt_id,r.request_id,r.user_id,r.receipt_number,r.receipt_status,
+                  to_jsonb(r)->>'gcash_submission_id' AS gcash_submission_id,
+                  pr.job_status,pr.calculated_cost,pr.file_name,u.user_role
+           FROM print_payment_receipts r
+           JOIN print_requests pr ON pr.request_id=r.request_id
+           JOIN users u ON u.user_id=r.user_id
+           WHERE r.print_receipt_id=? FOR UPDATE OF r, pr`,
+          [targetReceiptId],
+        )
+        const row=rows[0]
+        if(!row)throw new HttpError(404,'PRINT_RECEIPT_NOT_FOUND','The printing payment record was not found.')
+        if(row.receipt_status!=='Issued')throw new HttpError(409,'PRINT_RECEIPT_ALREADY_REVERSED','This printing payment record has already been reversed.')
+        if(row.job_status==='Completed')throw new HttpError(409,'PRINT_RECEIPT_REVERSAL_BLOCKED','A completed print job receipt cannot be reversed.')
+        await connection.execute(
+          `UPDATE print_payment_receipts SET receipt_status='Reversed',reversed_by_user_id=?,reversed_at=NOW(),reversal_reason=? WHERE print_receipt_id=?`,
+          [staffId,reason,targetReceiptId],
+        )
+        const[balances]=await connection.execute<RowDataPacket[]>(`SELECT ${printingPaidSql('pr')} AS paid FROM print_requests pr WHERE pr.request_id=?`,[row.request_id])
+        const remainingCentavos=printBalance(row.calculated_cost,balances[0]?.paid??0)
+        const paidCentavos=centavos(row.calculated_cost)-remainingCentavos
+        const nextPaymentStatus=remainingCentavos===0n?'Paid':paidCentavos>0n?'Partially Paid':'Unpaid'
+        await connection.execute(
+          `UPDATE print_requests SET payment_status=?,paid_at=CASE WHEN ?='Paid' THEN paid_at ELSE NULL END,updated_at=NOW(),row_version=row_version+1 WHERE request_id=?`,
+          [nextPaymentStatus,nextPaymentStatus,row.request_id],
+        )
+        if(row.gcash_submission_id){
+          await connection.execute(
+            `INSERT INTO gcash_payment_events(submission_id,actor_account_id,event_type,details) VALUES (?,?,'ReceiptReversed',?::jsonb)`,
+            [row.gcash_submission_id,positiveId(actor.accountId),JSON.stringify({printReceiptId:targetReceiptId,reason})],
+          )
+        }
+        const actionPath=row.user_role==='Faculty'?'/faculty/printing':'/student/printing'
+        await insertUserNotice(connection,{
+          userId:Number(row.user_id),
+          title:'Printing payment record reversed',
+          body:`Payment record ${String(row.receipt_number)} for ${String(row.file_name)} was reversed by the Librarian. Reason: ${reason}`,
+          triggerType:'Printing Update',
+          sourceType:'Printing Receipt',
+          sourceId:targetReceiptId,
+          actionPath,
+          priority:'Important',
+          dedupeKey:`printing-receipt:${targetReceiptId}:reversed`,
+        })
+        await connection.commit()
+        return {print_receipt_id:targetReceiptId,request_id:Number(row.request_id),receipt_status:'Reversed',payment_status:nextPaymentStatus,reversal_reason:reason}
+      }catch(error){await connection.rollback();throw error}finally{connection.release()}
     },
 
     async updateStatus(actor:Actor,requestIdValue:unknown,body:Record<string,unknown>){const staffId=await actorUserId(actor.schoolId),requestId=Number(requestIdValue),input=parseStatusUpdate(body);

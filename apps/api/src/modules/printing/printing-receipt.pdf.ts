@@ -19,6 +19,7 @@ export type PrintingReceipt = {
   paper_size: string
   amount_received: number
   payment_method: string
+  gcash_reference?: string | null
   received_by: string
   received_at: unknown
 }
@@ -35,10 +36,11 @@ export function createPrintingReceiptPdf(receipt: PrintingReceipt) {
 
   document.rect(0, 0, document.page.width, 94).fill(blue)
   document.fillColor(white).font('Helvetica-Bold').fontSize(12).text(SYSTEM_NAME, 42, 24, { width, lineBreak: false })
-  const legacy = receipt.document_label !== 'Payment Record' && receipt.confirmation_source!=='Xendit'
+  const legacy = receipt.document_label !== 'Payment Record' && receipt.confirmation_source!=='Xendit' && receipt.payment_method!=='GCash'
   const online=receipt.confirmation_source==='Xendit'
+  const gcash=!online && receipt.payment_method==='GCash'
   document.fillColor(yellow).fontSize(10).text(legacy ? 'OFFICIAL PRINTING SERVICE RECEIPT' : 'PRINTING PAYMENT RECORD — NOT A TAX INVOICE', 42, 53)
-  document.fillColor(white).font('Helvetica').fontSize(8).text(online?'Online printing payment verified through Xendit':'Cash printing payment recorded by authorized library personnel', 42, 70)
+  document.fillColor(white).font('Helvetica').fontSize(8).text(online?'Online printing payment verified through Xendit':gcash?'GCash printing payment verified by authorized library personnel':'Cash printing payment recorded by authorized library personnel', 42, 70)
 
   let y = 120
   document.fillColor(blue).font('Helvetica-Bold').fontSize(15).text(receipt.receipt_number, 42, y)
@@ -49,7 +51,7 @@ export function createPrintingReceiptPdf(receipt: PrintingReceipt) {
   const details: Array<[string,string]> = [
     ['User', receipt.student_name], ['School ID', receipt.school_id],
     ['Print request', `#${receipt.request_id}`], ['Received', timestamp(receipt.received_at)],
-    ['Payment method', receipt.payment_method], ['Received by', receipt.received_by],
+    ['Payment method', receipt.gcash_reference ? `${receipt.payment_method} (Ref. ${receipt.gcash_reference})` : receipt.payment_method], ['Received by', receipt.received_by],
     ['Verification code', receipt.verification_code], ['Document', receipt.file_name],
   ]
   document.fontSize(9)
@@ -72,10 +74,10 @@ export function createPrintingReceiptPdf(receipt: PrintingReceipt) {
   values.forEach((value,index)=>{document.text(value,x+5,y+14,{width:columnWidths[index]-10});x+=columnWidths[index]})
   y += 66
 
-  if(online){document.fillColor(blue).font('Helvetica').fontSize(10).text(`Printing bill: ${money(receipt.amount_received)}`,42,y)
+  if(online || gcash){document.fillColor(blue).font('Helvetica').fontSize(10).text(`Printing bill: ${money(receipt.amount_received)}`,42,y)
     .text(`Transaction fee: ${money((receipt.transaction_fee_centavos??0)/100)}`,42,y+18);y+=45}
   document.roundedRect(document.page.width-252,y,210,58,10).fill(blue)
-  document.fillColor(white).font('Helvetica').fontSize(9).text(online?'TOTAL PAID':'TOTAL CASH RECEIVED',document.page.width-235,y+12,{width:175})
+  document.fillColor(white).font('Helvetica').fontSize(9).text(online?'TOTAL PAID':gcash?'TOTAL GCASH RECEIVED':'TOTAL CASH RECEIVED',document.page.width-235,y+12,{width:175})
   document.fillColor(yellow).font('Helvetica-Bold').fontSize(18).text(money(receipt.total_received??receipt.amount_received),document.page.width-235,y+30,{width:175})
 
   document.moveTo(42,document.page.height-92).lineTo(document.page.width-42,document.page.height-92).strokeColor(blue).strokeOpacity(0.3).stroke().strokeOpacity(1)

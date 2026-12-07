@@ -1,4 +1,5 @@
 import { HttpError } from '../../core/http-error.ts'
+import { parseGcashReference } from '../payments/gcash-reference.ts'
 
 export type FinePeriod = 'all' | 'daily' | 'weekly' | 'monthly' | 'semester' | 'custom'
 export type FineFilters = {
@@ -102,7 +103,25 @@ export function validateCashPayment(input: unknown) {
   })
   const key = requiredText(body.requestKey ?? body.request_key, 'Payment request key', 8, 64)
   if (!/^[A-Za-z0-9:_-]+$/.test(key)) throw new HttpError(422, 'FINE_PAYMENT_KEY_INVALID', 'The payment request key contains unsupported characters.')
-  return { allocations, requestKey: key, notes: body.notes ? requiredText(body.notes, 'Payment notes', 3, 500) : null }
+  const rawMethod = body.paymentMethod ?? body.payment_method ?? 'Cash'
+  if (rawMethod !== 'Cash' && rawMethod !== 'GCash') {
+    throw new HttpError(422, 'FINE_PAYMENT_METHOD_INVALID', 'Select Cash or GCash as the payment method.')
+  }
+  const paymentMethod = rawMethod as 'Cash' | 'GCash'
+  let gcashReference: string | null = null
+  if (paymentMethod === 'GCash') {
+    if (allocations.length !== 1) {
+      throw new HttpError(422, 'FINE_GCASH_SINGLE_BILL_ONLY', 'GCash payments settle one bill at a time. Select a single fine or lost-book charge.')
+    }
+    gcashReference = parseGcashReference(body.gcashReference ?? body.gcash_reference)
+  }
+  return {
+    allocations,
+    requestKey: key,
+    paymentMethod,
+    gcashReference,
+    notes: body.notes ? requiredText(body.notes, 'Payment notes', 3, 500) : null,
+  }
 }
 
 export function validateAdjustment(input: unknown) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Download, Eye, Search, Settings, XCircle } from 'lucide-react'
+import { CheckCircle2, Download, Eye, RotateCcw, Search, Settings, XCircle } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import {
@@ -13,12 +13,15 @@ import {
 } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { fineDate } from '../fines/fine-format'
+import { finesApi } from '../fines/fines-api'
+import { printingApi } from '../printing/printing-api'
 import { GcashAvailabilitySetup } from './GcashAvailabilitySetup'
 import { notifyPaymentUpdate, usePaymentUpdates } from './payment-updates'
 import {
   formatGcashReference,
   gcashApi,
   paymentMoney,
+  paymentRequest,
   type GcashSubmission,
   type PaymentKind,
 } from './payments-api'
@@ -56,9 +59,10 @@ export function AdminPaymentsPage() {
   const [notice, setNotice] = useState('')
 
   const [reviewing, setReviewing] = useState<GcashSubmission | null>(null)
-  const [reviewMode, setReviewMode] = useState<'inspect' | 'reject'>('inspect')
+  const [reviewMode, setReviewMode] = useState<'inspect' | 'reject' | 'reverse'>('inspect')
   const [verifyNote, setVerifyNote] = useState('')
   const [rejectReason, setRejectReason] = useState('')
+  const [reverseReason, setReverseReason] = useState('')
   const [dialogError, setDialogError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -94,12 +98,41 @@ export function AdminPaymentsPage() {
 
   usePaymentUpdates(load, 15000)
 
-  function openReview(item: GcashSubmission) {
+  function openReview(item: GcashSubmission, initialMode: 'inspect' | 'reverse' = 'inspect') {
     setReviewing(item)
-    setReviewMode('inspect')
+    setReviewMode(initialMode)
     setVerifyNote('')
     setRejectReason('')
+    setReverseReason('')
     setDialogError('')
+  }
+
+  async function handleReverse() {
+    if (!reviewing || !reviewing.receiptId || submitting) return
+    const trimmed = reverseReason.trim()
+    if (trimmed.length < 10) {
+      setDialogError('Enter a clear audit reason of at least 10 characters.')
+      return
+    }
+    setSubmitting(true)
+    setDialogError('')
+    try {
+      if (reviewing.kind === 'Printing') {
+        await printingApi.reverseReceipt(reviewing.receiptId, trimmed)
+      } else if (reviewing.kind === 'Other') {
+        await paymentRequest(`admin/service-charges/receipts/${reviewing.receiptId}/reverse`, { reason: trimmed })
+      } else {
+        await finesApi.reverse(reviewing.receiptId, trimmed)
+      }
+      notifyPaymentUpdate()
+      setReviewing(null)
+      setNotice(`Reversed payment record ${reviewing.receiptNumber ?? ''} and reopened the bill balance.`)
+      await load()
+    } catch (cause) {
+      setDialogError(cause instanceof Error ? cause.message : 'Could not reverse this payment record.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   async function handleVerify() {
@@ -365,10 +398,18 @@ export function AdminPaymentsPage() {
                                   </Button>
                                 )}
                                 {item.reviewStatus === 'Verified' && item.receiptId ? (
-                                  <Button size="sm" variant="secondary" onClick={() => void handleDownload(item)}>
-                                    <Download size={14} aria-hidden="true" />
-                                    Record
-                                  </Button>
+                                  <>
+                                    <Button size="sm" variant="secondary" onClick={() => void handleDownload(item)}>
+                                      <Download size={14} aria-hidden="true" />
+                                      Record
+                                    </Button>
+                                    {isLibrarian ? (
+                                      <Button size="sm" variant="ghost" onClick={() => openReview(item, 'reverse')}>
+                                        <RotateCcw size={14} aria-hidden="true" />
+                                        Reverse
+                                      </Button>
+                                    ) : null}
+                                  </>
                                 ) : null}
                               </div>
                             </td>
@@ -448,6 +489,20 @@ export function AdminPaymentsPage() {
                   </Button>
                 </div>
               )
+            ) : reviewMode === 'reverse' && isLibrarian && reviewing.receiptId ? (
+              <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+                <Button variant="secondary" disabled={submitting} onClick={() => setReviewing(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  disabled={submitting || reverseReason.trim().length < 10}
+                  onClick={() => void handleReverse()}
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  {submitting ? 'Reversing…' : 'Reverse payment record'}
+                </Button>
+              </div>
             ) : (
               <Button variant="secondary" onClick={() => setReviewing(null)}>
                 Close
@@ -522,6 +577,31 @@ export function AdminPaymentsPage() {
                 />
                 <p className="text-xs text-[var(--sl-text-secondary)]">
                   {rejectReason.trim().length} / 10 minimum characters
+                </p>
+              </div>
+            ) : null}
+
+            {reviewMode === 'reverse' && isLibrarian && reviewing.receiptId ? (
+              <div className="space-y-1.5">
+                <NoticeBanner tone="warning" title="Reversing this payment record">
+                  <p>
+                    Marks record <strong className="font-mono">{reviewing.receiptNumber}</strong> as Reversed without deleting it, reopens the unpaid balance, refreshes clearance, and notifies the borrower.
+                  </p>
+                </NoticeBanner>
+                <label className="block pt-2 text-[13px] font-semibold text-[var(--sl-text)]">
+                  Reversal audit reason <span className="text-[#b42318]" aria-hidden="true">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={1000}
+                  placeholder="Explain why this payment record is being reversed (at least 10 characters)."
+                  value={reverseReason}
+                  disabled={submitting}
+                  onChange={e => setReverseReason(e.target.value)}
+                  className="w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] p-3 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none"
+                />
+                <p className="text-xs text-[var(--sl-text-secondary)]">
+                  {reverseReason.trim().length} / 10 minimum characters
                 </p>
               </div>
             ) : null}
