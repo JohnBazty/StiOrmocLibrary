@@ -459,18 +459,18 @@ export function createFinesService(database: Pool = db, options: { previewCredit
         if(current){fine.fine_amount=current.assessed;fine.paid=current.paid;fine.adjusted=current.adjusted;fine.payment_status=current.status}
         if(fine.fine_type==='Overdue'&&['Borrowed','Overdue'].includes(String(fine.transaction_status))&&!fine.lost_confirmed_at) throw new HttpError(422,'FINE_STILL_ACCRUING','An accruing fine cannot be adjusted until the loan is returned or confirmed lost.')
         if(['Waived','Voided','Paid'].includes(String(fine.payment_status))) throw new HttpError(422,'FINE_ALREADY_SETTLED','This fine is already settled.')
-        const remaining=Math.max(0,number(fine.fine_amount)-number(fine.paid)-number(fine.adjusted)); const amount=input.type==='Reduction'?(input.amount??0):(input.amount??remaining)
-        if(amount<=0||amount>remaining+0.001) throw new HttpError(422,'FINE_ADJUSTMENT_EXCEEDS_BALANCE','The adjustment must not exceed the remaining balance.')
-        await connection.execute('INSERT INTO fine_adjustments(fine_id,adjustment_type,amount_adjusted,reason,adjusted_by_user_id,adjusted_at) VALUES (?,?,?,?,?,NOW())',[targetFineId,input.type,amount,input.reason,staffUserId])
+        const remaining=Math.max(0,number(fine.fine_amount)-number(fine.paid)-number(fine.adjusted)); const amount=remaining
+        if(amount<=0) throw new HttpError(422,'FINE_ALREADY_SETTLED','This fine is already settled.')
+        await connection.execute('INSERT INTO fine_adjustments(fine_id,adjustment_type,amount_adjusted,reason,adjusted_by_user_id,adjusted_at) VALUES (?,?,?,?,?,NOW())',[targetFineId,'Void',amount,input.reason,staffUserId])
         const result=await recomputeFineStatus(connection,targetFineId)
         await connection.execute(
           `INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,action_path,priority,dedupe_key,scheduled_for,delivered_at)
-           VALUES (?,'Fine adjusted',?,'Fine','Fine',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/fines' ELSE '/student/fines' END,'Important',?,NOW(),NOW())
+           VALUES (?,'Fine voided',?,'Fine','Fine',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/fines' ELSE '/student/fines' END,'Important',?,NOW(),NOW())
           ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-          [fine.user_id,`${input.type}: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,targetFineId,fine.user_id,`fine:${targetFineId}:adjustment:${Date.now()}`],
+          [fine.user_id,`Voided: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,targetFineId,fine.user_id,`fine:${targetFineId}:void:${Date.now()}`],
         )
         await refreshClearance(connection,Number(fine.user_id))
-        await notifyStaffRolesSafe(connection,{key:`fine:${targetFineId}:adjustment:${Date.now()}`,title:'Fine adjusted',body:`${input.type}: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,type:'Fine',sourceType:'Fine',sourceId:targetFineId,personUserId:Number(fine.user_id),librarianPath:'/librarian/fines',staffPath:'/staff/notifications',priority:'Important'})
+        await notifyStaffRolesSafe(connection,{key:`fine:${targetFineId}:void:${Date.now()}`,title:'Fine voided',body:`Voided: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,type:'Fine',sourceType:'Fine',sourceId:targetFineId,personUserId:Number(fine.user_id),librarianPath:'/librarian/fines',staffPath:'/staff/notifications',priority:'Important'})
         await connection.commit()
         return { fineId:targetFineId,...result }
       } catch(error){await connection.rollback();throw error}finally{connection.release()}

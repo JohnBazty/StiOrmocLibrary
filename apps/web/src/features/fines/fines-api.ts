@@ -14,7 +14,7 @@ export const finesApi={
   filterOptions:()=>request<FineFilterOptions>('/api/v1/admin/fines/filter-options'),
   urgentCaseCount:()=>request<{items:unknown[]}>('/api/v1/admin/fines/urgent-cases').then(data=>data.items.length),
   pay:(input:{requestKey:string;paymentMethod?:'Cash'|'GCash';gcashReference?:string;allocations:Array<{fineId?:number;lostBookReportId?:number;amount:number}>;notes?:string})=>request<FineReceipt>('/api/v1/admin/fines/payments',{method:'POST',body:JSON.stringify(input)}),
-  adjust:(fineId:number,input:{type:'Waiver'|'Reduction'|'Void';amount?:number;reason:string})=>request(`/api/v1/admin/fines/${fineId}/adjustments`,{method:'POST',body:JSON.stringify(input)}),
+  adjust:(fineId:number,input:{type:'Void';reason:string})=>request(`/api/v1/admin/fines/${fineId}/adjustments`,{method:'POST',body:JSON.stringify(input)}),
   receipts:()=>request<FineReceiptSummary[]>('/api/v1/fines/receipts'),
   receipt:(receiptId:number,admin=false)=>request<FineReceipt>(`/api/v1/${admin?'admin/':''}fines/receipts/${receiptId}`),
   reverse:(receiptId:number,reason:string)=>request<FineReceipt>(`/api/v1/admin/fines/receipts/${receiptId}/reverse`,{method:'POST',body:JSON.stringify({reason})}),

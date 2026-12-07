@@ -127,11 +127,14 @@ export function validateCashPayment(input: unknown) {
 export function validateAdjustment(input: unknown) {
   const body = object(input)
   const type = String(body.type ?? '')
-  if (!['Waiver', 'Reduction', 'Void'].includes(type)) throw new HttpError(422, 'FINE_ADJUSTMENT_TYPE_INVALID', 'Select Waiver, Reduction, or Void.')
+  if (type === 'Waiver' || type === 'Reduction') {
+    throw new HttpError(422, 'FINE_WAIVER_DISABLED', 'Fine waivers and reductions are disabled. Void the fine with an audit reason, or record a partial payment in Receive payment.')
+  }
+  if (type !== 'Void') throw new HttpError(422, 'FINE_ADJUSTMENT_TYPE_INVALID', 'Only Void adjustments are allowed for fines.')
   return {
-    type: type as 'Waiver' | 'Reduction' | 'Void',
-    amount: body.amount === undefined || body.amount === null || body.amount === '' ? null : positiveNumber(body.amount, 'Adjustment amount'),
-    reason: requiredText(body.reason, 'Adjustment reason', 10, 500),
+    type: 'Void' as const,
+    amount: null,
+    reason: requiredText(body.reason, 'Void reason', 10, 500),
   }
 }
 

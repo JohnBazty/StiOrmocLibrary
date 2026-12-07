@@ -40,7 +40,7 @@ export function StudentFinesPage(){
           <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-words text-base font-bold">{item.title}</h3><p className="mt-1 text-sm opacity-70">{item.typeLabel} · {fineDate(item.occurredAt)}</p></div><StatusBadge status={item.status}/></div>
           <p className="break-words text-sm leading-6 opacity-80">{item.reason}</p>
           <dl className="grid grid-cols-3 gap-3 text-sm tabular-nums"><div><dt className="opacity-65">Assessed</dt><dd className="mt-1 font-semibold">{fineMoney(item.assessed)}</dd></div><div><dt className="opacity-65">Payments applied</dt><dd className="mt-1 font-semibold">{fineMoney(item.paid)}</dd></div><div><dt className="opacity-65">Balance</dt><dd className="mt-1 font-bold">{fineMoney(item.balance)}</dd></div></dl>
-          {item.adjusted>0?<p className="text-sm">Waived or reduced: {fineMoney(item.adjusted)}</p>:null}
+          {item.adjusted>0?<p className="text-sm">Voided / adjusted: {fineMoney(item.adjusted)}</p>:null}
           {item.localPaymentId?<Link className="inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold" to={paymentResultPath({paymentId:item.localPaymentId})}>View payment</Link>:null}
           {item.balance>0?<PaymentAction kind={item.fineId?'Fine':'LostBook'} targetId={item.fineId??item.lostBookReportId!} title={item.title} onUpdated={()=>void load()} refreshKey={paymentVersion} allowNew={item.paymentAllowed}/>:null}
         </article>):<p className="p-8 text-center font-semibold">You have no fine records.</p>}</div>
