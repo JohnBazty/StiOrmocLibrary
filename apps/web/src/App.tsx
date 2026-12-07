@@ -6,7 +6,7 @@ import { RouteErrorBoundary } from './components/RouteErrorBoundary'
 const ChangePasswordPage = lazy(() => import('./features/auth/ChangePasswordPage').then(m => ({ default: m.ChangePasswordPage })))
 const PaymentResultPage = lazy(() => import('./features/payments/PaymentResultPage').then(m => ({ default: m.PaymentResultPage })))
 const AdminPaymentsPage = lazy(() => import('./features/payments/AdminPaymentsPage').then(m => ({ default: m.AdminPaymentsPage })))
-const LibraryFundsPage = lazy(() => import('./features/payments/LibraryFundsPage').then(m => ({ default: m.LibraryFundsPage })))
+const GcashPaymentPage = lazy(() => import('./features/payments/GcashPaymentPage').then(m => ({ default: m.GcashPaymentPage })))
 const UserPaymentsPage = lazy(() => import('./features/payments/UserPaymentsPage').then(m => ({ default: m.UserPaymentsPage })))
 
 const StudentQrRosterPage = lazy(() => import('./features/users/StudentQrRosterPage').then(m => ({ default: m.StudentQrRosterPage })))
@@ -36,7 +36,6 @@ const RegistrationPage = lazy(() => import('./features/auth/RegistrationPage').t
 const ResetPasswordPage=lazy(()=>import('./features/auth/ResetPasswordPage').then(m=>({default:m.ResetPasswordPage})))
 const AdminPasswordSetupPage=lazy(()=>import('./features/auth/AdminPasswordSetupPage').then(m=>({default:m.AdminPasswordSetupPage})))
 const PublicAuthLayout = lazy(() => import('./features/auth/PublicAuthLayout').then(m => ({ default: m.PublicAuthLayout })))
-const PaymentWalletPage = lazy(() => import('./features/payments/PaymentWalletPage').then(m => ({ default: m.PaymentWalletPage })))
 const AdminLoginPage = lazy(() => import('./features/auth/AdminLoginPage').then(m => ({ default: m.AdminLoginPage })))
 const PasswordRecoveryPage = lazy(() => import('./features/auth/PasswordRecoveryPage').then(m => ({ default: m.PasswordRecoveryPage })))
 const LibrarianNotificationsPage = lazy(() => import('./features/notifications/LibrarianNotificationsPage').then(m => ({ default: m.LibrarianNotificationsPage })))
@@ -98,7 +97,8 @@ export default function App() {
       <Route path="/change-password" element={<AppLayout><ChangePasswordPage /></AppLayout>} />
       <Route element={<AppLayout><ProtectedRoute roles={['Student', 'Faculty']} /></AppLayout>}>
         <Route path="/payments/result" element={<AppLayout><PaymentResultPage /></AppLayout>} />
-        <Route path="/payments/wallet" element={<AppLayout><PaymentWalletPage /></AppLayout>} />
+        <Route path="/payments/gcash" element={<AppLayout><GcashPaymentPage /></AppLayout>} />
+        <Route path="/payments/wallet" element={<Navigate to="/payments/gcash" replace />} />
       </Route>
 
       <Route element={<AppLayout><ProtectedRoute roles={['Student']} /></AppLayout>}>
@@ -144,7 +144,7 @@ export default function App() {
         <Route element={<AppLayout><PortalLayout role="librarian" /></AppLayout>}>
           <Route path="/librarian/dashboard" element={<AppLayout><AdminDashboardPage /></AppLayout>} />
           <Route path="/librarian/payments" element={<AppLayout><AdminPaymentsPage /></AppLayout>} />
-          <Route path="/librarian/funds" element={<AppLayout><LibraryFundsPage /></AppLayout>} />
+          <Route path="/librarian/funds" element={<Navigate to="/librarian/payments" replace />} />
           <Route path="/librarian/accounts" element={<Navigate to="/librarian/users" replace />} />
           <Route path="/librarian/users" element={<AppLayout><AdminUsersPage /></AppLayout>} />
           <Route path="/librarian/users/faculty-enrollment" element={<AppLayout><EnrollmentPage role="Faculty" /></AppLayout>} />

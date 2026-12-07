@@ -311,4 +311,6 @@ function configuredPreview() {
     payoutFeeCentavos: payoutFee && /^\d{1,7}$/.test(payoutFee) ? Number(payoutFee) : null,
   })
 }
-export const localPaymentPreview = configuredPreview()
+// Phase 2 retirement: record-only Cash & GCash payments settle directly in Postgres.
+// Disable virtual localPaymentPreview / PreviewCredit overlays across all runtime modules.
+export const localPaymentPreview: ReturnType<typeof createLocalPaymentPreview> | null = null

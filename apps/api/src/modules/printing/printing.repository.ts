@@ -113,7 +113,11 @@ export class PrintingRepository {
     const where=this.queueWhere(filters),offset=(filters.page-1)*filters.limit
     const values=[JSON.stringify(views),...where.values]
     const [count]=await this.pool.execute<RowDataPacket[]>(`${printingPaymentViewSql} SELECT COUNT(*) total FROM projected_print_requests pr JOIN users u ON u.user_id=pr.user_id ${latestReceiptJoin} ${deferredJoin} WHERE ${where.sql}`,values)
-    const [rows]=await this.pool.execute<RowDataPacket[]>(`${printingPaymentViewSql} SELECT pr.request_id,pr.documents_expired_at,pr.document_retention_hold,pr.row_version,pr.service_kind,pr.output_mode,pr.pricing_review_state,pr.pricing_snapshot,pr.page_findings,pr.paper_brand_snapshot,u.full_name,u.school_id,u.user_role,pr.file_name,pr.number_of_copies,pr.print_type,pr.paper_size,pr.page_count,pr.total_sheets,pr.calculated_cost,pr.payment_status,pr.job_status,pr.created_at,pr.local_payment_id AS "localPaymentId",pr.refund_pending,${paymentFields},
+    const [gcashCheck] = await this.pool.execute<RowDataPacket[]>("SELECT to_regclass('public.gcash_payment_submissions') IS NOT NULL AS has_gcash")
+    const pendingGcashExpr = gcashCheck[0]?.has_gcash
+      ? `(SELECT s.submission_id FROM gcash_payment_submissions s WHERE s.print_request_id=pr.request_id AND s.review_status='Pending' LIMIT 1) AS pending_gcash_submission_id,`
+      : `NULL::uuid AS pending_gcash_submission_id,`
+    const [rows]=await this.pool.execute<RowDataPacket[]>(`${printingPaymentViewSql} SELECT pr.request_id,pr.documents_expired_at,pr.document_retention_hold,pr.row_version,pr.service_kind,pr.output_mode,pr.pricing_review_state,pr.pricing_snapshot,pr.page_findings,pr.paper_brand_snapshot,u.full_name,u.school_id,u.user_role,pr.file_name,pr.number_of_copies,pr.print_type,pr.paper_size,pr.page_count,pr.total_sheets,pr.calculated_cost,pr.payment_status,pr.job_status,pr.created_at,pr.local_payment_id AS "localPaymentId",pr.refund_pending,${pendingGcashExpr}${paymentFields},
         r.print_receipt_id,r.receipt_number,r.verification_code,r.receipt_status,r.received_at receipt_issued_at
       FROM projected_print_requests pr JOIN users u ON u.user_id=pr.user_id
       ${latestReceiptJoin} ${deferredJoin}

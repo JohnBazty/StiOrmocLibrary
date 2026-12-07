@@ -1,5 +1,6 @@
-import { Search, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { CheckCircle2, Download, Eye, Search, Settings, XCircle } from 'lucide-react'
+import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import {
   Button,
@@ -8,488 +9,532 @@ import {
   PageHeader,
   SectionCard,
   StatusBadge,
+  cn,
 } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
-import { AdminRefundRequests } from './AdminRefundRequests'
-import { moneyOutApi } from './money-out-api'
+import { fineDate } from '../fines/fine-format'
+import { GcashAvailabilitySetup } from './GcashAvailabilitySetup'
 import { notifyPaymentUpdate, usePaymentUpdates } from './payment-updates'
-import { PaymentOperationsPanel, SettlementReview } from './PaymentOperationsPanel'
 import {
-  canRefundPayment,
-  downloadPaymentRecord,
+  formatGcashReference,
+  gcashApi,
   paymentMoney,
-  paymentsApi,
-  paymentStatus,
-  type Payment,
+  type GcashSubmission,
+  type PaymentKind,
 } from './payments-api'
-import { RefundRequestDialog } from './RefundRequestDialog'
-import { RefundTimeline, VoidFineReview } from './RefundReview'
-import { RefreshButton } from '../../components/RefreshButton'
+
+function kindLabel(kind: PaymentKind): string {
+  if (kind === 'Printing') return 'Printing'
+  if (kind === 'LostBook') return 'Lost book'
+  if (kind === 'Other') return 'Service charge'
+  return 'Fine'
+}
+
+function statusBadgeMeta(status: string): { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' } {
+  if (status === 'Verified') return { label: 'Verified', tone: 'success' }
+  if (status === 'Rejected') return { label: 'Returned', tone: 'error' }
+  if (status === 'Cancelled') return { label: 'Cancelled', tone: 'neutral' }
+  return { label: 'Pending review', tone: 'warning' }
+}
 
 export function AdminPaymentsPage() {
-  const [filters, setFilters] = useState({ state: '', channel: '', kind: '', page: 1 })
-  const [searchQuery, setSearchQuery] = useState('')
-  const [rows, setRows] = useState<Payment[]>([])
+  const identity = getCurrentIdentity()
+  const isLibrarian = identity?.role === 'Librarian'
+  const isStaff = identity?.role === 'Staff'
+
+  const [tab, setTab] = useState<'queue' | 'setup'>('queue')
+  const [statusFilter, setStatusFilter] = useState<string>('Pending')
+  const [kindFilter, setKindFilter] = useState<string>(isStaff ? 'Printing' : '')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+
+  const [rows, setRows] = useState<GcashSubmission[]>([])
   const [total, setTotal] = useState(0)
+  const [limit, setLimit] = useState(25)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [methods, setMethods] = useState<Array<{ channelCode: string; displayName: string }>>([])
-  const [settlement, setSettlement] = useState<Payment | null>(null)
-  const [cancelTarget, setCancelTarget] = useState<Payment | null>(null)
-  const [refund, setRefund] = useState<Payment | null>(null)
-  const [voidPayment, setVoidPayment] = useState<Payment | null>(null)
-  const [local, setLocal] = useState<boolean | null>(null)
+  const [notice, setNotice] = useState('')
 
-  const requestVersion = useRef(0)
-  const latestFilters = useRef(filters)
-  latestFilters.current = filters
-  const [tab, setTab] = useState<'payments' | 'refunds'>(
-    new URLSearchParams(window.location.search).get('view') === 'refunds' ? 'refunds' : 'payments',
-  )
-  const canManage = getCurrentIdentity()?.role === 'Librarian'
+  const [reviewing, setReviewing] = useState<GcashSubmission | null>(null)
+  const [reviewMode, setReviewMode] = useState<'inspect' | 'reject'>('inspect')
+  const [verifyNote, setVerifyNote] = useState('')
+  const [rejectReason, setRejectReason] = useState('')
+  const [dialogError, setDialogError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  function switchTab(next: 'payments' | 'refunds') {
-    setTab(next)
-    try {
-      const url = new URL(window.location.href)
-      if (next === 'refunds') url.searchParams.set('view', 'refunds')
-      else url.searchParams.delete('view')
-      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-    } catch {
-      // ignore URL replace errors in non-standard test hosts
-    }
-  }
+  const requestSeq = useRef(0)
 
   const load = useCallback(async () => {
-    const version = ++requestVersion.current
+    const seq = ++requestSeq.current
     setLoading(true)
     setError('')
     try {
-      let result = await paymentsApi.list(latestFilters.current)
-      if (
-        canManage &&
-        result.localPreview &&
-        result.items.some(row => row.refunds?.some(item => ['Draft', 'Processing', 'Review'].includes(item.state)))
-      ) {
-        await moneyOutApi.recover()
-        result = await paymentsApi.list(latestFilters.current)
-      }
-      if (version !== requestVersion.current) return
+      const result = await gcashApi.listAdminQueue({
+        status: statusFilter || undefined,
+        kind: isStaff ? 'Printing' : kindFilter || undefined,
+        search: search.trim() || undefined,
+        page,
+      })
+      if (seq !== requestSeq.current) return
       setRows(result.items)
-      setLocal(Boolean(result.localPreview))
       setTotal(result.pagination.total)
-      setMethods(result.methods ?? [])
-    } catch (err) {
-      if (version !== requestVersion.current) return
-      setError(err instanceof Error ? err.message : 'Online payments could not load.')
+      setLimit(result.pagination.limit)
+    } catch (cause) {
+      if (seq !== requestSeq.current) return
+      setError(cause instanceof Error ? cause.message : 'GCash payment queue could not load.')
     } finally {
-      if (version === requestVersion.current) setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
-  }, [canManage])
+  }, [statusFilter, kindFilter, search, page, isStaff])
 
   useEffect(() => {
-    void load()
-    return () => {
-      requestVersion.current++
-    }
-  }, [load, filters])
+    const timer = setTimeout(() => void load(), search ? 250 : 0)
+    return () => clearTimeout(timer)
+  }, [load, search])
 
-  usePaymentUpdates(load, 10000)
+  usePaymentUpdates(load, 15000)
 
-  useEffect(() => {
-    setRefund(current => (current ? rows.find(row => row.paymentId === current.paymentId) ?? current : null))
-  }, [rows])
+  function openReview(item: GcashSubmission) {
+    setReviewing(item)
+    setReviewMode('inspect')
+    setVerifyNote('')
+    setRejectReason('')
+    setDialogError('')
+  }
 
-  async function action(payment: Payment, run: () => Promise<unknown>) {
-    if (busy) return
-    setBusy(payment.paymentId)
-    setError('')
+  async function handleVerify() {
+    if (!reviewing || submitting) return
+    setSubmitting(true)
+    setDialogError('')
     try {
-      await run()
+      const updated = await gcashApi.verifySubmission(reviewing.submissionId, verifyNote.trim() || undefined)
+      notifyPaymentUpdate()
+      setReviewing(null)
+      setNotice(
+        `Verified GCash Ref. ${formatGcashReference(updated.gcashReference)} and issued payment record ${updated.receiptNumber ?? ''}.`,
+      )
       await load()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'This payment could not be updated.')
+    } catch (cause) {
+      setDialogError(cause instanceof Error ? cause.message : 'Could not verify this GCash submission.')
     } finally {
-      setBusy('')
+      setSubmitting(false)
     }
   }
 
-  const methodNames = useMemo(
-    () => new Map(methods.map(item => [item.channelCode, item.displayName])),
-    [methods],
-  )
-
-  const normalizedSearch = searchQuery.trim().toLowerCase()
-  const visibleRows = useMemo(() => {
-    if (!normalizedSearch) return rows
-    return rows.filter(payment =>
-      [payment.payerName, payment.schoolId, payment.description, payment.kind, payment.paymentId, payment.channelCode]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedSearch),
-    )
-  }, [rows, normalizedSearch])
-
-  const hasFilters = Boolean(filters.state || filters.channel || filters.kind || normalizedSearch)
-
-  function clearFilters() {
-    setSearchQuery('')
-    setFilters({ state: '', channel: '', kind: '', page: 1 })
+  async function handleReject() {
+    if (!reviewing || submitting) return
+    const trimmed = rejectReason.trim()
+    if (trimmed.length < 10) {
+      setDialogError('Enter a clear reason of at least 10 characters so the borrower knows what to fix.')
+      return
+    }
+    setSubmitting(true)
+    setDialogError('')
+    try {
+      const updated = await gcashApi.rejectSubmission(reviewing.submissionId, trimmed)
+      notifyPaymentUpdate()
+      setReviewing(null)
+      setNotice(`Returned GCash Ref. ${formatGcashReference(updated.gcashReference)} for correction.`)
+      await load()
+    } catch (cause) {
+      setDialogError(cause instanceof Error ? cause.message : 'Could not return this GCash submission.')
+    } finally {
+      setSubmitting(false)
+    }
   }
+
+  async function handleDownload(item: GcashSubmission) {
+    try {
+      await gcashApi.downloadReceipt(item, true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not download payment record.')
+    }
+  }
+
+  const pages = Math.max(1, Math.ceil(total / limit))
+  const hasFilters = Boolean(statusFilter || (!isStaff && kindFilter) || search.trim())
 
   return (
-    <>
+    <div className="space-y-5">
       <PageHeader
-        eyebrow="Payment support"
-        title="Online payments"
-        description="Verify online payment statuses before accepting counter cash, review refund requests, and inspect provider settlement records."
-        action={
-          <RefreshButton onRefresh={() => load()} variant="secondary" disabled={loading || Boolean(busy)} />
+        eyebrow="Payment verification"
+        title="GCash payments"
+        description={
+          isStaff
+            ? 'Review student and faculty Printing GCash screenshots and issue official payment records.'
+            : 'Verify submitted GCash receipts across Printing, Fines, Lost Books, and Service Charges, and manage library GCash receiver details.'
         }
+        action={<RefreshButton onRefresh={load} variant="secondary" disabled={loading || submitting} />}
       />
 
-      {canManage ? (
-        <div role="group" aria-label="Payment views" className="mb-5 flex flex-wrap gap-1 border-b border-[var(--sl-border)]">
-          {(
-            [
-              ['payments', 'Payments'],
-              ['refunds', 'Refund requests'],
-            ] as const
-          ).map(([key, label]) => {
-            const active = tab === key
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => switchTab(key)}
-                className={`-mb-px inline-flex min-h-10 items-center border-b-2 px-4 py-2 text-sm font-semibold transition-colors ${
-                  active
-                    ? 'border-[#0b5ea2] text-[#0b5ea2] dark:border-[#93c5fd] dark:text-[#93c5fd]'
-                    : 'border-transparent text-[var(--sl-text-secondary)] hover:border-[var(--sl-border-strong)] hover:text-[var(--sl-text-header)]'
-                }`}
-              >
-                {label}
-              </button>
-            )
-          })}
+      {isLibrarian ? (
+        <div role="tablist" aria-label="GCash payment sections" className="flex flex-wrap gap-1 border-b border-[var(--sl-border)]">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'queue'}
+            onClick={() => setTab('queue')}
+            className={cn(
+              'min-h-[40px] border-b-2 px-4 py-2 text-sm font-semibold transition',
+              tab === 'queue'
+                ? 'border-[#0b5ea2] text-[#0b5ea2]'
+                : 'border-transparent text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
+            )}
+          >
+            Verification queue
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'setup'}
+            onClick={() => setTab('setup')}
+            className={cn(
+              'inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-semibold transition',
+              tab === 'setup'
+                ? 'border-[#0b5ea2] text-[#0b5ea2]'
+                : 'border-transparent text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
+            )}
+          >
+            <Settings size={15} aria-hidden="true" />
+            GCash setup
+          </button>
         </div>
       ) : null}
 
-      {tab === 'refunds' && canManage ? (
-        <AdminRefundRequests />
+      {tab === 'setup' && isLibrarian ? (
+        <GcashAvailabilitySetup />
       ) : (
         <>
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-4 py-3 text-xs text-[var(--sl-text-secondary)]">
-            <p className="max-w-3xl">
-              Check a payment before accepting cash. Cancel an online checkout and wait for confirmation before changing its bill. Printing payments can be refunded only before printing starts.
-            </p>
-            {canManage ? (
-              <a
-                className="inline-flex min-h-8 items-center font-semibold text-[#0b5ea2] underline dark:text-[#93c5fd]"
-                href={local ? '/librarian/funds' : '/librarian/reports?kind=onlinePayments'}
-              >
-                {local ? 'Open Library funds and refund history' : 'Open payment reports'}
-              </a>
-            ) : null}
-          </div>
+          {notice ? (
+            <NoticeBanner tone="success" title="Payment updated">
+              <p>{notice}</p>
+            </NoticeBanner>
+          ) : null}
 
-          {canManage && local === false ? <PaymentOperationsPanel /> : null}
-
-          <SectionCard className="mb-5 p-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
-              <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                Find payer or reference
-                <div className="relative mt-1">
-                  <Search
-                    size={15}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--sl-text-muted)]"
-                  />
-                  <input
-                    type="search"
-                    className="sl-input pl-9"
-                    placeholder="Name, School ID, or reference"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                  />
-                </div>
-              </label>
-
-              <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                Payment status
-                <select
-                  className="sl-input mt-1"
-                  value={filters.state}
-                  onChange={event => setFilters(value => ({ ...value, state: event.target.value, page: 1 }))}
-                >
-                  <option value="">All statuses</option>
-                  {[
-                    ['Active', 'Payment in progress'],
-                    ['Creating', 'Waiting for confirmation'],
-                    ['Prepared', 'Ready to continue'],
-                    ['Succeeded', 'Paid / partially paid'],
-                    ['Review', 'Needs review'],
-                    ['Cancelled', 'Cancelled'],
-                    ['Expired', 'Expired'],
-                  ].map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                Payment method
-                <select
-                  className="sl-input mt-1"
-                  value={filters.channel}
-                  onChange={event => setFilters(value => ({ ...value, channel: event.target.value, page: 1 }))}
-                >
-                  <option value="">All methods</option>
-                  {methods.map(method => (
-                    <option key={method.channelCode} value={method.channelCode}>
-                      {method.displayName}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                Payment for
-                <select
-                  className="sl-input mt-1"
-                  value={filters.kind}
-                  onChange={event => setFilters(value => ({ ...value, kind: event.target.value, page: 1 }))}
-                >
-                  <option value="">Printing and fines</option>
-                  <option value="Printing">Printing</option>
-                  <option value="Fine">Library fine</option>
-                  <option value="LostBook">Lost-book charge</option>
-                </select>
-              </label>
-
-              {hasFilters ? (
-                <Button variant="ghost" size="sm" onClick={clearFilters}>
-                  <X size={14} aria-hidden="true" /> Clear filters
-                </Button>
-              ) : null}
-            </div>
-          </SectionCard>
-
-          {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
-          {loading ? (
-            <p role="status" className="p-4 text-sm text-[var(--sl-text-secondary)]">
-              Loading online payments…
-            </p>
+          {error ? (
+            <NoticeBanner tone="error" title="Could not load GCash queue">
+              <p>{error}</p>
+            </NoticeBanner>
           ) : null}
 
           <SectionCard className="overflow-hidden">
-            <ResponsiveTable label="Online payments">
-              <table className="w-full min-w-[1040px] text-left text-sm">
-                <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
-                  <tr>
-                    {['Payer & purpose', 'Reference & date', 'Method', 'Principal', 'Fee', 'Total', 'Status', 'Actions'].map(
-                      col => (
-                        <th key={col} scope="col" className="px-4 py-2.5">
-                          {col}
-                        </th>
-                      ),
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--sl-border)]">
-                  {visibleRows.length ? (
-                    visibleRows.map(payment => {
-                      const statusText = paymentStatus(payment)
-                      const methodLabel = methodNames.get(payment.channelCode) ?? payment.channelCode
-                      return (
-                        <tr key={payment.paymentId} className="align-top">
-                          <td className="px-4 py-3.5">
-                            <p className="font-semibold text-[var(--sl-text-header)]">
-                              {payment.payerName ?? 'Library user'}
-                            </p>
-                            <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
-                              {payment.schoolId} · {payment.description ?? payment.kind}
-                            </p>
-                            {payment.state === 'Review' ? (
-                              <p className="mt-1 text-xs font-semibold text-[var(--sl-warning-text)]">
-                                Check the provider record before any further payment, refund, or bill change.
-                              </p>
-                            ) : null}
-                            {payment.refunds?.length ? (
-                              <div className="payment-ui mt-2">
-                                <RefundTimeline rows={payment.refunds} />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sl-border)] p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <div role="group" aria-label="Status filter" className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      ['Pending', 'Pending review'],
+                      ['Verified', 'Verified'],
+                      ['Rejected', 'Returned'],
+                      ['', 'All'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val || 'all'}
+                      type="button"
+                      aria-pressed={statusFilter === val}
+                      onClick={() => {
+                        setStatusFilter(val)
+                        setPage(1)
+                      }}
+                      className={cn(
+                        'min-h-[36px] rounded-[6px] px-3 py-1.5 text-xs font-semibold transition',
+                        statusFilter === val
+                          ? 'bg-[#0b5ea2] text-white'
+                          : 'border border-[var(--sl-border)] bg-[var(--sl-surface)] text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)]',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {!isStaff ? (
+                  <select
+                    aria-label="Filter by charge type"
+                    value={kindFilter}
+                    onChange={event => {
+                      setKindFilter(event.target.value)
+                      setPage(1)
+                    }}
+                    className="min-h-[36px] rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-2.5 text-xs font-medium text-[var(--sl-text)]"
+                  >
+                    <option value="">All services</option>
+                    <option value="Printing">Printing</option>
+                    <option value="Fine">Fines</option>
+                    <option value="LostBook">Lost books</option>
+                    <option value="Other">Service charges</option>
+                  </select>
+                ) : null}
+              </div>
+
+              <label className="relative flex min-w-[220px] flex-1 items-center sm:max-w-xs">
+                <Search size={16} className="pointer-events-none absolute left-3 text-[var(--sl-text-secondary)]" aria-hidden="true" />
+                <span className="sr-only">Search GCash reference, borrower, or school ID</span>
+                <input
+                  type="search"
+                  placeholder="Search ref #, name, or school ID"
+                  value={search}
+                  maxLength={120}
+                  onChange={event => {
+                    setSearch(event.target.value)
+                    setPage(1)
+                  }}
+                  className="min-h-[38px] w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] py-1.5 pl-9 pr-3 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/25"
+                />
+              </label>
+            </div>
+
+            {loading ? (
+              <div role="status" className="p-6 text-sm text-[var(--sl-text-secondary)]">
+                Loading GCash submissions…
+              </div>
+            ) : rows.length === 0 ? (
+              <div className="space-y-3 p-8 text-center">
+                <h2 className="text-base font-semibold text-[var(--sl-text)]">
+                  {hasFilters ? 'No matching GCash submissions' : 'No GCash submissions yet'}
+                </h2>
+                <p className="mx-auto max-w-md text-sm text-[var(--sl-text-secondary)]">
+                  Submitted borrower GCash receipts appear here for staff verification.
+                </p>
+                {hasFilters ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setStatusFilter('')
+                      setKindFilter(isStaff ? 'Printing' : '')
+                      setSearch('')
+                      setPage(1)
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <ResponsiveTable label="GCash payment submissions">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="h-[44px] border-b border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] text-xs font-semibold text-[var(--sl-text-secondary)]">
+                        <th className="px-4 py-2">Submitted</th>
+                        <th className="px-4 py-2">Borrower</th>
+                        <th className="px-4 py-2">Service &amp; item</th>
+                        <th className="px-4 py-2">GCash Ref #</th>
+                        <th className="px-4 py-2 text-right">Amount</th>
+                        <th className="px-4 py-2">Status</th>
+                        <th className="px-4 py-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--sl-border)]">
+                      {rows.map(item => {
+                        const badge = statusBadgeMeta(item.reviewStatus)
+                        return (
+                          <tr key={item.submissionId} className="hover:bg-[var(--sl-surface-subtle)]/60">
+                            <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--sl-text-secondary)]">
+                              {fineDate(item.createdAt)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-[var(--sl-text)]">{item.payerName || 'Library user'}</div>
+                              <div className="font-mono text-xs text-[var(--sl-text-secondary)]">{item.schoolId}</div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-[var(--sl-text)]">{item.description}</div>
+                              <div className="text-xs text-[var(--sl-text-secondary)]">{kindLabel(item.kind)}</div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-[var(--sl-text)]">
+                              {formatGcashReference(item.gcashReference)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-[var(--sl-text)]">
+                              {paymentMoney(item.amountCentavos)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3">
+                              <StatusBadge tone={badge.tone} status={badge.label} />
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-2">
+                                {item.reviewStatus === 'Pending' ? (
+                                  <Button size="sm" onClick={() => openReview(item)}>
+                                    <Eye size={14} aria-hidden="true" />
+                                    Review receipt
+                                  </Button>
+                                ) : (
+                                  <Button size="sm" variant="secondary" onClick={() => openReview(item)}>
+                                    <Eye size={14} aria-hidden="true" />
+                                    Details
+                                  </Button>
+                                )}
+                                {item.reviewStatus === 'Verified' && item.receiptId ? (
+                                  <Button size="sm" variant="secondary" onClick={() => void handleDownload(item)}>
+                                    <Download size={14} aria-hidden="true" />
+                                    Record
+                                  </Button>
+                                ) : null}
                               </div>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3.5 text-xs text-[var(--sl-text-secondary)] tabular-nums">
-                            <p className="font-mono font-semibold text-[var(--sl-text-header)]">
-                              {payment.paymentId.slice(0, 8).toUpperCase()}
-                            </p>
-                            <p className="mt-0.5">
-                              {new Date(payment.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3.5 text-xs font-medium text-[var(--sl-text)]">{methodLabel}</td>
-                          <td className="px-4 py-3.5 tabular-nums">{paymentMoney(payment.principalCentavos)}</td>
-                          <td className="px-4 py-3.5 tabular-nums text-[var(--sl-text-secondary)]">
-                            {paymentMoney(payment.feeCentavos)}
-                          </td>
-                          <td className="px-4 py-3.5 font-semibold tabular-nums text-[var(--sl-text-header)]">
-                            {paymentMoney(payment.totalCentavos)}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <StatusBadge status={statusText} />
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <div className="flex flex-wrap justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={Boolean(busy)}
-                                onClick={() => void action(payment, () => paymentsApi.adminCheck(payment.paymentId))}
-                              >
-                                Check status
-                              </Button>
-                              {canManage && !payment.refundReview && !['Succeeded', 'Cancelled', 'Expired'].includes(payment.state) ? (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  disabled={Boolean(busy)}
-                                  onClick={() => setCancelTarget(payment)}
-                                >
-                                  Cancel online payment
-                                </Button>
-                              ) : null}
-                              {canManage && payment.receiptId ? (
-                                <Button
-                                  size="sm"
-                                  disabled={Boolean(busy)}
-                                  onClick={() => void action(payment, () => downloadPaymentRecord(payment, true))}
-                                >
-                                  Download payment record
-                                </Button>
-                              ) : null}
-                              {canManage && canRefundPayment(payment) && payment.refundRequestAllowed !== false ? (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={Boolean(busy)}
-                                  onClick={() => setRefund(payment)}
-                                >
-                                  Request refund
-                                </Button>
-                              ) : null}
-                              {canManage &&
-                              payment.localPreview &&
-                              payment.state === 'Succeeded' &&
-                              payment.kind === 'Fine' &&
-                              !payment.refundReview &&
-                              !payment.refunds?.some(row => ['Draft', 'Processing', 'Review'].includes(row.state)) &&
-                              payment.remainingCentavos > 0 ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={Boolean(busy)}
-                                  onClick={() => setVoidPayment(payment)}
-                                >
-                                  Void unpaid remainder
-                                </Button>
-                              ) : null}
-                              {canManage && !payment.localPreview && payment.state === 'Succeeded' ? (
-                                <Button size="sm" variant="secondary" onClick={() => setSettlement(payment)}>
-                                  Settlement evidence
-                                </Button>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })
-                  ) : !loading && !error ? (
-                    <tr>
-                      <td colSpan={8} className="p-10 text-center">
-                        <p className="font-semibold text-[var(--sl-text-header)]">No online payments match these filters.</p>
-                        {hasFilters ? (
-                          <div className="mt-3">
-                            <Button variant="secondary" size="sm" onClick={clearFilters}>
-                              Clear filters
-                            </Button>
-                          </div>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </ResponsiveTable>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </ResponsiveTable>
+
+                {pages > 1 ? (
+                  <nav aria-label="GCash queue pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] px-4 py-3 text-xs">
+                    <span className="tabular-nums text-[var(--sl-text-secondary)]">
+                      {total} submission{total === 1 ? '' : 's'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
+                        Previous
+                      </Button>
+                      <span className="tabular-nums text-[var(--sl-text-secondary)]">
+                        Page {page} of {pages}
+                      </span>
+                      <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>
+                        Next
+                      </Button>
+                    </div>
+                  </nav>
+                ) : null}
+              </>
+            )}
           </SectionCard>
-
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-3 text-xs text-[var(--sl-text-secondary)]">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={loading || filters.page === 1}
-              onClick={() => setFilters(value => ({ ...value, page: value.page - 1 }))}
-            >
-              Previous
-            </Button>
-            <span className="tabular-nums">
-              Page {filters.page} of {Math.max(1, Math.ceil(total / 25))}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={loading || filters.page * 25 >= total}
-              onClick={() => setFilters(value => ({ ...value, page: value.page + 1 }))}
-            >
-              Next
-            </Button>
-          </div>
-
-          {settlement ? <SettlementReview payment={settlement} onClose={() => setSettlement(null)} /> : null}
         </>
       )}
 
-      {cancelTarget ? (
+      {reviewing ? (
         <LumoDialog
-          title="Cancel online payment?"
-          description={`Cancel the active online checkout (${cancelTarget.paymentId.slice(0, 8).toUpperCase()}) for ${cancelTarget.payerName ?? 'Library user'}?`}
-          busy={Boolean(busy)}
-          onClose={() => setCancelTarget(null)}
+          eyebrow={`${kindLabel(reviewing.kind)} · GCash verification`}
+          title={
+            reviewing.reviewStatus === 'Pending'
+              ? 'Verify GCash payment receipt'
+              : 'GCash payment submission details'
+          }
+          description={`${reviewing.payerName || 'Borrower'} (${reviewing.schoolId || ''}) · ${reviewing.description}`}
+          size="lg"
+          busy={submitting}
+          onClose={() => !submitting && setReviewing(null)}
           footer={
-            <>
-              <Button variant="secondary" disabled={Boolean(busy)} onClick={() => setCancelTarget(null)}>
-                Keep checkout
+            reviewing.reviewStatus === 'Pending' ? (
+              reviewMode === 'inspect' ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                  <Button variant="secondary" disabled={submitting} onClick={() => setReviewMode('reject')}>
+                    <XCircle size={15} aria-hidden="true" />
+                    Return for correction
+                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button variant="ghost" disabled={submitting} onClick={() => setReviewing(null)}>
+                      Close
+                    </Button>
+                    <Button disabled={submitting} onClick={() => void handleVerify()}>
+                      <CheckCircle2 size={15} aria-hidden="true" />
+                      {submitting ? 'Recording…' : 'Verify & record payment'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+                  <Button variant="secondary" disabled={submitting} onClick={() => setReviewMode('inspect')}>
+                    Back
+                  </Button>
+                  <Button
+                    variant="danger"
+                    disabled={submitting || rejectReason.trim().length < 10}
+                    onClick={() => void handleReject()}
+                  >
+                    <XCircle size={15} aria-hidden="true" />
+                    {submitting ? 'Returning…' : 'Return for correction'}
+                  </Button>
+                </div>
+              )
+            ) : (
+              <Button variant="secondary" onClick={() => setReviewing(null)}>
+                Close
               </Button>
-              <Button
-                variant="danger"
-                disabled={Boolean(busy)}
-                onClick={() => {
-                  const target = cancelTarget
-                  setCancelTarget(null)
-                  void action(target, () => paymentsApi.adminCancel(target.paymentId))
-                }}
-              >
-                Confirm cancel
-              </Button>
-            </>
+            )
           }
         >
-          <p className="text-sm text-[var(--sl-text)]">
-            Wait for cancellation confirmation before accepting cash at the counter or editing the linked bill.
-          </p>
+          <div className="space-y-4">
+            {dialogError ? (
+              <NoticeBanner tone="error" title="Could not complete review">
+                <p>{dialogError}</p>
+              </NoticeBanner>
+            ) : null}
+
+            <dl className="grid grid-cols-1 gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Amount</dt>
+                <dd className="text-base font-semibold tabular-nums text-[var(--sl-text)]">
+                  {paymentMoney(reviewing.amountCentavos)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">13-digit GCash Ref #</dt>
+                <dd className="font-mono font-semibold tabular-nums text-[var(--sl-text)]">
+                  {formatGcashReference(reviewing.gcashReference)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Sender mobile</dt>
+                <dd className="font-mono text-[var(--sl-text)]">{reviewing.senderMobile || 'Not provided'}</dd>
+              </div>
+            </dl>
+
+            <div className="flex justify-center rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3">
+              <img
+                src={gcashApi.receiptImageUrl(reviewing.submissionId, 'admin')}
+                alt={`GCash receipt screenshot for ${reviewing.gcashReference}`}
+                className="max-h-96 w-auto rounded object-contain"
+              />
+            </div>
+
+            {reviewing.reviewStatus === 'Pending' && reviewMode === 'inspect' ? (
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                  Verification note <span className="font-normal text-[var(--sl-text-secondary)]">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={500}
+                  placeholder="e.g., Matched in library GCash app"
+                  value={verifyNote}
+                  disabled={submitting}
+                  onChange={e => setVerifyNote(e.target.value)}
+                  className="min-h-[40px] w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none"
+                />
+              </div>
+            ) : null}
+
+            {reviewing.reviewStatus === 'Pending' && reviewMode === 'reject' ? (
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                  Reason for returning <span className="text-[#b42318]" aria-hidden="true">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={1000}
+                  placeholder="Explain what needs to be fixed (at least 10 characters, e.g., screenshot is cropped or reference number does not match)."
+                  value={rejectReason}
+                  disabled={submitting}
+                  onChange={e => setRejectReason(e.target.value)}
+                  className="w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] p-3 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none"
+                />
+                <p className="text-xs text-[var(--sl-text-secondary)]">
+                  {rejectReason.trim().length} / 10 minimum characters
+                </p>
+              </div>
+            ) : null}
+
+            {reviewing.reviewStatus !== 'Pending' && reviewing.reviewNote ? (
+              <div className="rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3 text-sm">
+                <p className="text-xs font-semibold text-[var(--sl-text-secondary)]">Review note</p>
+                <p className="mt-1 text-[var(--sl-text)]">{reviewing.reviewNote}</p>
+              </div>
+            ) : null}
+          </div>
         </LumoDialog>
       ) : null}
-
-      {refund ? (
-        <RefundRequestDialog admin payment={refund} onClose={() => setRefund(null)} onSaved={() => notifyPaymentUpdate()} />
-      ) : null}
-      {voidPayment ? <VoidFineReview payment={voidPayment} onClose={() => setVoidPayment(null)} onSaved={() => void load()} /> : null}
-    </>
+    </div>
   )
 }

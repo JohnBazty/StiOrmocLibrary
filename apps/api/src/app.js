@@ -57,7 +57,7 @@ import { copyConditionsRouter } from './modules/inventory/copy-conditions.routes
 import { publicCatalogRouter, catalogMaintenanceRouter } from './modules/catalog/catalog-enhancements.routes.ts'
 import { deweyRouter } from './modules/catalog/dewey.routes.ts'
 import { collectionReviewRouter } from './modules/catalog/collection-review.routes.ts'
-import { paymentRouters, paymentWebhookRouter } from './modules/payments/payments.routes.ts'
+import { paymentRouters } from './modules/payments/payments.routes.ts'
 import { sanitizeStackTrace } from './utils/error-sanitizer.ts'
 import { reservationSettingsRouter } from './modules/reservations/reservation-settings.routes.ts'
 
@@ -84,7 +84,7 @@ export function createApp() {
   }))
   app.use(cors({ origin: env.webOrigin, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }))
   const notFoundBoundary = (_request, response) => response.status(404).json({ success: false, message: 'Route not found.' })
-  app.use('/api/payments/xendit/webhook', paymentWebhookRouter, notFoundBoundary)
+  // Xendit webhook retired in Phase 2 (record-only Cash & GCash payments).
   // D1: Supabase Cron only; before body parsing, the session, JWT and CSRF middleware, authorized by X-Job-Runner-Secret alone.
   app.use('/api/internal/jobs', createInternalJobRouter(jobRunner, () => env.jobRunner.secret), notFoundBoundary)
   app.use(express.json({ limit: '3mb' }))

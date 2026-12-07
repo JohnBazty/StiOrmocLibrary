@@ -1,5 +1,6 @@
 import { Clock3, Download, Eye, PackageCheck, Printer, Search, WalletCards, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ExportMenu } from '../../components/ExportMenu'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { RowActions } from '../../components/RowActions'
@@ -506,8 +507,16 @@ export function AdminPrintingQueuePage() {
                           </td>
                           <td className="px-4 py-3.5 tabular-nums">
                             <p className="font-semibold text-[var(--sl-text-header)]">₱{Number(r.calculated_cost).toFixed(2)}</p>
-                            <div className="mt-1">
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               <StatusBadge status={r.payment_status} />
+                              {r.pending_gcash_submission_id ? (
+                                <Link
+                                  to="/librarian/payments"
+                                  className="inline-flex items-center rounded-full bg-[#fffbeb] px-2.5 py-0.5 text-xs font-semibold text-[#92400e] ring-1 ring-inset ring-[#b45309]/25 hover:underline dark:bg-[rgba(180,83,9,0.24)] dark:text-[#fcd34d]"
+                                >
+                                  GCash pending
+                                </Link>
+                              ) : null}
                             </div>
                             {['Unpaid', 'Partially Paid'].includes(r.payment_status) ? (
                               <p className="mt-1.5 text-xs font-medium text-[var(--sl-text-secondary)]">

@@ -121,7 +121,7 @@ const staffNav: NavItem[] = [
   { label: 'Dashboard', to: '/staff/dashboard', icon: LayoutDashboard, section: 'My tasks' },
   { label: 'Borrow & return', to: '/staff/circulation', icon: CalendarClock },
   { label: 'Printing queue', to: '/staff/printing', icon: Printer },
-  { label: 'Online payments', to: '/staff/payments', icon: CircleDollarSign },
+  { label: 'GCash payments', to: '/staff/payments', icon: CircleDollarSign },
   { label: 'Attendance', to: '/staff/attendance', icon: QrCode },
   { label: 'Notifications', to: '/staff/notifications', icon: Bell },
   { label: 'My profile', to: '/staff/profile', icon: UserRound },
