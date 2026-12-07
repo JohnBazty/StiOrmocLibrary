@@ -23,7 +23,8 @@ export function createTransactionsService(database: Pool = db) {
       const userId = Number(owners[0].user_id)
       const [tables] = await database.execute<RowDataPacket[]>(
         `SELECT to_regclass('public.online_payment_attempts') IS NOT NULL AS installed,
-                to_regclass('public.gcash_payment_submissions') IS NOT NULL AS gcash_installed`,
+                to_regclass('public.gcash_payment_submissions') IS NOT NULL AS gcash_installed,
+                to_regclass('public.payment_receipt_deliveries') IS NOT NULL AS deliveries_installed`,
       )
       const onsite = (table: string, id: string, kind: string, description: string) => `SELECT '${kind}:'||r.${id} AS id,
         'Onsite'::text AS channel,'${kind}'::text AS kind,${description} AS description,
@@ -80,11 +81,39 @@ export function createTransactionsService(database: Pool = db) {
       const [counts] = await database.execute<RowDataPacket[]>(`${cte} SELECT count(*)::int AS total FROM transactions WHERE ${where}`, [...values, ...filtersValues])
       const [rows] = await database.execute<RowDataPacket[]>(`${cte} SELECT * FROM transactions WHERE ${where}
         ORDER BY occurred_at DESC,id LIMIT ? OFFSET ?`, [...values, ...filtersValues, filters.limit, (filters.page - 1) * filters.limit])
-      return { items: rows.map(row => ({ id: row.id, channel: row.channel, kind: row.kind, description: row.description,
-        reference: row.reference, method: row.method, status: row.status, date: row.occurred_at,
-        amountCentavos: Number(row.amount_centavos), principalCentavos: Number(row.principal_centavos), feeCentavos: Number(row.fee_centavos),
-        receiptId: row.receipt_id ? Number(row.receipt_id) : null,
-        payment: row.payment ? (row.payment.localPreview || row.payment.gcashSubmission ? row.payment : publicPayment({ ...row.payment, receipt_id: row.receipt_id })) : null })),
+      const deliveryMap = new Map<string, { deliveryId: string; sentAt: unknown; hasStaffProofImage: boolean }>()
+      if (tables[0]?.deliveries_installed && rows.length > 0) {
+        const [deliveryRows] = await database.execute<RowDataPacket[]>(
+          `SELECT DISTINCT ON (receipt_kind, COALESCE(print_receipt_id, fine_payment_receipt_id, service_payment_id))
+             delivery_id, receipt_kind, print_receipt_id, fine_payment_receipt_id, service_payment_id,
+             sent_at, (proof_storage_key IS NOT NULL) AS has_staff_proof_image
+           FROM payment_receipt_deliveries
+           WHERE recipient_user_id = ? AND receipt_kind IN ('Printing', 'Fine', 'ServiceCharge')
+           ORDER BY receipt_kind, COALESCE(print_receipt_id, fine_payment_receipt_id, service_payment_id), sent_at DESC`,
+          [userId],
+        )
+        for (const d of deliveryRows) {
+          const txKind = d.receipt_kind === 'ServiceCharge' ? 'Other' : String(d.receipt_kind)
+          const id = d.print_receipt_id ?? d.fine_payment_receipt_id ?? d.service_payment_id
+          if (id != null) {
+            deliveryMap.set(`${txKind}:${Number(id)}`, {
+              deliveryId: String(d.delivery_id),
+              sentAt: d.sent_at,
+              hasStaffProofImage: Boolean(d.has_staff_proof_image),
+            })
+          }
+        }
+      }
+      return { items: rows.map(row => {
+        const receiptIdNum = row.receipt_id ? Number(row.receipt_id) : null
+        const delivery = receiptIdNum ? deliveryMap.get(`${String(row.kind)}:${receiptIdNum}`) : undefined
+        return { id: row.id, channel: row.channel, kind: row.kind, description: row.description,
+          reference: row.reference, method: row.method, status: row.status, date: row.occurred_at,
+          amountCentavos: Number(row.amount_centavos), principalCentavos: Number(row.principal_centavos), feeCentavos: Number(row.fee_centavos),
+          receiptId: receiptIdNum,
+          ...(delivery ? { receiptDeliveryId: delivery.deliveryId, receiptSentAt: delivery.sentAt, hasStaffProofImage: delivery.hasStaffProofImage } : {}),
+          payment: row.payment ? (row.payment.localPreview || row.payment.gcashSubmission ? row.payment : publicPayment({ ...row.payment, receipt_id: row.receipt_id })) : null }
+      }),
         pagination: { page: filters.page, limit: filters.limit, total: Number(counts[0]?.total ?? 0) } }
     },
   }

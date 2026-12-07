@@ -243,6 +243,13 @@ export function createPrintingService(pool: Pool = db, repository: PrintingRepos
       const paid=row.payment_status==='Paid'||Boolean(online&&online.payment_status==='Paid'&&!online.refund_pending&&!online.cancel_job
         &&(online.paid_centavos??0)+Math.round(cashPaid*100)>=Number(centavos(row.calculated_cost)))
       if(input.status==='Cancelled'){if(paid||cashPaid>0)throw new HttpError(409,'PRINT_REFUND_REVIEW_REQUIRED','A paid print request needs library refund review before cancellation.');await guardCounterPayment(connection,{kind:'Printing',targetId:requestId})}
+      if(input.status==='Printing'){
+        const [refundTable]=await connection.execute<RowDataPacket[]>(`SELECT to_regclass('public.print_payment_refunds') IS NOT NULL AS installed`)
+        if(refundTable[0]?.installed){
+          const [refundHold]=await connection.execute<RowDataPacket[]>(`SELECT refund_id FROM print_payment_refunds WHERE request_id=? AND refund_status IN ('Requested','Approved','Completed') LIMIT 1`,[requestId])
+          if(refundHold[0])throw new HttpError(409,'PRINT_REFUND_HOLD','Printing is blocked because this request has an active or completed refund.')
+        }
+      }
       if(input.status==='Printing'&&row.pricing_review_state&&row.pricing_review_state!=='Ready')throw new HttpError(409,'PRINT_PRICE_REVIEW_REQUIRED','The requester must accept the reviewed price before printing.');
       if(input.status==='Printing'&&!paid){const [approvals]=await connection.execute<RowDataPacket[]>(`SELECT request_id FROM print_deferred_approvals WHERE request_id=? AND revoked_at IS NULL AND acknowledged_at IS NOT NULL AND assessed_amount=? AND pricing_snapshot IS NOT DISTINCT FROM ?::jsonb FOR SHARE`,[requestId,row.calculated_cost,JSON.stringify(row.pricing_snapshot??null)]);if(!approvals[0])throw new HttpError(422,'PRINT_PAYMENT_REQUIRED','Record payment or obtain librarian approval and borrower acknowledgment before printing.')}
       const timestamp=input.status==='Printing'?'started_at':input.status==='Ready for Pickup'?'ready_at':input.status==='Completed'?'completed_at':'cancelled_at'

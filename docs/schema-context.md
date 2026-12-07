@@ -482,3 +482,11 @@ Postgres migration `032_login_devices.sql` was applied individually on 2026-11-1
 - `gcash_payment_events` is the append-only audit log (`Submitted`, `Cancelled`, `Verified`, `Rejected`, `ReceiptReversed`).
 - `print_payment_receipts`, `fine_payment_receipts`, and `library_service_cash_payments` gain `gcash_reference` (`CHAR(13)`), `gcash_submission_id` (unique FK), and partial unique indexes on `gcash_reference` where `receipt_status = 'Issued'`. `library_service_cash_payments` gains `payment_method` (`Cash` | `GCash`). `print_payment_source` and `fine_payment_source` check constraints allow `confirmation_source = 'Staff'` with `payment_method = 'GCash'` and `transaction_fee_centavos = 0`, preserving `Legacy` and `Xendit` rows untouched.
 - RLS is enabled on `gcash_payment_submissions` and `gcash_payment_events`; all privileges are revoked from `PUBLIC`, `anon`, and `authenticated`.
+
+## Printing Refunds, Proof Receipt Delivery & Lost-Book Rules — migration 093 (pending live apply, 2026-12-08)
+
+- `print_payment_refunds` records borrower- or librarian-initiated printing refunds (`Cash` or `GCash`) with strict state machine constraints (`Requested`, `Approved`, `Completed`, `Rejected`, `Cancelled`), `request_key` idempotency, at-most-one open refund per `print_request_id`, and unique completed 13-digit `gcash_refund_reference` plus private `proof_storage_key` (`payment-proofs/`).
+- `print_payment_refund_events` is the append-only audit log (`Requested`, `Cancelled`, `Approved`, `Rejected`, `Completed`, `ReceiptSent`).
+- `payment_receipt_deliveries` records admin/staff proof receipt deliveries targeting exactly one issued receipt or completed printing refund (`num_nonnulls(print_receipt_id, fine_payment_receipt_id, service_payment_id, print_refund_id) = 1`), delivery channel (`InApp`, `Email`, `Both`), `email_status` (`NotRequested`, `Sent`, `Failed`), optional note, and optional private staff proof image.
+- `lost_book_settings` (seeded singleton, `CHECK (allow_replace_copy OR allow_pay_book_price)`, optional `replacement_deadline_days` 1–90) and `lost_book_setting_events` store versioned Library setup rules for lost-book settlement.
+- RLS is enabled on all five new tables; all table and sequence privileges are revoked from `PUBLIC`, `anon`, and `authenticated`.

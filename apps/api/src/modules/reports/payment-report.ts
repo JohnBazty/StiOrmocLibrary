@@ -44,7 +44,7 @@ export function paymentReportSql(kind:'payments'|'printRevenue',online:boolean){
     WHERE NOT EXISTS(SELECT 1 FROM print_payment_receipts r WHERE r.print_cash_payment_id=c.print_cash_payment_id)`
 }
 
-export function paymentReportMetrics(rows:RecordRow[]){
+export function paymentReportMetrics(rows:RecordRow[], completedRefunds = 0){
   const cents=(value:unknown)=>{const [whole,fraction='']=String(value??0).split('.');return BigInt(whole)*100n+BigInt(fraction.padEnd(2,'0').slice(0,2))}
   const result={principal:0n,transaction_fees:0n,gross:0n,processing_cost:0n,net_settled:0n,settlements_recorded:0}
   for(const row of rows){
@@ -52,6 +52,15 @@ export function paymentReportMetrics(rows:RecordRow[]){
     result.principal+=cents(row.principal);result.transaction_fees+=cents(row.transaction_fee);result.gross+=cents(row.gross)
     if(row.settlement_status==='Library recorded'){result.processing_cost+=cents(row.processing_cost);result.net_settled+=cents(row.net_settled);result.settlements_recorded++}
   }
-  return {principal:Number(result.principal)/100,transaction_fees:Number(result.transaction_fees)/100,gross:Number(result.gross)/100,
-    processing_cost:Number(result.processing_cost)/100,net_settled:Number(result.net_settled)/100,settlements_recorded:result.settlements_recorded}
+  const principal = Number(result.principal)/100
+  const refunded = Number(Number(completedRefunds || 0).toFixed(2))
+  return {
+    principal,
+    transaction_fees:Number(result.transaction_fees)/100,
+    gross:Number(result.gross)/100,
+    processing_cost:Number(result.processing_cost)/100,
+    net_settled:Number(result.net_settled)/100,
+    settlements_recorded:result.settlements_recorded,
+    ...(refunded > 0 ? { completed_refunds: refunded, net_revenue: Number((principal - refunded).toFixed(2)) } : {}),
+  }
 }

@@ -1,5 +1,6 @@
 import { gcashAvailability, type createGcashAvailability } from './gcash-availability.ts'
 import { gcashRecordsService, type createGcashRecordsService } from './gcash-records.service.ts'
+import { receiptDeliveryService, type createReceiptDeliveryService } from './receipt-delivery.service.ts'
 import express, { Router, type NextFunction, type Request, type Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import multer from 'multer'
@@ -73,6 +74,7 @@ export function createPaymentsRouters(
   operations: ReturnType<typeof createPaymentOperations> = paymentOperations,
   gcashRecords: ReturnType<typeof createGcashRecordsService> = gcashRecordsService,
   gcashConfig: ReturnType<typeof createGcashAvailability> = gcashAvailability,
+  receiptDelivery: ReturnType<typeof createReceiptDeliveryService> = receiptDeliveryService,
 ) {
   const controller = createPaymentsController(service, gateway, operations)
   const user = Router(), admin = Router()
@@ -83,6 +85,7 @@ export function createPaymentsRouters(
   })
   const receiptUpload = singleImageUpload('receipt')
   const qrUpload = singleImageUpload('qr')
+  const proofUpload = singleImageUpload('proof')
 
   user.use(requireJwtRoles('Student', 'Faculty'), requireCsrfForStateChanges)
   user.get('/', controller.userList)
@@ -131,6 +134,16 @@ export function createPaymentsRouters(
   user.post('/:id/check', writes, controller.check)
   user.post('/:id/resume', writes, controller.resume)
   user.post('/:id/cancel', writes, controller.cancel)
+  user.get('/receipt-deliveries', (_request, response, next) => {
+    void receiptDelivery.listForBorrower(actorOf(response))
+      .then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  user.get('/receipt-deliveries/:deliveryId/proof-image', (request, response, next) => {
+    void receiptDelivery.readProofImage(actorOf(response), request.params.deliveryId, 'borrower')
+      .then(image => sendPrivateImage(response, image))
+      .catch(next)
+  })
   user.get('/:id', controller.read)
 
   admin.use(requireCsrfForStateChanges)
@@ -159,6 +172,24 @@ export function createPaymentsRouters(
   admin.post('/gcash-reference-check', requireLibraryPermission('desk.operate'), writes, (request, response, next) => {
     void gcashRecords.checkReference(request.body?.gcashReference ?? request.body?.gcash_reference)
       .then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.get('/receipt-deliveries/capabilities', requireLibraryPermission('desk.operate'), (_request, response) => {
+    response.set('Cache-Control', 'private, no-store').json({ success: true, data: receiptDelivery.capabilities() })
+  })
+  admin.post('/receipt-deliveries', requireLibraryPermission('desk.operate'), writes, proofUpload, (request, response, next) => {
+    void receiptDelivery.send(actorOf(response), (request.body ?? {}) as Record<string, unknown>, request.file)
+      .then(data => response.status(201).set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.get('/receipt-deliveries', requireLibraryPermission('desk.operate'), (request, response, next) => {
+    void receiptDelivery.listForReceipt(actorOf(response), request.query as Record<string, unknown>)
+      .then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.get('/receipt-deliveries/:deliveryId/proof-image', requireLibraryPermission('desk.operate'), (request, response, next) => {
+    void receiptDelivery.readProofImage(actorOf(response), request.params.deliveryId, 'staff')
+      .then(image => sendPrivateImage(response, image))
       .catch(next)
   })
   admin.get('/funds', requireLibraryPermission('library.manage'), controller.funds)

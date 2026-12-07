@@ -50,6 +50,145 @@ async function sendSchoolCode(address: string, code: string, purpose: 'registrat
   return sendSchoolEmail(address, subject, content)
 }
 
+export type SchoolEmailAttachment = {
+  filename: string
+  content: Buffer
+  contentType: string
+}
+
+export function isSchoolEmailConfigured(): boolean {
+  try {
+    const gmailUser = (process.env.GMAIL_SENDER_EMAIL?.trim() || process.env.GMAIL_USER?.trim() || '').toLowerCase()
+    const gmailPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, '')
+    if (gmailUser || gmailPassword) {
+      if (!gmailUser || !gmailPassword || !/^[^\s@]+@gmail\.com$/.test(gmailUser)) return false
+      if (process.env.NODE_ENV === 'production' && process.env.GMAIL_ALLOW_PRODUCTION !== 'true') return false
+      return true
+    }
+    const resendKey = process.env.RESEND_API_KEY?.trim()
+    const resendFrom = process.env.RESEND_FROM_EMAIL?.trim()
+    if (resendKey || resendFrom) {
+      if (!resendKey || !resendFrom) return false
+      if (resendFrom.toLowerCase() === 'onboarding@resend.dev' && process.env.NODE_ENV === 'production') return false
+      return true
+    }
+    const tenant = process.env.MS_GRAPH_TENANT_ID?.trim()
+    const client = process.env.MS_GRAPH_CLIENT_ID?.trim()
+    const secret = process.env.MS_GRAPH_CLIENT_SECRET?.trim()
+    const sender = process.env.MS_GRAPH_SENDER_EMAIL?.trim()
+    return Boolean(tenant && client && secret && sender)
+  } catch {
+    return false
+  }
+}
+
+/** Send an official payment/refund receipt email with optional PDF attachment. Never throws so in-app proof delivery always succeeds. */
+export async function sendSchoolReceiptEmail(
+  address: string,
+  subject: string,
+  content: string,
+  attachments: SchoolEmailAttachment[] = [],
+): Promise<{ sent: boolean; errorCode: string | null }> {
+  let sender: ReturnType<typeof requireVerificationSender>
+  try {
+    sender = requireVerificationSender(address)
+  } catch (error) {
+    const code = error instanceof HttpError ? error.code : 'EMAIL_SENDER_NOT_CONFIGURED'
+    return { sent: false, errorCode: code }
+  }
+
+  if (sender.provider === 'gmail') {
+    try {
+      const transport = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: sender.user, pass: sender.appPassword },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      })
+      await transport.sendMail({
+        from: sender.user,
+        to: address,
+        subject,
+        text: content,
+        attachments: attachments.map((item) => ({
+          filename: item.filename,
+          content: item.content,
+          contentType: item.contentType,
+        })),
+      })
+      return { sent: true, errorCode: null }
+    } catch {
+      return { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+    }
+  }
+
+  if (sender.provider === 'resend') {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${sender.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: sender.from,
+          to: [address],
+          subject,
+          text: content,
+          ...(attachments.length
+            ? { attachments: attachments.map((item) => ({ filename: item.filename, content: item.content.toString('base64') })) }
+            : {}),
+        }),
+        signal: AbortSignal.timeout(10000),
+      })
+      return response.ok ? { sent: true, errorCode: null } : { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+    } catch {
+      return { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+    }
+  }
+
+  try {
+    const credentials = new URLSearchParams({
+      client_id: sender.client,
+      client_secret: sender.secret,
+      scope: 'https://graph.microsoft.com/.default',
+      grant_type: 'client_credentials',
+    })
+    const tokenResponse = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(sender.tenant)}/oauth2/v2.0/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: credentials,
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!tokenResponse.ok) return { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+    const token = (await tokenResponse.json()) as { access_token?: string }
+    if (!token?.access_token) return { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+    const sendResponse = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sender.sender)}/sendMail`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: {
+          subject,
+          body: { contentType: 'Text', content },
+          toRecipients: [{ emailAddress: { address } }],
+          ...(attachments.length
+            ? {
+                attachments: attachments.map((item) => ({
+                  '@odata.type': '#microsoft.graph.fileAttachment',
+                  name: item.filename,
+                  contentType: item.contentType,
+                  contentBytes: item.content.toString('base64'),
+                })),
+              }
+            : {}),
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    })
+    return sendResponse.ok ? { sent: true, errorCode: null } : { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+  } catch {
+    return { sent: false, errorCode: 'EMAIL_DELIVERY_UNAVAILABLE' }
+  }
+}
+
 /** Reuse the configured server-side sender for transactional library notices. */
 export async function sendSchoolEmail(address: string, subject: string, content: string) {
   const sender = requireVerificationSender(address)
