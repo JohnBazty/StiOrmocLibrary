@@ -8,6 +8,7 @@ import { previewCredit, type PreviewCredit } from '../payments/preview-balances.
 import { insertUserNotice, rolePath } from '../notifications/user-notices.ts'
 import { notifyStaffRolesSafe } from '../notifications/transaction-notifications.ts'
 import { positiveId, validateLostDecision, validateOverride, validateRevocation } from './clearance.validation.ts'
+import { readLostBookSettings } from './lost-book-settings.service.ts'
 import { allocateWaitingRequests } from '../reservations/book-request.service.ts'
 
 export type ClearanceActor = { accountId?: number; role?: string }
@@ -245,6 +246,9 @@ export function createClearanceService(database: Pool = db, options: { previewCr
       awaitingReplacement > 0 ? awaitingNote(awaitingReplacement) : '',
     ].filter(Boolean)
     const reason = activeOverride ? `Authorized override: ${activeOverride.reason}` : reasons.join('; ') || 'No library obligations'
+    const lostSettings = lostRows.some((row) => row.report_status === 'Confirmed' && row.charge_resolution === 'Awaiting Replacement')
+      ? await readLostBookSettings(executor)
+      : null
     if (updateCache) await executor.execute(
       `INSERT INTO clearance_statuses(user_id,standing_status,reason_block_details,reviewed_by_user_id,last_checked_at,updated_at)
        VALUES (?,?,?,NULL,NOW(),NOW())
@@ -257,7 +261,17 @@ export function createClearanceService(database: Pool = db, options: { previewCr
       summary: { activeLoans, unpaidOverdueFines: unpaidFines, unpaidReplacementCharges: unpaidReplacement, totalOutstanding: unpaidFines + unpaidReplacement, blockCount: activeLoans + fineRows.length + lostRows.filter((row) => row.report_status === 'Confirmed' && CHARGED_RESOLUTIONS.includes(String(row.charge_resolution)) && row.payment_status === 'Unpaid').length },
       loans: loanRows.map((row) => ({ transactionId: Number(row.transaction_id), title: String(row.title), accessionNumber: row.accession_number, status: String(row.transaction_status), borrowedAt: row.borrowed_at, dueAt: row.due_at, overdueHours: Number(row.overdue_hours ?? 0), currentFine: Number(row.current_fine ?? 0) })),
       fines: fineRows.map((row) => ({ fineId: Number(row.fine_id), transactionId: row.transaction_id ? Number(row.transaction_id) : null, title: String(row.title), amount: Number(row.fine_amount), basis: String(row.calculation_basis), overdueUnits: Number(row.overdue_units), rate: Number(row.rate_applied), appliedAt: row.applied_date, notes: row.notes })),
-      lostBooks: lostRows.map((row) => ({ lostBookReportId: Number(row.lost_book_report_id), transactionId: Number(row.transaction_id), titleId: row.title_id ? Number(row.title_id) : null, title: String(row.title), status: String(row.report_status), chargeResolution: String(row.charge_resolution), resolutionReason: row.resolution_reason ? String(row.resolution_reason) : null, quotationId: row.current_quotation_id ? Number(row.current_quotation_id) : null, quotedAmount: row.current_quotation_amount === null ? null : Number(row.current_quotation_amount), titlePrice: row.title_price === null || row.title_price === undefined || Number(row.title_price) <= 0 ? null : Number(row.title_price), replacementCharge: Number(row.replacement_charge), paymentStatus: String(row.payment_status), reportedAt: row.reported_at, verifiedAt: row.verified_at })),
+      lostBooks: lostRows.map((row) => {
+        const deadlineDays = lostSettings?.replacementDeadlineDays ?? null
+        const awaitingCopy = row.report_status === 'Confirmed' && row.charge_resolution === 'Awaiting Replacement'
+        const verifiedTime = row.verified_at ? new Date(String(row.verified_at)).getTime() : Number.NaN
+        const replacementDueAt = awaitingCopy && deadlineDays && Number.isFinite(verifiedTime)
+          ? new Date(verifiedTime + deadlineDays * 86_400_000).toISOString()
+          : null
+        return {
+          lostBookReportId: Number(row.lost_book_report_id), transactionId: Number(row.transaction_id), titleId: row.title_id ? Number(row.title_id) : null, title: String(row.title), status: String(row.report_status), chargeResolution: String(row.charge_resolution), resolutionReason: row.resolution_reason ? String(row.resolution_reason) : null, quotationId: row.current_quotation_id ? Number(row.current_quotation_id) : null, quotedAmount: row.current_quotation_amount === null ? null : Number(row.current_quotation_amount), titlePrice: row.title_price === null || row.title_price === undefined || Number(row.title_price) <= 0 ? null : Number(row.title_price), replacementCharge: Number(row.replacement_charge), paymentStatus: String(row.payment_status), reportedAt: row.reported_at, verifiedAt: row.verified_at, replacementDeadlineDays: awaitingCopy ? deadlineDays : null, replacementDueAt,
+        }
+      }),
       activeOverride: activeOverride ? { overrideId: Number(activeOverride.clearance_override_id), status: String(activeOverride.override_status), reason: String(activeOverride.reason), appliedAt: activeOverride.applied_at, expiresAt: activeOverride.expires_at, appliedBy: String(activeOverride.applied_by) } : null,
       overrideHistory: historyRows.map((row) => ({ overrideId: Number(row.clearance_override_id), status: String(row.override_status), reason: String(row.reason), appliedAt: row.applied_at, expiresAt: row.expires_at, revokedAt: row.revoked_at, revocationReason: row.revocation_reason, appliedBy: String(row.applied_by), revokedBy: row.revoked_by ? String(row.revoked_by) : null })),
     }
@@ -448,15 +462,28 @@ export function createClearanceService(database: Pool = db, options: { previewCr
         if (!report) throw new HttpError(404, 'LOST_BOOK_REPORT_NOT_FOUND', 'The lost-book report was not found.')
         if (report.report_status !== 'Pending') throw new HttpError(422, 'LOST_BOOK_ALREADY_REVIEWED', 'This lost-book report has already been reviewed.')
         if (input.status === 'Confirmed') {
+          const settings = await readLostBookSettings(connection)
+          const replace = input.resolution === 'Replace'
+          if (replace && !settings.allowReplaceCopy) {
+            throw new HttpError(422, 'LOST_BOOK_REPLACE_DISABLED', 'Physical copy replacement is currently disabled in Library setup → Lost-book rules.')
+          }
+          if (!replace && !settings.allowPayBookPrice) {
+            throw new HttpError(422, 'LOST_BOOK_PAY_DISABLED', 'Paying the original book price is currently disabled in Library setup → Lost-book rules.')
+          }
           // Ethan, 2026-11-11: a lost book is charged its book price, no extra fee. A supplier quotation is used only when the title has no price.
           // Revisions 2026-11-20: the librarian enters or confirms the price before confirming, or chooses a replacement copy instead.
           const titlePrice = report.title_price === null || report.title_price === undefined ? 0 : Number(report.title_price)
           const listedPrice = Number.isFinite(titlePrice) && titlePrice > 0 ? titlePrice : null
-          const replace = input.resolution === 'Replace'
           const bookPrice = replace ? listedPrice : input.bookPrice ?? listedPrice
+          if (!replace && bookPrice === null && !settings.allowSupplierQuotationFallback) {
+            throw new HttpError(422, 'LOST_BOOK_QUOTATION_DISABLED', 'Supplier quotation fallback is disabled in Library setup → Lost-book rules. Enter the book price before confirming.')
+          }
           const quoted = report.current_quotation_amount === null ? null : Number(report.current_quotation_amount)
           const hasQuotation = !replace && bookPrice === null && Boolean(report.current_quotation_id && quoted && quoted > 0)
           const charge = replace ? null : bookPrice ?? (hasQuotation ? quoted : null)
+          const deadlineClause = replace && settings.replacementDeadlineDays
+            ? ` within ${settings.replacementDeadlineDays} ${settings.replacementDeadlineDays === 1 ? 'day' : 'days'}`
+            : ''
           await connection.execute(
             `UPDATE lost_book_reports SET report_status='Confirmed',quotation_id=?,purchase_price_snapshot=?,replacement_charge=?,charge_resolution=?,
                verified_by_user_id=?,verified_at=NOW(),staff_notes=?,updated_at=NOW() WHERE lost_book_report_id=?`,
@@ -467,13 +494,13 @@ export function createClearanceService(database: Pool = db, options: { previewCr
           await connection.execute("UPDATE materials SET availability_status='Unavailable',updated_at=NOW() WHERE material_id=?", [report.material_id])
           await connection.execute(
             `INSERT INTO admin_notifications(event_type,actor_user_id,borrow_transaction_id,message_title,message_body)
-             VALUES ('lost_book_confirmed',?,?, 'Lost book confirmed',?)`, [report.user_id, report.transaction_id, replace ? `${report.title} was confirmed lost. The borrower will bring a replacement copy; no charge is due.` : charge !== null ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.` : `${report.title} was confirmed lost. Staff are awaiting a supplier quotation before assessing a charge.`],
+             VALUES ('lost_book_confirmed',?,?, 'Lost book confirmed',?)`, [report.user_id, report.transaction_id, replace ? `${report.title} was confirmed lost. The borrower will bring a replacement copy${deadlineClause}; no charge is due.` : charge !== null ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.` : `${report.title} was confirmed lost. Staff are awaiting a supplier quotation before assessing a charge.`],
           )
           await connection.execute(
             `INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,action_path,priority,dedupe_key,scheduled_for,delivered_at)
              VALUES (?, 'Lost book charge confirmed', ?, 'Lost Book','Lost Book Report',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/clearance' ELSE '/student/clearance' END,'Urgent',?,NOW(),NOW())
           ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-            [report.user_id, replace ? `${report.title} was confirmed lost. Bring a replacement copy of the same book to the library; no charge is due.` : charge !== null ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.` : `${report.title} was confirmed lost. Awaiting a supplier quotation; no charge has been assessed.`, reportId, report.user_id, `lost-report:${reportId}:confirmed`],
+            [report.user_id, replace ? `${report.title} was confirmed lost. Bring a replacement copy of the same book to the library${deadlineClause}; no charge is due.` : charge !== null ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.` : `${report.title} was confirmed lost. Awaiting a supplier quotation; no charge has been assessed.`, reportId, report.user_id, `lost-report:${reportId}:confirmed`],
           )
         } else {
           await connection.execute(

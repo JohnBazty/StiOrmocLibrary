@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest'
 import { StudentClearancePage } from './StudentClearancePage'
 
-const api = vi.hoisted(() => ({ mine: vi.fn() }))
+const api = vi.hoisted(() => ({ mine: vi.fn(), lostBookPolicy: vi.fn().mockResolvedValue(null) }))
 const payments = vi.hoisted(() => ({ sync: vi.fn().mockResolvedValue({checked:0,failed:0}) }))
 vi.mock('./clearance-api', () => ({ clearanceApi: api }))
 vi.mock('../payments/payments-api',()=>({paymentsApi:payments}))
@@ -104,4 +104,33 @@ it('shows multiple applicable periods in Manila time and keeps requirements inde
   expect(screen.getAllByText('Upcoming')).toHaveLength(2)
   expect(screen.getByText(/BSIT · Philippine time/)).toBeTruthy()
   expect(screen.getByText('You have no library obligations.')).toBeTruthy()
+})
+
+it('displays live lost-book rules, replacement deadline, and borrower instructions', async () => {
+  api.mine.mockResolvedValue({
+    ...base,
+    status: 'Not Cleared',
+    reason: '1 lost book waiting for a replacement copy',
+    lostBooks: [{
+      lostBookReportId: 9, transactionId: 40, titleId: 11, title: 'Design Patterns', status: 'Confirmed',
+      chargeResolution: 'Awaiting Replacement', resolutionReason: null, quotationId: null, quotedAmount: null,
+      replacementCharge: 0, paymentStatus: 'Unpaid', reportedAt: '2026-12-01T00:00:00Z',
+      verifiedAt: '2026-12-02T00:00:00Z', replacementDeadlineDays: 14, replacementDueAt: '2026-12-16T00:00:00Z',
+    }],
+  })
+  api.lostBookPolicy.mockResolvedValue({
+    allowReplaceCopy: true,
+    allowPayBookPrice: false,
+    requireSameTitleEdition: true,
+    replacementDeadlineDays: 14,
+    allowSupplierQuotationFallback: false,
+    borrowerInstructions: 'Bring the replacement book to the main counter before exams.',
+    updatedAt: '2026-12-08T00:00:00Z',
+  })
+  render(<StudentClearancePage />)
+  expect(await screen.findByRole('heading', { name: 'Lost-book rules' })).toBeTruthy()
+  expect(screen.getByText(/within 14 days of confirmation/i)).toBeTruthy()
+  expect(screen.getByText('Bring the replacement book to the main counter before exams.')).toBeTruthy()
+  expect(screen.queryByText(/Pay the original book price/i)).toBeNull()
+  expect(screen.getByText(/Design Patterns/)).toBeTruthy()
 })

@@ -1,5 +1,13 @@
 import { getCsrfToken } from '../auth/auth-storage'
-import type { ClearanceList, ClearanceRecord, ClearanceSchedule, ClearanceScheduleInput } from './types'
+import type {
+  AdminLostBookSettingsPayload,
+  ClearanceList,
+  ClearanceRecord,
+  ClearanceSchedule,
+  ClearanceScheduleInput,
+  LostBookPolicy,
+  UpdateLostBookSettingsInput,
+} from './types'
 
 export class ClearanceApiError extends Error {
   constructor(message: string, public code?: string) { super(message) }
@@ -32,4 +40,7 @@ export const clearanceApi = {
   replaceLost: (reportId: number) => request(`/api/v1/admin/clearance/lost-books/${reportId}/replacement`, { method: 'PATCH' }),
   resolveLost: (reportId: number, action: 'Charge' | 'Waive', reason?: string) => request(`/api/v1/admin/clearance/lost-books/${reportId}/resolution`, { method: 'PATCH', body: JSON.stringify({ action, reason }) }),
   settleLost: (reportId: number) => request(`/api/v1/admin/clearance/lost-books/${reportId}/payment`, { method: 'PATCH' }),
+  lostBookSettings: () => request<AdminLostBookSettingsPayload>('/api/v1/admin/clearance/lost-book-settings', { cache: 'no-store' }),
+  saveLostBookSettings: (input: UpdateLostBookSettingsInput) => request<AdminLostBookSettingsPayload>('/api/v1/admin/clearance/lost-book-settings', { method: 'PUT', body: JSON.stringify(input) }),
+  lostBookPolicy: () => request<LostBookPolicy>('/api/v1/clearance/lost-book-policy', { cache: 'no-store' }),
 }
