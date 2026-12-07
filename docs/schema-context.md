@@ -483,7 +483,7 @@ Postgres migration `032_login_devices.sql` was applied individually on 2026-11-1
 - `print_payment_receipts`, `fine_payment_receipts`, and `library_service_cash_payments` gain `gcash_reference` (`CHAR(13)`), `gcash_submission_id` (unique FK), and partial unique indexes on `gcash_reference` where `receipt_status = 'Issued'`. `library_service_cash_payments` gains `payment_method` (`Cash` | `GCash`). `print_payment_source` and `fine_payment_source` check constraints allow `confirmation_source = 'Staff'` with `payment_method = 'GCash'` and `transaction_fee_centavos = 0`, preserving `Legacy` and `Xendit` rows untouched.
 - RLS is enabled on `gcash_payment_submissions` and `gcash_payment_events`; all privileges are revoked from `PUBLIC`, `anon`, and `authenticated`.
 
-## Printing Refunds, Proof Receipt Delivery & Lost-Book Rules — migration 093 (pending live apply, 2026-12-08)
+## Printing Refunds, Proof Receipt Delivery & Lost-Book Rules — migration 093 (applied 2026-12-08)
 
 - `print_payment_refunds` records borrower- or librarian-initiated printing refunds (`Cash` or `GCash`) with strict state machine constraints (`Requested`, `Approved`, `Completed`, `Rejected`, `Cancelled`), `request_key` idempotency, at-most-one open refund per `print_request_id`, and unique completed 13-digit `gcash_refund_reference` plus private `proof_storage_key` (`payment-proofs/`).
 - `print_payment_refund_events` is the append-only audit log (`Requested`, `Cancelled`, `Approved`, `Rejected`, `Completed`, `ReceiptSent`).
