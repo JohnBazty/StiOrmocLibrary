@@ -124,7 +124,7 @@ export function validateCancellation(body: unknown) {
   return { reason: reason || 'Pending counter-claim request cancelled.' }
 }
 
-export type BorrowCartInput = { titleIds: number[]; requestId?: string }
+export type BorrowCartInput = { titleIds: number[]; copyByTitleId?: Record<number, number>; requestId?: string }
 
 export function validateBorrowCart(body: unknown): BorrowCartInput {
   const input = inputObject(body)
@@ -139,20 +139,45 @@ export function validateBorrowCart(body: unknown): BorrowCartInput {
       errors: { titleIds: 'A maximum of 50 books may be submitted at once.' },
     })
   }
+  const copyByTitleId: Record<number, number> = {}
   const titleIds = rawItems.map((item) => {
-    const value = item && typeof item === 'object'
-      ? (item as Record<string, unknown>).titleId ?? (item as Record<string, unknown>).title_id
-      : item
-    return positiveCirculationId(value, 'titleId')
+    if (item && typeof item === 'object') {
+      const record = item as Record<string, unknown>
+      const titleId = positiveCirculationId(record.titleId ?? record.title_id, 'titleId')
+      const physicalCopyId = optionalPositiveId(record.physicalCopyId ?? record.physical_copy_id, 'physicalCopyId')
+      if (physicalCopyId) copyByTitleId[titleId] = physicalCopyId
+      return titleId
+    }
+    return positiveCirculationId(item, 'titleId')
   })
   if (new Set(titleIds).size !== titleIds.length) {
     throw new HttpError(422, 'BORROW_CART_DUPLICATE_TITLE', 'The same book title cannot appear twice in one cart.', {
       errors: { titleIds: 'Remove duplicate book titles before submitting.' },
     })
   }
+  const rawCopySelections = input.copySelections ?? input.copy_selections
+  if (rawCopySelections !== undefined && rawCopySelections !== null) {
+    if (typeof rawCopySelections !== 'object' || Array.isArray(rawCopySelections)) {
+      throw new HttpError(422, 'BORROW_CART_VALIDATION_FAILED', 'copySelections must be an object mapping titleId to physicalCopyId.', {
+        errors: { copySelections: 'copySelections must map each titleId to a positive physicalCopyId.' },
+      })
+    }
+    const allowedTitles = new Set(titleIds)
+    for (const [rawTitleId, rawCopyId] of Object.entries(rawCopySelections as Record<string, unknown>)) {
+      if (rawCopyId === undefined || rawCopyId === null || rawCopyId === '') continue
+      const parsedTitleId = positiveCirculationId(rawTitleId, 'titleId')
+      const parsedCopyId = positiveCirculationId(rawCopyId, 'physicalCopyId')
+      if (allowedTitles.has(parsedTitleId)) copyByTitleId[parsedTitleId] = parsedCopyId
+    }
+  }
   const rawRequestId = input.requestId ?? input.request_id
   const requestId = typeof rawRequestId === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(rawRequestId.trim())
     ? rawRequestId.trim()
     : undefined
-  return requestId ? { titleIds, requestId } : { titleIds }
+  const hasCopySelections = Object.keys(copyByTitleId).length > 0
+  return {
+    titleIds,
+    ...(hasCopySelections ? { copyByTitleId } : {}),
+    ...(requestId ? { requestId } : {}),
+  }
 }

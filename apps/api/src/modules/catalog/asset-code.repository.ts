@@ -49,14 +49,14 @@ const COPY_FIELDS = `pc.physical_copy_id, pc.title_id, t.title,
 
 export async function findAdminAssetById(database: Pool, physicalCopyId: number) {
   const [rows] = await database.execute<RowDataPacket[]>(
-    `SELECT ${COPY_FIELDS}, pc.qr_code_data
+    `SELECT ${COPY_FIELDS}
        FROM physical_copies pc
        JOIN titles t ON t.title_id = pc.title_id AND t.record_type = 'Book'
       WHERE pc.physical_copy_id = ?
       LIMIT 1`,
     [physicalCopyId],
   )
-  return rows[0] ? mapAsset(rows[0], true) : null
+  return rows[0] ? mapAsset(rows[0], false) : null
 }
 
 export async function findCatalogAssetByBarcode(database: Pool, barcode: string) {

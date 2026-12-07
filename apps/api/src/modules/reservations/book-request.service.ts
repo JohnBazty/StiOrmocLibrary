@@ -227,7 +227,7 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
     try { await q.beginTransaction(); await lock(q); const result=await run(q); await q.commit(); return result }
     catch(e) { await q.rollback(); throw e } finally { q.release() }
   }
-  async function submit(q:PoolConnection,userId:number,titleId:number,key:string|null,kind:'Reservation'|'CartHandover'='Reservation') {
+  async function submit(q:PoolConnection,userId:number,titleId:number,key:string|null,kind:'Reservation'|'CartHandover'='Reservation',preferredCopyId:number|null=null) {
     const now=clock()
     if(key) {
       const [existing]=await q.execute<RowDataPacket[]>('SELECT reservation_id,book_title_id,request_kind FROM reservations WHERE user_id=? AND client_request_id=?',[userId,key])
@@ -269,6 +269,10 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
     const copies=await availableCopies(q,titleId)
     if(kind==='Reservation' && copies.length) throw fail('BOOK_AVAILABLE_USE_CART','This book has an available copy. Add it to your cart instead of reserving it.')
     if(kind==='CartHandover' && !copies.length) throw fail('BOOK_NO_LONGER_AVAILABLE',`${titles[0].title} has no available copy now. Your cart has been kept. Remove it from the cart and use Reserve book in the catalog to join its waiting list.`)
+    const chosenCopy = kind==='CartHandover'
+      ? (preferredCopyId ? copies.find((copy) => Number(copy.physical_copy_id) === preferredCopyId) ?? null : copies[0])
+      : null
+    if(kind==='CartHandover' && !chosenCopy) throw fail('COPY_NO_LONGER_AVAILABLE',`The selected copy of ${titles[0].title} is no longer available. Pick another available copy and try again.`)
     // A cart handover is held until the next closing time, then expires.
     let cartDeadline:Date|null=null
     if(kind==='CartHandover') {const hoursOpen=await loadOpeningHours(q,now);cartDeadline=nextCloseAfter(now,hoursOpen.schedule,hoursOpen.closedDates)}
@@ -276,12 +280,12 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
     const [insert]=await q.execute<ResultSetHeader>(`INSERT INTO reservations(user_id,material_id,book_title_id,borrowing_policy_version_id,
       queue_position,reservation_status,reserved_at,client_request_id,request_kind,accession_id,assigned_physical_copy_id,preparation_started_at,pickup_deadline)
       VALUES (?,?,?,?,?,?,(?::timestamptz AT TIME ZONE 'Asia/Manila'),?,?,?,?,?,(?::timestamptz AT TIME ZONE 'Asia/Manila'))`,
-      [userId,titles[0].material_id,titleId,policy.versionId,kind==='Reservation'?queue[0].position:1,kind==='Reservation'?'pending':'approved',now,key,kind,kind==='CartHandover'?copies[0].material_id:null,kind==='CartHandover'?copies[0].physical_copy_id:null,kind==='CartHandover'?now:null,cartDeadline])
+      [userId,titles[0].material_id,titleId,policy.versionId,kind==='Reservation'?queue[0].position:1,kind==='Reservation'?'pending':'approved',now,key,kind,chosenCopy?chosenCopy.material_id:null,chosenCopy?chosenCopy.physical_copy_id:null,kind==='CartHandover'?now:null,cartDeadline])
     const id=Number(insert.insertId)
     await recordRequestEvent(q,id,'received',now)
-    if(kind==='CartHandover') {
-      await q.execute("UPDATE physical_copies SET availability_status='Reserved',row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=?",[copies[0].physical_copy_id])
-      await q.execute("UPDATE materials SET availability_status='Reserved',updated_at=NOW() WHERE material_id=?",[copies[0].material_id])
+    if(kind==='CartHandover' && chosenCopy) {
+      await q.execute("UPDATE physical_copies SET availability_status='Reserved',row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=?",[chosenCopy.physical_copy_id])
+      await q.execute("UPDATE materials SET availability_status='Reserved',updated_at=NOW() WHERE material_id=?",[chosenCopy.material_id])
     }
     const r=await requestRow(q,id)
     if(kind==='Reservation') await recordRequestEvent(q,id,'waiting',now)
@@ -310,7 +314,7 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
         return result(await submit(q,positiveId(userId,'userId'),positiveId(r[0]?.title_id,'bookTitleId'),requestKey(input.requestId)))
       })
     },
-    async submitCart(accountId:unknown,titleIds:number[],keyValue:unknown) {
+    async submitCart(accountId:unknown,titleIds:number[],keyValue:unknown,copyByTitleId?:Record<number,number>) {
       const key=requestKey(keyValue)??randomUUID()
       return transaction(async q=> {
         const userId=await linkedUser(q,positiveId(accountId,'accountId'))
@@ -326,7 +330,8 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
           throw new HttpError(409,'REQUEST_KEY_REUSED','This confirmation ID belongs to a different selection of books.')
         const items=[]
         for(const titleId of sorted) {
-          const r=await submit(q,userId,titleId,`${key}_${titleId}`,'CartHandover')
+          const preferredCopyId=copyByTitleId?.[titleId] ?? null
+          const r=await submit(q,userId,titleId,`${key}_${titleId}`,'CartHandover',preferredCopyId)
           const [bt]=await q.execute<RowDataPacket[]>('SELECT transaction_id FROM borrow_transactions WHERE reservation_id=?',[r.reservation_id])
           items.push({...result(r),transactionId:bt[0]?.transaction_id??null,titleId,title:r.title,physicalCopyId:r.assigned_physical_copy_id??null})
         }

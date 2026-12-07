@@ -54,20 +54,22 @@ function authenticated(role: string) {
   }
 }
 
-test('Librarian barcode download returns a generated PNG attachment', async () => {
+test('Librarian book asset inspection omits QR data and barcode download returns a PNG attachment', async () => {
   const app = express()
   const assets = createAssetCodeController(createAssetCodeService(fakeDatabase()))
   const bulk = { addBulk: (_request: express.Request, response: express.Response) => response.status(501).end() }
   app.use('/api/v1/admin/books', authenticated('Librarian'), requireJwtRoles('Librarian'), createBulkBookRouter(bulk as never, assets))
+  const assetResponse = await request(app).get('/api/v1/admin/books/assets/21')
+  assert.equal(assetResponse.status, 200)
+  assert.match(assetResponse.body.data.barcodeImageData, /^data:image\/svg\+xml;base64,/)
+  assert.equal(Object.hasOwn(assetResponse.body.data, 'qrCodeData'), false)
+  assert.equal(Object.hasOwn(assetResponse.body.data, 'qr_code_data'), false)
+
   const response = await request(app).get('/api/v1/admin/books/assets/21/barcode.png')
   assert.equal(response.status, 200)
   assert.match(response.headers['content-type'], /^image\/png/)
   assert.match(response.headers['content-disposition'], /STI-ACC-2026-000142-barcode\.png/)
   assert.deepEqual([...response.body.subarray(0, 8)], [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-  const qrResponse = await request(app).get('/api/v1/admin/books/assets/21/qr.png')
-  assert.equal(qrResponse.status, 200)
-  assert.match(qrResponse.headers['content-type'], /^image\/png/)
-  assert.deepEqual([...qrResponse.body.subarray(0, 8)], [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 })
 
 test('Student cannot inspect or download administrative QR assets', async () => {

@@ -1,14 +1,92 @@
+import { useEffect, useState } from 'react'
 import { Button, LumoDialog } from '../../components/ui'
+import { fetchBookOverview } from './book-catalog-api'
+
+export type BorrowableCopyOption = {
+  copyId: number
+  accessionNumber: string
+  barcode: string
+  condition: string
+  shelf: string
+  deweyCode?: string | null
+}
 
 export function ConfirmBookActionDialog({
-  kind, title, onCancel, onConfirm,
+  kind,
+  title,
+  titleId,
+  availableCount,
+  availableCopies,
+  initialCopyId,
+  onCancel,
+  onConfirm,
 }: {
   kind: 'borrow' | 'reserve'
   title: string
+  titleId?: number
+  availableCount?: number
+  availableCopies?: BorrowableCopyOption[]
+  initialCopyId?: number | null
   onCancel: () => void
-  onConfirm: () => void
+  onConfirm: (selectedCopy?: BorrowableCopyOption | null) => void
 }) {
   const borrow = kind === 'borrow'
+  const [loadedCopies, setLoadedCopies] = useState<BorrowableCopyOption[]>(availableCopies ?? [])
+  const [loadingCopies, setLoadingCopies] = useState(false)
+
+  useEffect(() => {
+    if (availableCopies) {
+      setLoadedCopies(availableCopies)
+      return
+    }
+    if (!borrow || !titleId || (availableCount ?? 0) <= 1) {
+      setLoadedCopies([])
+      return
+    }
+    const controller = new AbortController()
+    setLoadingCopies(true)
+    fetchBookOverview(titleId, controller.signal)
+      .then((overview) => {
+        if (controller.signal.aborted) return
+        const available = (overview.copies ?? [])
+          .filter((copy) => copy.availability === 'Available')
+          .map((copy) => ({
+            copyId: copy.copyId,
+            accessionNumber: copy.accessionNumber,
+            barcode: copy.barcode,
+            condition: copy.condition,
+            shelf: copy.shelf,
+            deweyCode: copy.deweyCode ?? null,
+          }))
+        setLoadedCopies(available)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadedCopies([])
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingCopies(false)
+      })
+    return () => controller.abort()
+  }, [availableCopies, availableCount, borrow, titleId])
+
+  const [selectedCopyId, setSelectedCopyId] = useState<number | null>(
+    () => initialCopyId ?? availableCopies?.[0]?.copyId ?? null,
+  )
+
+  useEffect(() => {
+    if (!loadedCopies.length) {
+      setSelectedCopyId(null)
+      return
+    }
+    setSelectedCopyId((current) => {
+      if (current && loadedCopies.some((copy) => copy.copyId === current)) return current
+      if (initialCopyId && loadedCopies.some((copy) => copy.copyId === initialCopyId)) return initialCopyId
+      return loadedCopies[0].copyId
+    })
+  }, [loadedCopies, initialCopyId])
+
+  const selectedCopy = loadedCopies.find((copy) => copy.copyId === selectedCopyId) ?? loadedCopies[0] ?? null
+  const showCopyPicker = borrow && loadedCopies.length > 1
 
   return (
     <LumoDialog
@@ -26,7 +104,7 @@ export function ConfirmBookActionDialog({
           >
             Cancel
           </button>
-          <Button onClick={onConfirm}>
+          <Button disabled={loadingCopies} onClick={() => onConfirm(selectedCopy)}>
             {borrow ? 'Add to cart' : 'Reserve book'}
           </Button>
         </>
@@ -38,6 +116,51 @@ export function ConfirmBookActionDialog({
           ? 'This adds the book to your cart. It is not borrowed yet. Review your cart and send it to the desk. Staff confirm the loan when you collect the copy.'
           : 'No copy can be borrowed right now. This joins the waiting list. We will notify you when a copy is ready. The pickup time starts only after staff mark that copy ready.'}
       </p>
+      {borrow && loadingCopies ? (
+        <p className="mt-3 text-xs font-medium text-[var(--sl-text-muted)]">Loading available copies…</p>
+      ) : null}
+      {showCopyPicker ? (
+        <fieldset className="mt-4 space-y-2">
+          <legend className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
+            Choose a copy to borrow ({loadedCopies.length} available)
+          </legend>
+          <div className="max-h-52 space-y-2 overflow-y-auto pr-0.5">
+            {loadedCopies.map((copy) => {
+              const checked = copy.copyId === selectedCopy?.copyId
+              return (
+                <label
+                  key={copy.copyId}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-[8px] border p-2.5 text-xs transition-colors ${
+                    checked
+                      ? 'border-[#0b5ea2] bg-[#0b5ea2]/8 dark:border-sky-400 dark:bg-sky-500/15'
+                      : 'border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 hover:border-[var(--sl-border-strong)]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="borrow-copy-choice"
+                    checked={checked}
+                    onChange={() => setSelectedCopyId(copy.copyId)}
+                    className="mt-0.5 h-4 w-4 accent-[#0b5ea2]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold text-[var(--sl-text-header)]">
+                      {copy.accessionNumber}
+                    </span>
+                    <span className="block font-mono text-[11px] text-[var(--sl-text-muted)]">
+                      {copy.barcode}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-[var(--sl-text-secondary)]">
+                      {copy.condition} · {copy.shelf}
+                      {copy.deweyCode ? ` · Dewey ${copy.deweyCode}` : ''}
+                    </span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
+      ) : null}
     </LumoDialog>
   )
 }

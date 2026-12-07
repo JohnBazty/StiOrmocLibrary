@@ -56,8 +56,14 @@ export function BookCartDrawer({
     setReceipt(null)
     try {
       const targetIds = items.map((item) => item.titleId)
+      const copySelections: Record<number, number> = {}
+      for (const item of items) {
+        if (item.selectedCopyId) copySelections[item.titleId] = item.selectedCopyId
+      }
       requestKey.current ||= crypto.randomUUID()
-      const result = await submitBorrowRequest(targetIds, requestKey.current)
+      const result = Object.keys(copySelections).length
+        ? await submitBorrowRequest(targetIds, requestKey.current, copySelections)
+        : await submitBorrowRequest(targetIds, requestKey.current)
       requestKey.current = ''
       removeItems(targetIds)
       setReceipt(result)
@@ -156,6 +162,11 @@ export function BookCartDrawer({
                     <p className="truncate text-xs text-[var(--sl-text-secondary)]">{item.author}</p>
                     {item.isbn ? (
                       <p className="mt-0.5 text-[11px] text-[var(--sl-text-muted)]">ISBN {item.isbn}</p>
+                    ) : null}
+                    {item.selectedAccessionNumber ? (
+                      <p className="mt-1 inline-flex items-center rounded-full bg-[#0b5ea2]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0b5ea2] dark:bg-sky-500/15 dark:text-sky-300">
+                        Copy: {item.selectedAccessionNumber}
+                      </p>
                     ) : null}
                   </div>
                   <button

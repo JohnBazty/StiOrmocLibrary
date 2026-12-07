@@ -22,7 +22,7 @@ import { useBookCart } from './book-cart-store'
 import { validateBookCartAddition } from './book-cart'
 import { fetchCartState } from './book-cart-api'
 import { TitleAlreadyActiveDialog } from './TitleAlreadyActiveDialog'
-import { ConfirmBookActionDialog } from './ConfirmBookActionDialog'
+import { ConfirmBookActionDialog, type BorrowableCopyOption } from './ConfirmBookActionDialog'
 import { FlyToCartOverlay, triggerFlyToCart } from './FlyToCartAnimation'
 import { BookCartDrawer } from './BookCartDrawer'
 
@@ -130,8 +130,24 @@ export function BookCatalog() {
     if (await reservations.reserve(book)) setWaitingTitle(book.title)
   }
 
-  function addBook(book: CatalogRecord) {
-    selectBook({titleId:Number(book.id),title:book.title,author:book.author || 'Author not recorded',isbn:book.isbn ?? null,coverImagePath:book.coverImagePath ?? null,shelfLocation:null,callNumber:null,previewBarcode:null})
+  function addBook(book: CatalogRecord, chosenCopy?: BorrowableCopyOption | null) {
+    selectBook({
+      titleId: Number(book.id),
+      title: book.title,
+      author: book.author || 'Author not recorded',
+      isbn: book.isbn ?? null,
+      coverImagePath: book.coverImagePath ?? null,
+      shelfLocation: chosenCopy?.shelf ?? null,
+      callNumber: null,
+      previewBarcode: chosenCopy?.barcode ?? null,
+      ...(chosenCopy
+        ? {
+            selectedCopyId: chosenCopy.copyId,
+            selectedAccessionNumber: chosenCopy.accessionNumber,
+            selectedBarcode: chosenCopy.barcode,
+          }
+        : {}),
+    })
   }
 
   const atBorrowLimit = viewerReady && viewer.bookLimit !== null && viewer.activeBookCount >= viewer.bookLimit
@@ -220,7 +236,21 @@ export function BookCatalog() {
     <FlyToCartOverlay />
 
     {selectedTitleId !== null && <BookOverview scheduleOnOpen={!libraryClosed && params.get('schedule')==='1'} titleId={selectedTitleId} role={viewer.role} activeBookCount={viewerReady ? viewer.activeBookCount : 0} bookLimit={viewer.bookLimit} selectedBookCount={cart.length} alreadySelected={cartBooks.has(selectedTitleId)} alreadyReserved={reservations.reserved.has(selectedTitleId)} libraryClosed={libraryClosed} hasUnpaidFines={hasUnpaidFines} onAddToCart={selectBook} onReserve={book => void reserveBook(book)} requestDisabled={libraryClosed || hasUnpaidFines || reservations.pending.has(selectedTitleId)} onClose={closeBook} requestError={reservations.errors.get(selectedTitleId) ?? error} requestNotice={notice}/>}
-    {confirmBook ? <ConfirmBookActionDialog kind={confirmBook.kind} title={confirmBook.book.title} onCancel={() => setConfirmBook(null)} onConfirm={() => { const choice = confirmBook; setConfirmBook(null); if (choice.kind === 'borrow') addBook(choice.book); else void reserveBook({ titleId: Number(choice.book.id), title: choice.book.title }) }} /> : null}
+    {confirmBook ? (
+      <ConfirmBookActionDialog
+        kind={confirmBook.kind}
+        title={confirmBook.book.title}
+        titleId={Number(confirmBook.book.id)}
+        availableCount={Number(confirmBook.book.available)}
+        onCancel={() => setConfirmBook(null)}
+        onConfirm={(chosenCopy) => {
+          const choice = confirmBook
+          setConfirmBook(null)
+          if (choice.kind === 'borrow') addBook(choice.book, chosenCopy)
+          else void reserveBook({ titleId: Number(choice.book.id), title: choice.book.title })
+        }}
+      />
+    ) : null}
     {heldTitle ? <TitleAlreadyActiveDialog titles={[heldTitle]} onClose={() => setHeldTitle(null)} /> : null}
     {waitingTitle ? <LumoDialog size="sm" title="On the waiting list" onClose={() => setWaitingTitle(null)} footer={<Button onClick={() => setWaitingTitle(null)}>Done</Button>}><p className="text-sm text-[var(--sl-text)]">We will notify you when a copy of {waitingTitle} is ready.</p></LumoDialog> : null}
 

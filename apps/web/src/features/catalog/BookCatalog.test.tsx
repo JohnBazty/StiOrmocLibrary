@@ -226,3 +226,34 @@ it('does not offer scheduled borrowing for digital-only titles',async()=>{
   setup();await screen.findByRole('button',{name:'No copies available'})
   expect(screen.queryByRole('button',{name:'Schedule borrowing for Example book'})).toBeNull()
 })
+
+it('lets the borrower choose which available copy to borrow when multiple copies are available', async () => {
+  const multiOverview = {
+    ...overview,
+    availableCopiesCount: 2,
+    totalCopiesCount: 2,
+    copies: [
+      { copyId: 426, accessionNumber: 'STI-ACC-2026-000426', barcode: 'STIORMOC2026000426', availability: 'Available', condition: 'Good', shelf: 'SHELF 2B', deweyCode: '813.4' },
+      { copyId: 427, accessionNumber: 'STI-ACC-2026-000427', barcode: 'STIORMOC2026000427', availability: 'Available', condition: 'Good', shelf: 'SHELF 2B', deweyCode: '813.4' },
+    ],
+  }
+  vi.mocked(fetchBookOverview).mockResolvedValue(multiOverview as never)
+  setup('/student/library?titleId=42')
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByText(/Selected copy: STI-ACC-2026-000426/i)).toBeTruthy()
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Borrow book' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Add this book to your borrow cart?' })
+  expect(within(ask).getByText(/Choose a copy to borrow \(2 available\)/i)).toBeTruthy()
+  fireEvent.click(within(ask).getByLabelText(/STI-ACC-2026-000427/i))
+  fireEvent.click(within(ask).getByRole('button', { name: 'Add to cart' }))
+
+  expect(readBookCart()).toEqual([
+    expect.objectContaining({
+      titleId: 42,
+      selectedCopyId: 427,
+      selectedAccessionNumber: 'STI-ACC-2026-000427',
+      selectedBarcode: 'STIORMOC2026000427',
+    }),
+  ])
+})

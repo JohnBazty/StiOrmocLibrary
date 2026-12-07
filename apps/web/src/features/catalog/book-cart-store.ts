@@ -5,7 +5,11 @@ import { getCurrentClaims } from '../auth/auth-storage'
 const STORAGE_PREFIX = 'smartlib.book-cart.v1'
 const CHANGE_EVENT = 'smartlib:book-cart-change'
 
-export type BookCartItem = Pick<BookCatalogItem, 'titleId' | 'title' | 'author' | 'isbn' | 'shelfLocation' | 'callNumber' | 'previewBarcode' | 'coverImagePath'>
+export type BookCartItem = Pick<BookCatalogItem, 'titleId' | 'title' | 'author' | 'isbn' | 'shelfLocation' | 'callNumber' | 'previewBarcode' | 'coverImagePath'> & {
+  selectedCopyId?: number | null
+  selectedAccessionNumber?: string | null
+  selectedBarcode?: string | null
+}
 
 function storageKey() {
   const claims = getCurrentClaims()

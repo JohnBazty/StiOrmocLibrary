@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 're
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ThemeToggle } from '../theme/ThemeToggle'
 import { AuthMessage } from './AuthMessage'
-import { login, AuthenticationError, LoginCodeRequired, DeviceSwitchRequired, confirmDeviceSwitch, rememberedDeviceExpired, resumeDeviceSession, saveLogin, verifyLoginCode, resendLoginCode, type LoginChallenge, type LoginResult } from './auth-api'
+import { login, AuthenticationError, LoginCodeRequired, DeviceSwitchRequired, confirmDeviceSwitch, deviceLoginAvailable, rememberedDeviceExpired, resumeDeviceSession, saveLogin, verifyLoginCode, resendLoginCode, type LoginChallenge, type LoginResult } from './auth-api'
 import { getCurrentClaims, type AuthRole } from './auth-storage'
 import { catalogAuthLink, catalogLoginDestination } from '../catalog/catalog-login-continuation'
 import { useAuthPopupBusy } from './PublicAuthLayout'
@@ -31,6 +31,8 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
   const lastAutoCode = useRef('')
   useLayoutEffect(() => { if (popup && !challenge) schoolIdInput.current?.focus({ preventScroll: true }) }, [popup, challenge])
   useEffect(() => { if (popup && challenge) codeInput.current?.focus({ preventScroll: true }) }, [popup, challenge])
+  const [deviceAvailable, setDeviceAvailable] = useState(false)
+  const [remember, setRemember] = useState(false)
   const [switchToken, setSwitchToken] = useState('')
   const [code, setCode] = useState('')
   const [resendAt, setResendAt] = useState(0)
@@ -44,6 +46,11 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
   const [messageError, setMessageError] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
   useAuthPopupBusy(busy)
+  useEffect(() => {
+    const controller = new AbortController()
+    deviceLoginAvailable(controller.signal).then(setDeviceAvailable).catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     const claims = getCurrentClaims()
@@ -137,7 +144,7 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
 
     setBusy(true); setErrors({}); setMessage(''); setMessageError(true)
     try {
-      finish(await login(normalizedSchoolId, password, 'user'))
+      finish(await login(normalizedSchoolId, password, 'user', remember))
     } catch (error) {
       if (error instanceof LoginCodeRequired) { lastAutoCode.current = ''; setChallenge(error.challenge); setPassword(''); setCode(''); setResendAt(Date.now() + 60_000); return }
       handleSignInError(error, 'Unable to sign in right now.')
@@ -171,6 +178,7 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
             <label className="block"><span className="text-sm font-bold text-[#0b5ea2]">Student ID / Faculty ID</span><span className="relative mt-2 block"><IdCard className="absolute left-4 top-1/2 -translate-y-1/2 text-[#0b5ea2]/50" size={18} /><input ref={schoolIdInput} aria-invalid={Boolean(errors.school_id)} aria-describedby={errors.school_id ? 'login-school_id-error' : undefined} autoComplete="off" autoFocus={!popup} value={schoolId} onChange={(event) => setSchoolId(event.target.value)} placeholder="Enter your Student or Faculty ID" className="h-13 w-full rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] pl-12 pr-4 text-sm uppercase text-[#0b5ea2] outline-none transition placeholder:normal-case placeholder:text-[#0b5ea2]/40 focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/10" /></span>{errors.school_id ? <span id="login-school_id-error" className="field-error mt-2 block text-xs font-bold">{errors.school_id}</span> : null}</label>
             <label className="block"><span className="text-sm font-bold text-[#0b5ea2]">Password</span><span className="relative mt-2 block"><LockKeyhole className="absolute left-4 top-1/2 -translate-y-1/2 text-[#0b5ea2]/50" size={18} /><input type={showPassword ? 'text' : 'password'} aria-invalid={Boolean(errors.password)} aria-describedby={errors.password ? 'login-password-error' : undefined} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" className="h-13 w-full rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] pl-12 pr-12 text-sm text-[#0b5ea2] outline-none transition placeholder:text-[#0b5ea2]/40 focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/10" /><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[#0b5ea2]/60 hover:bg-[#0b5ea2]/5">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span>{errors.password ? <span id="login-password-error" className="field-error mt-2 block text-xs font-bold">{errors.password}</span> : null}</label>
             {!popup && <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-[#0b5ea2]/70"><input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} className="h-4 w-4 accent-[#0b5ea2]" />Show password</label>}
+            {deviceAvailable && <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm"><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[#0b5ea2]" /><span><span className="block font-bold">Remember this device for 7 days</span><span className="block opacity-75">Use this only on your personal phone or computer.</span></span></label>}
             <button disabled={busy} className="flex h-13 w-full items-center justify-center rounded-xl bg-[#0b5ea2] px-5 text-sm font-black text-[#FFFFFF] shadow-lg shadow-[#0b5ea2]/15 transition hover:bg-[#0b5ea2]/90 disabled:cursor-wait disabled:opacity-60">{busy ? 'Verifying account…' : 'Log In'}</button>
           </form>}
           <p className="mt-5 text-right"><Link to="/forgot-password" onClick={event => { if (busy) event.preventDefault() }} className="text-sm font-bold text-[#0b5ea2] underline">Forgot Password?</Link></p>

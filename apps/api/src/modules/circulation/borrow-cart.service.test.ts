@@ -18,6 +18,7 @@ function cartPool(role: 'Student' | 'Faculty', activeCount: number, firstConditi
   const state = { commits: 0, rollbacks: 0, inserts: 0, copiesReserved: 0, materialsReserved: 0, adminAlerts: 0 }
   const copies = [
     { title_id: 10, title: 'Database Systems', physical_copy_id: 100, material_id: 200, accession_number: 'ACC-100', barcode: 'BC-100', condition_status: firstCondition, availability_status: 'Available', lifecycle_status: 'Active', material_type: 'Book' },
+    { title_id: 10, title: 'Database Systems', physical_copy_id: 102, material_id: 202, accession_number: 'ACC-102', barcode: 'BC-102', condition_status: firstCondition, availability_status: 'Available', lifecycle_status: 'Active', material_type: 'Book' },
     { title_id: 11, title: 'Computer Networks', physical_copy_id: 101, material_id: 201, accession_number: 'ACC-101', barcode: 'BC-101', condition_status: 'Fair', availability_status: 'Available', lifecycle_status: 'Active', material_type: 'Book' },
   ]
   const requests = new Map<number, Record<string, unknown>>()
@@ -39,7 +40,7 @@ function cartPool(role: 'Student' | 'Faculty', activeCount: number, firstConditi
       if (sql.includes('UPDATE reservations SET reservation_status=')) { waitingAssigned = true; return [{ affectedRows: 1 }] }
       if (sql.includes('INSERT INTO reservations(')) {
         const id = 500 + ++state.inserts
-        const copy = copies.find(item => item.title_id === values[2])!
+        const copy = copies.find(item => item.physical_copy_id === values[10]) ?? copies.find(item => item.title_id === values[2])!
         requests.set(id, { ...copy, reservation_id: id, user_id: 7, request_kind: 'CartHandover', reservation_status: 'approved', assigned_physical_copy_id: copy.physical_copy_id })
         return [{ insertId: id, affectedRows: 1 }]
       }
@@ -115,5 +116,30 @@ test('an active title waitlist blocks a later online cart before a pending claim
   )
   assert.equal(state.inserts, 0)
   assert.equal(state.commits, 0)
+  assert.equal(state.rollbacks, 1)
+})
+
+test('borrower can choose a specific available copy when multiple copies exist', async () => {
+  const { state, database } = cartPool('Student', 0)
+  const result = await createCirculationService(database).submitBorrowRequest(9, {
+    title_ids: [10],
+    copy_selections: { 10: 102 },
+  })
+  assert.equal(result.items.length, 1)
+  assert.equal(result.items[0].physicalCopyId, 102)
+  assert.equal(state.copiesReserved, 1)
+  assert.equal(state.commits, 1)
+})
+
+test('rejects with COPY_NO_LONGER_AVAILABLE when the chosen copy is not available', async () => {
+  const { state, database } = cartPool('Student', 0)
+  await assert.rejects(
+    createCirculationService(database).submitBorrowRequest(9, {
+      title_ids: [10],
+      copy_selections: { 10: 999 },
+    }),
+    (error: unknown) => error instanceof HttpError && error.status === 422 && error.code === 'COPY_NO_LONGER_AVAILABLE',
+  )
+  assert.equal(state.inserts, 0)
   assert.equal(state.rollbacks, 1)
 })

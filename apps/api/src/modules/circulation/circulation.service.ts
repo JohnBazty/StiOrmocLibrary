@@ -377,7 +377,8 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       const accountId = positiveCirculationId(accountIdValue, 'accountId')
       const input = validateBorrowCart(body)
       return createBookRequestService(database,clock).submitCart(accountId,input.titleIds,
-        input.requestId ?? (body && typeof body==='object' ? (body as Record<string,unknown>).requestId : undefined))
+        input.requestId ?? (body && typeof body==='object' ? (body as Record<string,unknown>).requestId : undefined),
+        input.copyByTitleId)
     },
 
     async cancelRequest(actorValue: unknown, transactionIdValue: unknown, body: unknown) {

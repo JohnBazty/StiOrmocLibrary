@@ -1,7 +1,7 @@
 import type { Pool } from '../../config/db.js'
 import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
-import { renderBarcodePng, renderBookLabel, renderQrPng } from './book-label.renderer.ts'
+import { renderBarcodePng, renderBookBarcodeLabel, renderBookLabel, renderQrPng } from './book-label.renderer.ts'
 import { findAdminAssetById, findAdminResearchAssetById, findCatalogAssetByBarcode } from './asset-code.repository.ts'
 
 function positiveId(value: unknown) {
@@ -29,10 +29,9 @@ export function createAssetCodeService(database: Pool = db) {
   async function adminAsset(id: unknown) {
     const asset = await findAdminAssetById(database, positiveId(id))
     if (!asset) throw new HttpError(404, 'BOOK_ASSET_NOT_FOUND', 'The requested physical book copy was not found.')
-    const rendered = await renderBookLabel(trackingPayload(asset))
+    const rendered = await renderBookBarcodeLabel(trackingPayload(asset))
     return {
       ...asset,
-      qrCodeData: asset.qrCodeData?.startsWith('data:image/png;base64,') ? asset.qrCodeData : rendered.qrCodeData,
       barcodeImageData: rendered.barcodeImageData,
     }
   }
@@ -54,7 +53,7 @@ export function createAssetCodeService(database: Pool = db) {
     async catalogAsset(barcodeInput: unknown) {
       const asset = await findCatalogAssetByBarcode(database, normalizeAssetBarcode(barcodeInput))
       if (!asset) throw new HttpError(404, 'BOOK_ASSET_NOT_FOUND', 'The requested physical book copy was not found.')
-      const rendered = await renderBookLabel(trackingPayload(asset))
+      const rendered = await renderBookBarcodeLabel(trackingPayload(asset))
       return {
         physicalCopyId: asset.physicalCopyId,
         titleId: asset.titleId,

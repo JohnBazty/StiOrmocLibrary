@@ -19,8 +19,9 @@ export async function fetchCartState():Promise<{activeTitleIds:number[];outstand
   return payload.data
 }
 
-export async function submitBorrowRequest(titleIds: number[],requestId?:string) {
+export async function submitBorrowRequest(titleIds: number[], requestId?: string, copySelections?: Record<number, number>) {
   const token = getCsrfToken()
+  const hasCopySelections = Boolean(copySelections && Object.keys(copySelections).length > 0)
   const response = await fetch('/api/v1/borrow/submit-request', {
     method: 'POST',
     credentials: 'include',
@@ -29,7 +30,11 @@ export async function submitBorrowRequest(titleIds: number[],requestId?:string) 
       'Content-Type': 'application/json',
       ...(token ? { 'X-CSRF-Token': token } : {}),
     },
-    body: JSON.stringify({ title_ids: titleIds,requestId }),
+    body: JSON.stringify({
+      title_ids: titleIds,
+      requestId,
+      ...(hasCopySelections ? { copy_selections: copySelections } : {}),
+    }),
   })
   const payload = await response.json().catch(() => null) as {
     success?: boolean; code?: string; message?: string; details?: unknown; data?: BorrowRequestReceipt

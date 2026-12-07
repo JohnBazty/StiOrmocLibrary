@@ -17,7 +17,6 @@ import { clean, holdingsFields, holdingsIdentity, holdingsMappingIdentity, ident
 import { parseImportDate, retainImportCorrections, type ImportReferences } from './holdings-cleanup.ts'
 import { insertAuthors, insertLegacyBookMaterial, insertPhysicalCopy, insertTitle } from './catalog.repository.ts'
 import { lockCategoryShelf, reserveBarcodeSequence } from './bulk-book.repository.ts'
-import { renderBookLabel } from './book-label.renderer.ts'
 
 const fail=(message:string,status=422)=>new HttpError(status,'CATALOG_REVIEW_REQUIRED',message)
 const id=(value:unknown)=>{const n=positiveId(value);if(!n)throw fail('Choose a valid record.');return n}
@@ -241,7 +240,7 @@ export async function commitImport(value:unknown,actor:number){
      if((await rows(c,'SELECT 1 FROM physical_copies WHERE barcode=? OR accession_number=? UNION SELECT 1 FROM research_inventory WHERE barcode=? OR accession_number=? UNION SELECT 1 FROM materials WHERE barcode=? LIMIT 1',[barcode,accession,barcode,accession,barcode])).length)throw fail('An accession or barcode already exists. Correct the row before retrying.')
      const copy={barcode,accessionNumber:accession,shelfLocation:placement!.shelfLocation,shelfColumn:placement!.shelfColumn,shelfRow:placement!.shelfRow,conditionStatus:index<missing?'Lost':'Good',legacyMaterialId:null as number|null}
      copy.legacyMaterialId=Number(await insertLegacyBookMaterial(c,{title:canonical.title,authors:[canonical.author],isbn:canonical.isbn,categoryId:canonical.category_id,publicationYear:canonical.publication_year,publisher:null,callNumber:null,copy}))
-     const copyId=Number(await insertPhysicalCopy(c,titleId,copy)),label=await renderBookLabel({title_id:titleId,barcode,accession_number:accession});await c.execute('UPDATE physical_copies SET qr_code_data=?,availability_status=? WHERE physical_copy_id=?',[label.qrCodeData,index<missing?'Unavailable':'Available',copyId])
+     const copyId=Number(await insertPhysicalCopy(c,titleId,copy));await c.execute('UPDATE physical_copies SET qr_code_data=NULL,availability_status=? WHERE physical_copy_id=?',[index<missing?'Unavailable':'Available',copyId])
      if(data.fundSource||data.fundDetail||data.costPhp||data.receivedOn){const parsedCost=data.costPhp&&/^\d+(?:\.\d{1,2})?$/.test(data.costPhp)?Number(data.costPhp):null,parsedDate=parseImportDate(data.receivedOn);await c.execute('UPDATE physical_copies SET fund_source=COALESCE(?,fund_source),fund_detail=COALESCE(?,fund_detail),cost_php=COALESCE(?,cost_php),acquired_at=COALESCE(?,acquired_at) WHERE physical_copy_id=?',[data.fundSource||null,data.fundDetail||null,parsedCost,parsedDate,copyId])}
      copyIds.push(copyId)
     }

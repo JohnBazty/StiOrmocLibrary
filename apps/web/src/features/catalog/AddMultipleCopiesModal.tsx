@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, ImagePlus, Plus, QrCode, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ImagePlus, Plus, ScanBarcode, X } from 'lucide-react'
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { FieldTooltip } from '../../components/ui'
@@ -24,6 +24,35 @@ const labelClass = 'mb-1.5 block text-xs font-bold uppercase tracking-wide text-
 /** Same list as the API's FUND_SOURCES (bulk-book.validation.ts). */
 const FUND_SOURCES = ['Purchase', 'Donation', 'Government grant', 'Other']
 
+function normalizeTitleLookupText(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function mainTitlePart(value: string) {
+  return normalizeTitleLookupText(value.split(/[:—]|\s-\s/)[0] ?? '')
+}
+
+function findBestTitleMatch(candidates: TitleCandidate[], queryTitle: string): TitleCandidate | undefined {
+  const normalizedQuery = normalizeTitleLookupText(queryTitle)
+  if (!normalizedQuery || !candidates.length) return undefined
+  const exact = candidates.find((candidate) => normalizeTitleLookupText(candidate.title) === normalizedQuery)
+  if (exact) return exact
+  const mainMatch = candidates.find((candidate) => mainTitlePart(candidate.title) === normalizedQuery)
+  if (mainMatch) return mainMatch
+  const prefixMatch = candidates.find((candidate) => {
+    const candidateTitle = normalizeTitleLookupText(candidate.title)
+    const candidateMain = mainTitlePart(candidate.title)
+    return candidateTitle.startsWith(normalizedQuery) || (candidateMain.length >= 3 && normalizedQuery.startsWith(candidateMain))
+  })
+  if (prefixMatch) return prefixMatch
+  const queryWords = normalizedQuery.split(' ').filter((word) => word.length >= 2)
+  if (!queryWords.length) return undefined
+  return candidates.find((candidate) => {
+    const candidateTitle = normalizeTitleLookupText(candidate.title)
+    return queryWords.every((word) => candidateTitle.includes(word))
+  })
+}
+
 function Field({
   label,
   name,
@@ -33,6 +62,7 @@ function Field({
   onChange,
   list,
   placeholder,
+  readOnly,
 }: {
   label: string
   name: string
@@ -42,23 +72,34 @@ function Field({
   onChange?: (value: string) => void
   list?: string
   placeholder?: string
+  readOnly?: boolean
 }) {
   return (
     <label>
       <span className={labelClass}>
         {label}
         {required ? ' *' : ''}
+        {readOnly ? (
+          <span className="ml-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#0b5ea2] dark:bg-sky-900/40 dark:text-sky-300">
+            Auto-filled
+          </span>
+        ) : null}
         {tooltip ? <FieldTooltip text={tooltip} label={`${label} help`} /> : null}
       </span>
       <input
         name={name}
         required={required}
         value={value}
-        list={list}
+        list={readOnly ? undefined : list}
         placeholder={placeholder}
+        readOnly={readOnly}
         autoComplete={list ? 'off' : undefined}
-        onChange={onChange ? (event) => onChange(event.target.value) : undefined}
-        className={fieldClass}
+        onChange={onChange ? (event) => { if (!readOnly) onChange(event.target.value) } : undefined}
+        className={`${fieldClass} ${
+          readOnly
+            ? 'cursor-not-allowed bg-slate-100 text-slate-700 focus:border-slate-300 focus:ring-0 dark:bg-slate-800/80 dark:text-slate-300'
+            : ''
+        }`}
       />
     </label>
   )
@@ -194,6 +235,11 @@ export function AddMultipleCopiesModal({
   }, [])
 
   const [metadata, setMetadata] = useState({ title: '', author: '', publisher: '', publicationYear: '', abstract: '' })
+  const metadataRef = useRef(metadata)
+  metadataRef.current = metadata
+  const [autoFilledFields, setAutoFilledFields] = useState<
+    Partial<Record<'author' | 'publisher' | 'publicationYear' | 'abstract', boolean>>
+  >({})
   const [titleCandidates, setTitleCandidates] = useState<TitleCandidate[]>([])
   const [titleLookupBusy, setTitleLookupBusy] = useState(false)
   const lastTitleQuery = useRef('')
@@ -218,12 +264,28 @@ export function AddMultipleCopiesModal({
   }>({ state: 'idle', message: '' })
   const lookupAbort = useRef<AbortController | null>(null)
   const lastLookup = useRef('')
+  const isbnSource = useRef<'none' | 'manual' | 'title'>('none')
+  const linkedLookup = useRef<{ isbn: string; title: string } | null>(null)
+  const clearAutoCoverIfAttached = useCallback(() => {
+    coverAbort.current?.abort()
+    coverRequest.current += 1
+    coverInFlight.current = ''
+    setCoverBusy(false)
+    setCoverNotice('')
+    if (coverSource.current === 'auto') {
+      coverSource.current = 'none'
+      setAutoCover(false)
+      setCoverFile(null)
+      if (coverInput.current) coverInput.current.value = ''
+    }
+  }, [])
   // Values the ISBN lookup wrote. Only these are replaced or cleared when the ISBN changes;
   // anything the librarian typed is kept.
   const autoFilled = useRef<Partial<Record<keyof typeof metadata, string>>>({})
   const clearAutoFilled = useCallback(() => {
     const filled = autoFilled.current
     autoFilled.current = {}
+    setAutoFilledFields({})
     if (!Object.keys(filled).length) return
     setMetadata((current) => {
       const next = { ...current }
@@ -241,18 +303,23 @@ export function AddMultipleCopiesModal({
       abstract: result.abstract?.trim() || undefined,
     }
     const previous = autoFilled.current
+    const current = metadataRef.current
     const written: Partial<Record<keyof typeof metadata, string>> = {}
-    setMetadata((current) => {
-      const next = { ...current }
-      for (const field of Object.keys(next) as Array<keyof typeof metadata>) {
-        const wasAuto = previous[field] !== undefined && current[field] === previous[field]
-        if (!wasAuto && current[field].trim()) continue
-        next[field] = found[field] ?? (wasAuto ? '' : current[field])
-        if (found[field]) written[field] = found[field]
-      }
-      return next
-    })
+    const next = { ...current }
+    for (const field of Object.keys(next) as Array<keyof typeof metadata>) {
+      const wasAuto = previous[field] !== undefined && current[field] === previous[field]
+      if (!wasAuto && current[field].trim()) continue
+      next[field] = found[field] ?? (wasAuto ? '' : current[field])
+      if (found[field]) written[field] = found[field]
+    }
     autoFilled.current = written
+    setMetadata(next)
+    setAutoFilledFields({
+      author: Boolean(written.author),
+      publisher: Boolean(written.publisher),
+      publicationYear: Boolean(written.publicationYear),
+      abstract: Boolean(written.abstract),
+    })
   }, [])
   const liveIsbnError = useMemo(() => isbnInputError(isbn), [isbn])
 
@@ -290,6 +357,7 @@ export function AddMultipleCopiesModal({
               ? 'Google Books'
               : 'Open Library'
         applyLookup(result)
+        linkedLookup.current = { isbn: normalized, title: result.title?.trim() || '' }
         setLookupStatus({
           state: 'found',
           message: `Book details filled from ${source}. Check them before saving.`,
@@ -315,8 +383,10 @@ export function AddMultipleCopiesModal({
     if (!isbn || liveIsbnError) {
       lookupAbort.current?.abort()
       lastLookup.current = ''
-      clearAutoFilled()
-      setLookupStatus({ state: 'idle', message: '' })
+      if (isbnSource.current === 'manual') {
+        clearAutoFilled()
+        setLookupStatus({ state: 'idle', message: '' })
+      }
       return
     }
     const timer = window.setTimeout(() => {
@@ -325,9 +395,9 @@ export function AddMultipleCopiesModal({
     return () => window.clearTimeout(timer)
   }, [isbn, liveIsbnError, lookupIsbn, clearAutoFilled])
 
-  // Auto-populate related fields when entering a Title (or Author) without an ISBN lookup already active.
+  // Auto-populate related fields when entering a Title (or Author) without a manual ISBN lookup active.
   useEffect(() => {
-    if (normalizeIsbnInput(isbn) && !liveIsbnError) {
+    if (isbnSource.current === 'manual' && normalizeIsbnInput(isbn) && !liveIsbnError) {
       setTitleCandidates([])
       return
     }
@@ -350,17 +420,27 @@ export function AddMultipleCopiesModal({
         if (!active) return
         const matches = (res?.candidates ?? []).slice(0, 5)
         setTitleCandidates(matches)
-        // If there is an exact title match and author/publisher/year/abstract are still blank, auto-fill them.
-        const exact = matches.find((c) => qTitle && c.title.trim().toLowerCase() === qTitle.toLowerCase())
-        if (exact) {
-          applyLookup(exact)
-          if (exact.isbn && !normalizeIsbnInput(isbn)) {
-            lastLookup.current = exact.isbn
-            setIsbn(exact.isbn)
-            void attachLookupCover(exact.isbn)
+        const best = findBestTitleMatch(matches, qTitle)
+        if (best) {
+          lastTitleQuery.current = `${qTitle}|${best.author?.trim() || qAuthor}`
+          applyLookup(best)
+          const normalizedBestIsbn = best.isbn ? normalizeIsbnInput(best.isbn) : ''
+          if (normalizedBestIsbn && isbnSource.current !== 'manual') {
+            isbnSource.current = 'title'
+            lastLookup.current = normalizedBestIsbn
+            setIsbn(normalizedBestIsbn)
+            void attachLookupCover(normalizedBestIsbn)
+          } else if (!normalizedBestIsbn && isbnSource.current === 'title') {
+            isbnSource.current = 'none'
+            lastLookup.current = ''
+            setIsbn('')
           }
-          if (exact.subjects?.length) setSubjects(exact.subjects)
-          setLookupStatus({ state: 'found', message: `Book details auto-populated from ${res.source === 'google_books' ? 'Google Books' : 'Open Library'}. Review before saving.` })
+          linkedLookup.current = { isbn: normalizedBestIsbn, title: qTitle }
+          if (best.subjects?.length) setSubjects(best.subjects)
+          setLookupStatus({
+            state: 'found',
+            message: `Book details auto-populated from ${res.source === 'google_books' ? 'Google Books' : 'Open Library'}. Review before saving.`,
+          })
         }
       } catch {
         if (active) setTitleCandidates([])
@@ -375,15 +455,94 @@ export function AddMultipleCopiesModal({
   }, [metadata.title, metadata.author, isbn, liveIsbnError, applyLookup, attachLookupCover])
 
   function pickTitleCandidate(candidate: TitleCandidate) {
+    const nextTitle = candidate.title.trim()
+    const nextAuthor = candidate.author.trim()
+    const normalizedCandidateIsbn = candidate.isbn ? normalizeIsbnInput(candidate.isbn) : ''
+    lastTitleQuery.current = `${nextTitle}|${nextAuthor}`
     applyLookup(candidate)
-    if (candidate.isbn) {
-      lastLookup.current = candidate.isbn
-      setIsbn(candidate.isbn)
-      void attachLookupCover(candidate.isbn)
+    if (nextTitle) {
+      setMetadata((current) => ({ ...current, title: nextTitle }))
+      autoFilled.current = { ...autoFilled.current, title: nextTitle }
     }
+    if (normalizedCandidateIsbn) {
+      isbnSource.current = 'title'
+      lastLookup.current = normalizedCandidateIsbn
+      setIsbn(normalizedCandidateIsbn)
+      void attachLookupCover(normalizedCandidateIsbn)
+    } else if (isbnSource.current === 'title') {
+      isbnSource.current = 'none'
+      lastLookup.current = ''
+      setIsbn('')
+    }
+    linkedLookup.current = { isbn: normalizedCandidateIsbn, title: nextTitle }
     if (candidate.subjects?.length) setSubjects(candidate.subjects)
     setTitleCandidates([])
     setLookupStatus({ state: 'found', message: 'Book details filled from the selected API match. Check them before saving.' })
+  }
+
+  function handleIsbnChange(rawValue: string) {
+    const trimmed = rawValue.trim()
+    const normalized = normalizeIsbnInput(rawValue)
+    const wasFilled = Boolean(isbn.trim())
+    setIsbn(rawValue)
+    lookupAbort.current?.abort()
+    coverAbort.current?.abort()
+    coverRequest.current++
+    coverInFlight.current = ''
+    setCoverBusy(false)
+    setCoverNotice('')
+    if (coverSource.current === 'auto') clearCover()
+    if (normalized !== currentIsbn.current) coverSuppressed.current = ''
+    if (normalized !== lastLookup.current) lastLookup.current = ''
+    setErrors((current) => {
+      const next = { ...current }
+      delete next.isbn
+      return next
+    })
+    if (!trimmed) {
+      const hadLinkedLookup = linkedLookup.current
+      const wasTitleFilledIsbn = isbnSource.current === 'title'
+      isbnSource.current = 'none'
+      linkedLookup.current = null
+      existingCatalogIsbn.current = ''
+      lastTitleQuery.current = ''
+      setTitleCandidates([])
+      setSubjects([])
+      setLookupStatus({ state: 'idle', message: '' })
+      if (wasFilled) {
+        clearAutoFilled()
+        if (hadLinkedLookup || wasTitleFilledIsbn) {
+          setMetadata((current) => (current.title ? { ...current, title: '' } : current))
+        }
+      }
+      return
+    }
+    isbnSource.current = 'manual'
+  }
+
+  function handleTitleChange(nextTitle: string) {
+    const wasFilled = Boolean(metadata.title.trim())
+    const isNowEmpty = !nextTitle.trim()
+    if (wasFilled && isNowEmpty) {
+      const shouldClearIsbn = Boolean(linkedLookup.current || isbnSource.current === 'title' || normalizeIsbnInput(isbn))
+      lookupAbort.current?.abort()
+      linkedLookup.current = null
+      lastTitleQuery.current = ''
+      existingCatalogIsbn.current = ''
+      setTitleCandidates([])
+      setSubjects([])
+      setLookupStatus({ state: 'idle', message: '' })
+      clearAutoCoverIfAttached()
+      clearAutoFilled()
+      setMetadata((current) => ({ ...current, title: '' }))
+      if (shouldClearIsbn) {
+        isbnSource.current = 'none'
+        lastLookup.current = ''
+        setIsbn('')
+      }
+      return
+    }
+    setMetadata((current) => ({ ...current, title: nextTitle }))
   }
 
   useEffect(() => {
@@ -645,7 +804,7 @@ export function AddMultipleCopiesModal({
                       1. Auto-populated book details
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Enter an officially assigned ISBN to auto-populate Title, Author, Publisher, and Publication year, or enter them manually.
+                      Enter an officially assigned ISBN or Title to auto-populate the other book details from the API, or enter them manually.
                     </p>
                   </div>
                   <span className="rounded-full bg-[#0b5ea2]/10 px-2.5 py-1 text-[11px] font-bold text-[#0b5ea2] dark:bg-sky-500/20 dark:text-sky-300">
@@ -675,23 +834,7 @@ export function AddMultipleCopiesModal({
                       autoComplete="off"
                       aria-invalid={Boolean(liveIsbnError || errors.isbn)}
                       aria-describedby="isbn-feedback isbn-lookup-feedback"
-                      onChange={(event) => {
-                        setIsbn(event.target.value)
-                        lookupAbort.current?.abort()
-                        coverAbort.current?.abort()
-                        coverRequest.current++
-                        coverInFlight.current = ''
-                        setCoverBusy(false)
-                        setCoverNotice('')
-                        if (coverSource.current === 'auto') clearCover()
-                        if (normalizeIsbnInput(event.target.value) !== currentIsbn.current) coverSuppressed.current = ''
-                        if (normalizeIsbnInput(event.target.value) !== lastLookup.current) lastLookup.current = ''
-                        setErrors((current) => {
-                          const next = { ...current }
-                          delete next.isbn
-                          return next
-                        })
-                      }}
+                      onChange={(event) => handleIsbnChange(event.target.value)}
                       onBlur={() => {
                         const normalized = normalizeIsbnInput(isbn)
                         setIsbn(normalized)
@@ -754,7 +897,7 @@ export function AddMultipleCopiesModal({
                       list="title-predictions"
                       placeholder="e.g. Clean Code"
                       value={metadata.title}
-                      onChange={(title) => setMetadata((current) => ({ ...current, title }))}
+                      onChange={handleTitleChange}
                     />
                     {isDuplicateTitleInCatalog ? (
                       <p role="alert" className="mt-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
@@ -770,6 +913,7 @@ export function AddMultipleCopiesModal({
                     list="author-predictions"
                     placeholder="e.g. Robert C. Martin"
                     value={metadata.author}
+                    readOnly={Boolean(autoFilledFields.author)}
                     onChange={(author) => setMetadata((current) => ({ ...current, author }))}
                   />
                   <Field
@@ -778,6 +922,7 @@ export function AddMultipleCopiesModal({
                     tooltip="Publishing house printed on the copyright page. Auto-filled from ISBN lookup when available."
                     placeholder="e.g. Prentice Hall"
                     value={metadata.publisher}
+                    readOnly={Boolean(autoFilledFields.publisher)}
                     onChange={(publisher) => setMetadata((current) => ({ ...current, publisher }))}
                   />
                   <Field
@@ -786,6 +931,7 @@ export function AddMultipleCopiesModal({
                     tooltip="4-digit year the edition was published (e.g. 2008)."
                     placeholder="e.g. 2008"
                     value={metadata.publicationYear}
+                    readOnly={Boolean(autoFilledFields.publicationYear)}
                     onChange={(publicationYear) => setMetadata((current) => ({ ...current, publicationYear }))}
                   />
                   {titleLookupBusy ? (
@@ -823,16 +969,28 @@ export function AddMultipleCopiesModal({
                   <label className="sm:col-span-2">
                     <span className={labelClass}>
                       Abstract / Synopsis
+                      {autoFilledFields.abstract ? (
+                        <span className="ml-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#0b5ea2] dark:bg-sky-900/40 dark:text-sky-300">
+                          Auto-filled
+                        </span>
+                      ) : null}
                       <FieldTooltip label="Abstract help" text="Short summary of the book, auto-populated from the API when available and shown in Book Details." />
                     </span>
                     <textarea
                       name="abstract"
                       rows={3}
                       maxLength={5000}
+                      readOnly={Boolean(autoFilledFields.abstract)}
                       placeholder="Auto-populated from book lookup when available, or enter a short abstract"
                       value={metadata.abstract}
-                      onChange={(event) => setMetadata((current) => ({ ...current, abstract: event.target.value }))}
-                      className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 outline-none focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      onChange={(event) => {
+                        if (!autoFilledFields.abstract) setMetadata((current) => ({ ...current, abstract: event.target.value }))
+                      }}
+                      className={`w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 outline-none focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${
+                        autoFilledFields.abstract
+                          ? 'cursor-not-allowed bg-slate-100 text-slate-700 focus:border-slate-300 focus:ring-0 dark:bg-slate-800/80 dark:text-slate-300'
+                          : ''
+                      }`}
                     />
                   </label>
                 </div>
@@ -1193,9 +1351,9 @@ export function AddMultipleCopiesModal({
                       }
                       className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b5ea2] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[#094d85] disabled:opacity-50"
                     >
-                      <QrCode size={17} />
+                      <ScanBarcode size={17} />
                       {saving
-                        ? 'Saving copy and generating codes…'
+                        ? 'Saving copy and generating barcode…'
                         : review
                           ? `Add book and ${copyQuantity} ${copyQuantity === 1 ? 'copy' : 'copies'}`
                           : 'Review book and copies'}

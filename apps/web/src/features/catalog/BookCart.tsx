@@ -157,7 +157,15 @@ export function BookCart() {
     try {
       requestKey.current ||= crypto.randomUUID()
       const submittedCount = targetIds.length
-      const result = await submitBorrowRequest(targetIds, requestKey.current)
+      const copySelections: Record<number, number> = {}
+      for (const item of items) {
+        if (targetIds.includes(item.titleId) && item.selectedCopyId) {
+          copySelections[item.titleId] = item.selectedCopyId
+        }
+      }
+      const result = Object.keys(copySelections).length
+        ? await submitBorrowRequest(targetIds, requestKey.current, copySelections)
+        : await submitBorrowRequest(targetIds, requestKey.current)
       requestKey.current = ''
       removeItems(targetIds)
       setSelectedIds((prev) => prev.filter((id) => !targetIds.includes(id)))
@@ -344,6 +352,11 @@ export function BookCart() {
                         <MapPin size={13} aria-hidden="true" />
                         {item.shelfLocation ?? item.callNumber ?? 'Shelf pending'}
                       </span>
+                      {item.selectedAccessionNumber ? (
+                        <span className="inline-flex items-center rounded-full bg-[#0b5ea2]/10 px-2 py-0.5 text-[11px] font-semibold text-[#0b5ea2] dark:bg-sky-500/15 dark:text-sky-300">
+                          Copy: {item.selectedAccessionNumber}
+                        </span>
+                      ) : null}
                     </div>
                     {isUnavailable ? (
                       <p className="field-error mt-1.5 text-xs font-medium">

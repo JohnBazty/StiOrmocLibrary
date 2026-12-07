@@ -8,7 +8,7 @@ import { ScheduleBorrowingForm } from '../reservations/ScheduleBorrowingForm'
 import { BookAvailabilityInfo } from './BookAvailabilityInfo'
 import { BookCoverThumbnail } from './BookCoverThumbnail'
 import { CatalogDetailsPanel } from './CatalogDetailsPanel'
-import { ConfirmBookActionDialog } from './ConfirmBookActionDialog'
+import { ConfirmBookActionDialog, type BorrowableCopyOption } from './ConfirmBookActionDialog'
 import { validateBookCartAddition } from './book-cart'
 import { fetchBookOverview } from './book-catalog-api'
 import { catalogApi } from './catalog-api'
@@ -26,7 +26,7 @@ type Props = {
   alreadyReserved?: boolean
   libraryClosed?: boolean
   hasUnpaidFines?: boolean
-  onAddToCart: (book: BookCatalogItem) => void
+  onAddToCart: (book: BookCatalogItem & { selectedCopyId?: number | null; selectedAccessionNumber?: string | null; selectedBarcode?: string | null }) => void
   onClose: () => void
   onReserve?: (book: BookCatalogItem) => void
   onRequest?: (book: BookCatalogItem) => void
@@ -75,6 +75,7 @@ export function BookOverview({
   const [scheduling, setScheduling] = useState(false)
   const [copiesOpen, setCopiesOpen] = useState(false)
   const [copyPage, setCopyPage] = useState(1)
+  const [selectedCopyId, setSelectedCopyId] = useState<number | null>(null)
   const [apiAbstract, setApiAbstract] = useState<string | null>(null)
 
   useEffect(() => {
@@ -90,6 +91,32 @@ export function BookOverview({
   }, [book?.isbn])
 
   const copies = book?.copies ?? []
+  const availableCopies = useMemo<BorrowableCopyOption[]>(
+    () =>
+      copies
+        .filter((copy) => copy.availability === 'Available')
+        .map((copy) => ({
+          copyId: copy.copyId,
+          accessionNumber: copy.accessionNumber,
+          barcode: copy.barcode,
+          condition: copy.condition,
+          shelf: copy.shelf,
+          deweyCode: copy.deweyCode ?? null,
+        })),
+    [copies],
+  )
+  const canChooseCopy = ['Student', 'Faculty'].includes(role) && availableCopies.length > 1
+  const selectedCopy = availableCopies.find((copy) => copy.copyId === selectedCopyId) ?? availableCopies[0] ?? null
+
+  useEffect(() => {
+    if (!availableCopies.length) {
+      setSelectedCopyId(null)
+      return
+    }
+    setSelectedCopyId((current) =>
+      current && availableCopies.some((copy) => copy.copyId === current) ? current : availableCopies[0].copyId,
+    )
+  }, [availableCopies])
   const copyPageSize = 5
   const copyTotalPages = Math.max(1, Math.ceil(copies.length / copyPageSize))
   const currentCopyPage = Math.min(copyPage, copyTotalPages)
@@ -154,7 +181,7 @@ export function BookOverview({
 
   const citation = useMemo(() => (book ? buildApaBookReference(book) : ''), [book])
 
-  const addToCart = () => {
+  const addToCart = (chosenCopy?: BorrowableCopyOption | null) => {
     if (!book) return
     const validation = validateBookCartAddition({
       role,
@@ -166,7 +193,17 @@ export function BookOverview({
     if (!validation.allowed) {
       return setError(validation.message ?? 'This book cannot be added to the cart.')
     }
-    onAddToCart(book)
+    const copyToUse = chosenCopy ?? (availableCopies.length > 1 ? selectedCopy : availableCopies[0] ?? null)
+    onAddToCart({
+      ...book,
+      ...(copyToUse
+        ? {
+            selectedCopyId: copyToUse.copyId,
+            selectedAccessionNumber: copyToUse.accessionNumber,
+            selectedBarcode: copyToUse.barcode,
+          }
+        : {}),
+    })
     setError(validation.message ?? '')
   }
 
@@ -367,6 +404,11 @@ export function BookOverview({
                             <table className="w-full text-left text-xs">
                               <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
                                 <tr>
+                                  {canChooseCopy ? (
+                                    <th scope="col" className="px-3 py-2.5">
+                                      Choose
+                                    </th>
+                                  ) : null}
                                   <th scope="col" className="px-3 py-2.5">
                                     Accession &amp; barcode
                                   </th>
@@ -382,30 +424,62 @@ export function BookOverview({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[var(--sl-border)]">
-                                {pagedCopies.map((copy) => (
-                                  <tr key={copy.copyId}>
-                                    <td className="px-3 py-2.5">
-                                      <strong className="block text-[var(--sl-text-header)]">
-                                        {copy.accessionNumber}
-                                      </strong>
-                                      <span className="font-mono text-[var(--sl-text-muted)]">
-                                        {copy.barcode}
-                                      </span>
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                      <StatusBadge status={copy.availability} />
-                                    </td>
-                                    <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
-                                      {copy.condition}
-                                    </td>
-                                    <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
-                                      <span className="block">{copy.shelf}</span>
-                                      <span className="text-[11px] text-[var(--sl-text-muted)]">
-                                        Dewey: {copy.deweyCode ?? 'Not assigned'} {copy.deweyDescription}
-                                      </span>
-                                    </td>
-                                  </tr>
-                                ))}
+                                {pagedCopies.map((copy) => {
+                                  const isAvailable = copy.availability === 'Available'
+                                  const isSelected = canChooseCopy && isAvailable && copy.copyId === selectedCopy?.copyId
+                                  return (
+                                    <tr
+                                      key={copy.copyId}
+                                      onClick={canChooseCopy && isAvailable ? () => setSelectedCopyId(copy.copyId) : undefined}
+                                      className={
+                                        canChooseCopy && isAvailable
+                                          ? `cursor-pointer transition-colors ${
+                                              isSelected
+                                                ? 'bg-[#0b5ea2]/8 dark:bg-sky-500/15'
+                                                : 'hover:bg-[var(--sl-bg-hover)]'
+                                            }`
+                                          : undefined
+                                      }
+                                    >
+                                      {canChooseCopy ? (
+                                        <td className="px-3 py-2.5">
+                                          {isAvailable ? (
+                                            <input
+                                              type="radio"
+                                              name="overview-copy-choice"
+                                              aria-label={`Select copy ${copy.accessionNumber}`}
+                                              checked={isSelected}
+                                              onChange={() => setSelectedCopyId(copy.copyId)}
+                                              className="h-4 w-4 accent-[#0b5ea2]"
+                                            />
+                                          ) : (
+                                            <span className="text-[11px] text-[var(--sl-text-muted)]">—</span>
+                                          )}
+                                        </td>
+                                      ) : null}
+                                      <td className="px-3 py-2.5">
+                                        <strong className="block text-[var(--sl-text-header)]">
+                                          {copy.accessionNumber}
+                                        </strong>
+                                        <span className="font-mono text-[var(--sl-text-muted)]">
+                                          {copy.barcode}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <StatusBadge status={copy.availability} />
+                                      </td>
+                                      <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
+                                        {copy.condition}
+                                      </td>
+                                      <td className="px-3 py-2.5 text-[var(--sl-text-secondary)]">
+                                        <span className="block">{copy.shelf}</span>
+                                        <span className="text-[11px] text-[var(--sl-text-muted)]">
+                                          Dewey: {copy.deweyCode ?? 'Not assigned'} {copy.deweyDescription}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  )
+                                })}
                               </tbody>
                             </table>
                           </ResponsiveTable>
@@ -474,9 +548,16 @@ export function BookOverview({
                   </div>
 
                   <div className="flex flex-col gap-3 border-t border-[var(--sl-border)] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-2 text-xs font-medium text-[var(--sl-text-secondary)]">
-                      <MapPin size={15} className="text-[#0f766e] dark:text-[#5eead4]" />
-                      {book.shelfLocation ?? book.callNumber ?? 'Shelf not recorded'}
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--sl-text-secondary)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin size={15} className="text-[#0f766e] dark:text-[#5eead4]" />
+                        {book.shelfLocation ?? book.callNumber ?? 'Shelf not recorded'}
+                      </span>
+                      {canChooseCopy && selectedCopy ? (
+                        <span className="inline-flex items-center rounded-full border border-[#0b5ea2]/25 bg-[#0b5ea2]/8 px-2.5 py-0.5 text-[11px] font-semibold text-[#0b5ea2] dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300">
+                          Selected copy: {selectedCopy.accessionNumber}
+                        </span>
+                      ) : null}
                     </div>
                     {['Student', 'Faculty'].includes(role) && onRequest && book.totalCopiesCount > 0 ? (
                       <Button onClick={() => onRequest(book)} disabled={alreadySelected || requestDisabled}>
@@ -547,12 +628,18 @@ export function BookOverview({
         <ConfirmBookActionDialog
           kind={pending}
           title={book.title}
+          availableCopies={pending === 'borrow' ? availableCopies : undefined}
+          initialCopyId={selectedCopy?.copyId ?? null}
           onCancel={() => setPending(null)}
-          onConfirm={() => {
+          onConfirm={(chosenCopy) => {
             const choice = pending
             setPending(null)
-            if (choice === 'borrow') addToCart()
-            else onReserve?.(book)
+            if (choice === 'borrow') {
+              if (chosenCopy) setSelectedCopyId(chosenCopy.copyId)
+              addToCart(chosenCopy)
+            } else {
+              onReserve?.(book)
+            }
           }}
         />
       ) : null}

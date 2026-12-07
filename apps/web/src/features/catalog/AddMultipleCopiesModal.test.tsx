@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddMultipleCopiesModal } from './AddMultipleCopiesModal'
 
-const api = vi.hoisted(() => ({ createBulkBook: vi.fn(), lookupIsbn: vi.fn() }))
+const api = vi.hoisted(() => ({ createBulkBook: vi.fn(), lookupIsbn: vi.fn(), searchTitles: vi.fn(), fetchCover: vi.fn() }))
 const classification = vi.hoisted(() => ({ lookup: vi.fn() }))
 vi.mock('./dewey-api', () => ({ deweyApi: classification }))
 vi.mock('./catalog-api', () => ({ catalogApi: api, ApiError: class extends Error {} }))
@@ -12,7 +12,14 @@ vi.mock('./BookLabelSheet', () => ({ BookLabelSheet: () => <div data-testid="inl
 const shelfApi = vi.hoisted(() => ({ listShelves: vi.fn() }))
 vi.mock('../categories/category-api', () => ({ categoryApi: shelfApi, CategoryApiError: class extends Error {} }))
 beforeEach(() => { shelfApi.listShelves.mockResolvedValue(['Cabinet 4-B', 'Aisle 3'].map((label,index) => ({id:index+1,label,columnCount:1,rowCount:1,defaultCapacity:50,capacityConfigured:true,status:'Active',version:1,used:0,capacity:50,remaining:50,compartments:[{column:1,row:1,capacity:50,used:0,remaining:50,status:'Available'}]}))); })
-beforeEach(() => { classification.lookup.mockReset(); classification.lookup.mockResolvedValue({isbn:'9780132350884',status:'not_found',candidates:[]}) })
+beforeEach(() => {
+  classification.lookup.mockReset()
+  classification.lookup.mockResolvedValue({ isbn: '9780132350884', status: 'not_found', candidates: [] })
+  api.searchTitles.mockReset()
+  api.searchTitles.mockResolvedValue({ source: null, candidates: [], localMatches: [] })
+  api.fetchCover.mockReset()
+  api.fetchCover.mockResolvedValue(null)
+})
 
 const categories = [
   { categoryId: 1, categoryName: 'Programming', shelfLocation: 'Cabinet 4-B' },
@@ -114,17 +121,30 @@ describe('AddMultipleCopiesModal', () => {
     expect(screen.getByText(/Book details filled from Google Books/i)).toBeTruthy()
   })
 
-  it('clears the details an ISBN filled when the ISBN is removed, but keeps what the librarian typed', async () => {
-    api.lookupIsbn.mockResolvedValue({ isbn: '9780132350884', title: 'Clean Code', author: 'Robert C. Martin', publisher: 'Prentice Hall', publicationYear: 2008, source: 'google_books' })
+  it('clears the details an ISBN filled when the ISBN is removed, locks auto-filled metadata except ISBN and Title, and keeps manually typed missing fields', async () => {
+    api.lookupIsbn.mockResolvedValue({ isbn: '9780132350884', title: 'Clean Code', author: 'Robert C. Martin', publisher: null, publicationYear: 2008, source: 'google_books' })
     render(<MemoryRouter><AddMultipleCopiesModal categories={categories} onCreated={() => undefined} onClose={() => undefined} /></MemoryRouter>)
-    fireEvent.change(screen.getByLabelText(/ISBN/i), { target: { value: '9780132350884' } })
+    fireEvent.change(screen.getByLabelText(/^ISBN$/i), { target: { value: '9780132350884' } })
     await waitFor(() => expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).value).toBe('Clean Code'))
+    expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).readOnly).toBe(false)
+
+    // Auto-filled fields (except ISBN and Title) cannot be edited, while missing fields can be typed manually.
     fireEvent.change(screen.getByLabelText(/Author \*/i), { target: { value: 'R. C. Martin' } })
-    fireEvent.change(screen.getByLabelText(/ISBN/i), { target: { value: '' } })
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('Robert C. Martin')
+    fireEvent.change(screen.getByLabelText(/Publisher/i), { target: { value: 'Campus Press' } })
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('Campus Press')
+
+    fireEvent.change(screen.getByLabelText(/^ISBN$/i), { target: { value: '' } })
     await waitFor(() => expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).value).toBe(''))
-    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('')
     expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).value).toBe('')
-    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('R. C. Martin')
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('Campus Press')
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).readOnly).toBe(false)
   })
 
   it('never fills from an ISBN with a bad check digit and shows why', async () => {
@@ -234,6 +254,108 @@ describe('AddMultipleCopiesModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Review book and copies/i }))
     fireEvent.click(await screen.findByRole('button', { name: /^Add book and \d+ cop/ }))
     await waitFor(() => expect(api.createBulkBook).toHaveBeenCalledWith(expect.objectContaining({ title: 'Local Monograph', isbn: null })))
+  })
+
+  it('auto-fills ISBN and other fields when entering a title whose API match includes a subtitle, and clears them when title is deleted', async () => {
+    api.searchTitles.mockResolvedValue({
+      source: 'google_books',
+      localMatches: [],
+      candidates: [
+        {
+          title: 'Clean Code: A Handbook of Agile Software Craftsmanship',
+          author: 'Robert C. Martin',
+          publisher: 'Prentice Hall',
+          publicationYear: 2008,
+          isbn: '9780132350884',
+          abstract: 'A handbook of agile software craftsmanship.',
+          subjects: ['Software engineering'],
+          inCatalog: false,
+        },
+      ],
+    })
+    render(<MemoryRouter><AddMultipleCopiesModal categories={categories} onCreated={() => undefined} onClose={() => undefined} /></MemoryRouter>)
+    fireEvent.change(screen.getByLabelText(/Title \*/i), { target: { value: 'Clean Code' } })
+    await waitFor(() => expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).value).toBe('9780132350884'), { timeout: 2500 })
+    expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).readOnly).toBe(true)
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('Robert C. Martin')
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('Prentice Hall')
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).value).toBe('2008')
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).value).toBe('A handbook of agile software craftsmanship.')
+
+    fireEvent.change(screen.getByLabelText(/Publisher/i), { target: { value: 'Edited Publisher' } })
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('Prentice Hall')
+    fireEvent.change(screen.getByLabelText(/Abstract \/ Synopsis/i), { target: { value: 'Edited abstract' } })
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).value).toBe('A handbook of agile software craftsmanship.')
+
+    fireEvent.change(screen.getByLabelText(/Title \*/i), { target: { value: '' } })
+    await waitFor(() => expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).value).toBe(''))
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).value).toBe('')
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).readOnly).toBe(false)
+  })
+
+  it('clears the title and other auto-filled fields when deleting an ISBN that was filled by title lookup', async () => {
+    api.searchTitles.mockResolvedValue({
+      source: 'open_library',
+      localMatches: [],
+      candidates: [
+        {
+          title: 'Clean Code',
+          author: 'Robert C. Martin',
+          publisher: 'Prentice Hall',
+          publicationYear: 2008,
+          isbn: '9780132350884',
+          abstract: 'Agile craftsmanship guide.',
+          subjects: [],
+          inCatalog: false,
+        },
+      ],
+    })
+    render(<MemoryRouter><AddMultipleCopiesModal categories={categories} onCreated={() => undefined} onClose={() => undefined} /></MemoryRouter>)
+    fireEvent.change(screen.getByLabelText(/Title \*/i), { target: { value: 'Clean Code' } })
+    await waitFor(() => expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).value).toBe('9780132350884'), { timeout: 2500 })
+    expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).readOnly).toBe(false)
+
+    fireEvent.change(screen.getByLabelText(/^ISBN$/i), { target: { value: '' } })
+    await waitFor(() => expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).value).toBe(''))
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('clears the ISBN and other auto-filled fields when deleting a title that was filled by ISBN lookup', async () => {
+    api.lookupIsbn.mockResolvedValue({
+      isbn: '9780132350884',
+      title: 'Clean Code',
+      author: 'Robert C. Martin',
+      publisher: 'Prentice Hall',
+      publicationYear: 2008,
+      abstract: 'Agile craftsmanship guide.',
+      source: 'google_books',
+    })
+    render(<MemoryRouter><AddMultipleCopiesModal categories={categories} onCreated={() => undefined} onClose={() => undefined} /></MemoryRouter>)
+    fireEvent.change(screen.getByLabelText(/^ISBN$/i), { target: { value: '9780132350884' } })
+    await waitFor(() => expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).value).toBe('Clean Code'), { timeout: 2500 })
+    expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).readOnly).toBe(false)
+
+    fireEvent.change(screen.getByLabelText(/Title \*/i), { target: { value: '' } })
+    await waitFor(() => expect((screen.getByLabelText(/^ISBN$/i) as HTMLInputElement).value).toBe(''))
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Author \*/i) as HTMLInputElement).readOnly).toBe(false)
+    expect((screen.getByLabelText(/Publisher/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Publication year/i) as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/Abstract \/ Synopsis/i) as HTMLTextAreaElement).value).toBe('')
   })
 })
 
