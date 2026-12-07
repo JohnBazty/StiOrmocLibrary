@@ -474,3 +474,11 @@ Postgres migration `032_login_devices.sql` was applied individually on 2026-11-1
 ### Migration 076 (applied 2026-11-20)
 
 `violation_settings` is one row (`settings_id` = 1) holding `max_fine`, the highest fine any violation category may have (default 9999.99, editable in Library setup -> Violation rules; the API refuses a limit below an existing category fine). `violation_categories.fine_amount` keeps only a hard database ceiling of 999999.99. RLS is on and browser roles have no access.
+
+## Record-Only GCash Payments — migration 092 (2026-12-08, pending live apply)
+
+- `gcash_payment_settings` gains `account_name` (default `'STI College Ormoc Library'`), `mobile_number` (`^09[0-9]{9}$`), `qr_storage_key` (private `payment-proofs/` object key), `qr_updated_at`, and `instructions`.
+- `gcash_payment_submissions` stores one borrower GCash receipt submission per single obligation (`print_request_id`, `fine_id`, `lost_book_report_id`, or `service_charge_id` via `num_nonnulls(...) = 1`), with 13-digit `gcash_reference`, optional `sender_mobile`, private `receipt_storage_key`, `mime_type`, `byte_size <= 3145728`, `sha256`, `review_status` (`Pending`, `Verified`, `Rejected`, `Cancelled`), and `request_key` idempotency. Partial unique indexes enforce at most one `Pending` submission per target bill and unique `gcash_reference` among `Pending` submissions.
+- `gcash_payment_events` is the append-only audit log (`Submitted`, `Cancelled`, `Verified`, `Rejected`, `ReceiptReversed`).
+- `print_payment_receipts`, `fine_payment_receipts`, and `library_service_cash_payments` gain `gcash_reference` (`CHAR(13)`), `gcash_submission_id` (unique FK), and partial unique indexes on `gcash_reference` where `receipt_status = 'Issued'`. `library_service_cash_payments` gains `payment_method` (`Cash` | `GCash`). `print_payment_source` and `fine_payment_source` check constraints allow `confirmation_source = 'Staff'` with `payment_method = 'GCash'` and `transaction_fee_centavos = 0`, preserving `Legacy` and `Xendit` rows untouched.
+- RLS is enabled on `gcash_payment_submissions` and `gcash_payment_events`; all privileges are revoked from `PUBLIC`, `anon`, and `authenticated`.

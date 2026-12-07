@@ -21,7 +21,10 @@ export function createTransactionsService(database: Pool = db) {
         WHERE a.account_id=? AND a.role=? AND a.account_status='Active' AND u.account_status='Active'`, [accountId, actor.role])
       if (!owners.length) throw paymentError('Sign in again.', 'PAYMENT_OWNER_UNAVAILABLE', 401)
       const userId = Number(owners[0].user_id)
-      const [tables] = await database.execute<RowDataPacket[]>("SELECT to_regclass('public.online_payment_attempts') IS NOT NULL AS installed")
+      const [tables] = await database.execute<RowDataPacket[]>(
+        `SELECT to_regclass('public.online_payment_attempts') IS NOT NULL AS installed,
+                to_regclass('public.gcash_payment_submissions') IS NOT NULL AS gcash_installed`,
+      )
       const onsite = (table: string, id: string, kind: string, description: string) => `SELECT '${kind}:'||r.${id} AS id,
         'Onsite'::text AS channel,'${kind}'::text AS kind,${description} AS description,
         COALESCE(r.receipt_number,'Payment record') AS reference,r.payment_method AS method,r.receipt_status AS status,
@@ -33,10 +36,29 @@ export function createTransactionsService(database: Pool = db) {
         FROM ${table} r WHERE r.user_id=? AND COALESCE(to_jsonb(r)->>'confirmation_source','Legacy')<>'Xendit'`
       const sources = [onsite('fine_payment_receipts', 'fine_payment_receipt_id', 'Fine', "'Fine payment'::text"),
         onsite('print_payment_receipts', 'print_receipt_id', 'Printing', "COALESCE(to_jsonb(r)->>'file_name_snapshot',to_jsonb(r)->>'file_name','Printing payment')")]
-      sources.push(`SELECT 'Other:'||p.service_payment_id,'Onsite','Other',p.description_snapshot,p.receipt_number,'Cash',p.receipt_status,p.received_at,
+      sources.push(`SELECT 'Other:'||p.service_payment_id,'Onsite','Other',p.description_snapshot,p.receipt_number,
+        COALESCE(to_jsonb(p)->>'payment_method','Cash'),p.receipt_status,p.received_at,
         round(p.amount_paid*100)::bigint,round(p.amount_paid*100)::bigint,0::bigint,p.service_payment_id,NULL::jsonb
         FROM library_service_cash_payments p JOIN library_service_charges c ON c.charge_id=p.charge_id WHERE c.user_id=?`)
       const values: unknown[] = [userId, userId, userId]
+      if (tables[0]?.gcash_installed) {
+        sources.push(`SELECT 'GCash:'||s.submission_id,'Online',
+          CASE WHEN s.print_request_id IS NOT NULL THEN 'Printing'
+               WHEN s.fine_id IS NOT NULL THEN 'Fine'
+               WHEN s.lost_book_report_id IS NOT NULL THEN 'LostBook'
+               ELSE 'Other' END,
+          CASE WHEN s.print_request_id IS NOT NULL THEN 'Printing payment (GCash)'
+               WHEN s.fine_id IS NOT NULL THEN 'Library fine (GCash)'
+               WHEN s.lost_book_report_id IS NOT NULL THEN 'Lost-book replacement (GCash)'
+               ELSE 'Service charge (GCash)' END,
+          s.gcash_reference::text,'GCash',s.review_status,s.created_at,
+          round(s.amount_php*100)::bigint,round(s.amount_php*100)::bigint,0::bigint,NULL::bigint,
+          jsonb_build_object('gcashSubmission',true,'submissionId',s.submission_id,'reviewStatus',s.review_status,
+            'reviewNote',s.review_note,'gcashReference',s.gcash_reference)
+          FROM gcash_payment_submissions s
+          WHERE s.account_id=? AND s.user_id=? AND s.review_status IN ('Pending','Rejected')`)
+        values.push(accountId, userId)
+      }
       if (tables[0]?.installed) {
         sources.push(`SELECT 'Online:'||p.payment_id,'Online',CASE WHEN p.print_request_id IS NOT NULL THEN 'Printing' WHEN p.fine_id IS NOT NULL THEN 'Fine' ELSE 'LostBook' END,
           CASE WHEN p.print_request_id IS NOT NULL THEN 'Printing payment' ELSE 'Fine payment' END,
@@ -62,7 +84,7 @@ export function createTransactionsService(database: Pool = db) {
         reference: row.reference, method: row.method, status: row.status, date: row.occurred_at,
         amountCentavos: Number(row.amount_centavos), principalCentavos: Number(row.principal_centavos), feeCentavos: Number(row.fee_centavos),
         receiptId: row.receipt_id ? Number(row.receipt_id) : null,
-        payment: row.payment ? (row.payment.localPreview ? row.payment : publicPayment({ ...row.payment, receipt_id: row.receipt_id })) : null })),
+        payment: row.payment ? (row.payment.localPreview || row.payment.gcashSubmission ? row.payment : publicPayment({ ...row.payment, receipt_id: row.receipt_id })) : null })),
         pagination: { page: filters.page, limit: filters.limit, total: Number(counts[0]?.total ?? 0) } }
     },
   }
