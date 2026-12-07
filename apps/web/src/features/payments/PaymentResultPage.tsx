@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, RotateCcw, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, Eye, RotateCcw, XCircle } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
-import { Button, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
+import { Button, LumoDialog, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { fineDate } from '../fines/fine-format'
 import { notifyPaymentUpdate } from './payment-updates'
@@ -10,8 +10,10 @@ import {
   formatGcashReference,
   gcashApi,
   paymentMoney,
+  receiptDeliveryApi,
   type GcashSubmission,
   type PaymentKind,
+  type ReceiptDelivery,
 } from './payments-api'
 
 function kindLabel(kind: PaymentKind): string {
@@ -41,6 +43,8 @@ export function PaymentResultPage() {
   const prefix = getCurrentIdentity()?.role === 'Faculty' ? '/faculty' : '/student'
 
   const [submission, setSubmission] = useState<GcashSubmission | null>(null)
+  const [proofDelivery, setProofDelivery] = useState<ReceiptDelivery | null>(null)
+  const [showProofModal, setShowProofModal] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -58,7 +62,19 @@ export function PaymentResultPage() {
     try {
       const data = await gcashApi.readSubmission(submissionId)
       setSubmission(data)
-      if (data.reviewStatus === 'Verified') notifyPaymentUpdate()
+      if (data.reviewStatus === 'Verified') {
+        notifyPaymentUpdate()
+        if (data.receiptId) {
+          const targetKind = data.kind === 'Printing' ? 'Printing' : data.kind === 'Other' ? 'ServiceCharge' : 'Fine'
+          void receiptDeliveryApi
+            .listForBorrower()
+            .then(items => {
+              const found = items.find(item => item.receiptKind === targetKind && Number(item.receiptId) === data.receiptId) ?? null
+              setProofDelivery(found)
+            })
+            .catch(() => undefined)
+        }
+      }
     } catch (cause) {
       setSubmission(null)
       setError(cause instanceof Error ? cause.message : 'This GCash payment record could not be loaded.')
@@ -258,6 +274,13 @@ export function PaymentResultPage() {
                 </Link>
               ) : null}
 
+              {submission.reviewStatus === 'Verified' && proofDelivery ? (
+                <Button variant="secondary" disabled={busy} onClick={() => setShowProofModal(true)}>
+                  <Eye size={16} aria-hidden="true" />
+                  View proof receipt
+                </Button>
+              ) : null}
+
               {submission.reviewStatus === 'Verified' && submission.receiptId ? (
                 <Button disabled={busy} onClick={() => void handleDownload()}>
                   <Download size={16} aria-hidden="true" />
@@ -267,6 +290,56 @@ export function PaymentResultPage() {
             </div>
           </div>
         </SectionCard>
+      ) : null}
+
+      {showProofModal && submission && proofDelivery ? (
+        <LumoDialog
+          eyebrow={`Official record ${proofDelivery.recordNumber || submission.receiptNumber || ''}`}
+          title="Proof receipt from the library"
+          description={submission.description}
+          onClose={() => setShowProofModal(false)}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setShowProofModal(false)}>
+                Close
+              </Button>
+              {submission.receiptId ? (
+                <Button disabled={busy} onClick={() => void handleDownload()}>
+                  <Download size={15} aria-hidden="true" />
+                  Download PDF
+                </Button>
+              ) : null}
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <dl className="grid grid-cols-1 gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Amount</dt>
+                <dd className="font-bold tabular-nums text-[var(--sl-text)]">{paymentMoney(submission.amountCentavos)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Sent</dt>
+                <dd className="tabular-nums text-[var(--sl-text)]">{fineDate(proofDelivery.sentAt)}</dd>
+              </div>
+            </dl>
+            {proofDelivery.messageNote ? (
+              <div className="rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3 text-sm">
+                <p className="text-xs font-semibold text-[var(--sl-text-secondary)]">Message from library personnel</p>
+                <p className="mt-1 text-[var(--sl-text)]">{proofDelivery.messageNote}</p>
+              </div>
+            ) : null}
+            {proofDelivery.hasStaffProofImage ? (
+              <div className="flex justify-center rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3">
+                <img
+                  src={receiptDeliveryApi.proofImageUrl(proofDelivery.deliveryId, 'user')}
+                  alt="Staff payment confirmation screenshot"
+                  className="max-h-96 w-auto rounded object-contain"
+                />
+              </div>
+            ) : null}
+          </div>
+        </LumoDialog>
       ) : null}
     </main>
   )

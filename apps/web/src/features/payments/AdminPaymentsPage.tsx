@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Download, Eye, RotateCcw, Search, Settings, XCircle } from 'lucide-react'
+import { CheckCircle2, Download, Eye, RotateCcw, Search, Send, Settings, XCircle } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import {
@@ -16,15 +16,24 @@ import { fineDate } from '../fines/fine-format'
 import { finesApi } from '../fines/fines-api'
 import { printingApi } from '../printing/printing-api'
 import { GcashAvailabilitySetup } from './GcashAvailabilitySetup'
+import { SendReceiptProofDialog } from './SendReceiptProofDialog'
 import { notifyPaymentUpdate, usePaymentUpdates } from './payment-updates'
 import {
   formatGcashReference,
   gcashApi,
   paymentMoney,
   paymentRequest,
+  receiptDeliveryApi,
   type GcashSubmission,
   type PaymentKind,
+  type ReceiptDeliveryKind,
 } from './payments-api'
+
+function deliveryKindOf(kind: PaymentKind): ReceiptDeliveryKind {
+  if (kind === 'Printing') return 'Printing'
+  if (kind === 'Other') return 'ServiceCharge'
+  return 'Fine'
+}
 
 function kindLabel(kind: PaymentKind): string {
   if (kind === 'Printing') return 'Printing'
@@ -59,6 +68,9 @@ export function AdminPaymentsPage() {
   const [notice, setNotice] = useState('')
 
   const [reviewing, setReviewing] = useState<GcashSubmission | null>(null)
+  const [sendingReceiptFor, setSendingReceiptFor] = useState<GcashSubmission | null>(null)
+  const [sentIds, setSentIds] = useState<Record<string, boolean>>({})
+  const [autoSendProof, setAutoSendProof] = useState(true)
   const [reviewMode, setReviewMode] = useState<'inspect' | 'reject' | 'reverse'>('inspect')
   const [verifyNote, setVerifyNote] = useState('')
   const [rejectReason, setRejectReason] = useState('')
@@ -101,6 +113,7 @@ export function AdminPaymentsPage() {
   function openReview(item: GcashSubmission, initialMode: 'inspect' | 'reverse' = 'inspect') {
     setReviewing(item)
     setReviewMode(initialMode)
+    setAutoSendProof(true)
     setVerifyNote('')
     setRejectReason('')
     setReverseReason('')
@@ -141,10 +154,27 @@ export function AdminPaymentsPage() {
     setDialogError('')
     try {
       const updated = await gcashApi.verifySubmission(reviewing.submissionId, verifyNote.trim() || undefined)
+      let delivered = false
+      if (autoSendProof && updated.receiptId) {
+        const key = globalThis.crypto?.randomUUID?.() ?? `00000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`
+        await receiptDeliveryApi
+          .send({
+            receiptKind: deliveryKindOf(updated.kind),
+            receiptId: updated.receiptId,
+            deliveryChannel: 'InApp',
+            note: verifyNote.trim() || undefined,
+            requestKey: key,
+          })
+          .then(() => {
+            delivered = true
+            setSentIds(prev => ({ ...prev, [updated.submissionId]: true }))
+          })
+          .catch(() => undefined)
+      }
       notifyPaymentUpdate()
       setReviewing(null)
       setNotice(
-        `Verified GCash Ref. ${formatGcashReference(updated.gcashReference)} and issued payment record ${updated.receiptNumber ?? ''}.`,
+        `Verified GCash Ref. ${formatGcashReference(updated.gcashReference)} and issued payment record ${updated.receiptNumber ?? ''}.${delivered ? ' Proof receipt sent to user.' : ''}`,
       )
       await load()
     } catch (cause) {
@@ -399,6 +429,10 @@ export function AdminPaymentsPage() {
                                 )}
                                 {item.reviewStatus === 'Verified' && item.receiptId ? (
                                   <>
+                                    <Button size="sm" variant="secondary" onClick={() => setSendingReceiptFor(item)}>
+                                      <Send size={14} aria-hidden="true" />
+                                      {sentIds[item.submissionId] ? 'Resend receipt' : 'Send receipt'}
+                                    </Button>
                                     <Button size="sm" variant="secondary" onClick={() => void handleDownload(item)}>
                                       <Download size={14} aria-hidden="true" />
                                       Record
@@ -545,19 +579,31 @@ export function AdminPaymentsPage() {
             </div>
 
             {reviewing.reviewStatus === 'Pending' && reviewMode === 'inspect' ? (
-              <div className="space-y-1.5">
-                <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
-                  Verification note <span className="font-normal text-[var(--sl-text-secondary)]">(optional)</span>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                    Verification note <span className="font-normal text-[var(--sl-text-secondary)]">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    placeholder="e.g., Matched in library GCash app"
+                    value={verifyNote}
+                    disabled={submitting}
+                    onChange={e => setVerifyNote(e.target.value)}
+                    className="min-h-[40px] w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none"
+                  />
+                </div>
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={autoSendProof}
+                    disabled={submitting}
+                    onChange={e => setAutoSendProof(e.target.checked)}
+                    className="h-4 w-4 accent-[#0b5ea2]"
+                  />
+                  <span className="font-medium text-[var(--sl-text)]">Send proof receipt to user right after verification</span>
                 </label>
-                <input
-                  type="text"
-                  maxLength={500}
-                  placeholder="e.g., Matched in library GCash app"
-                  value={verifyNote}
-                  disabled={submitting}
-                  onChange={e => setVerifyNote(e.target.value)}
-                  className="min-h-[40px] w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none"
-                />
               </div>
             ) : null}
 
@@ -614,6 +660,23 @@ export function AdminPaymentsPage() {
             ) : null}
           </div>
         </LumoDialog>
+      ) : null}
+
+      {sendingReceiptFor && sendingReceiptFor.receiptId ? (
+        <SendReceiptProofDialog
+          receiptKind={deliveryKindOf(sendingReceiptFor.kind)}
+          receiptId={sendingReceiptFor.receiptId}
+          recipientName={sendingReceiptFor.payerName || 'Library user'}
+          recipientSchoolId={sendingReceiptFor.schoolId}
+          recordNumber={sendingReceiptFor.receiptNumber || formatGcashReference(sendingReceiptFor.gcashReference)}
+          amountCentavos={sendingReceiptFor.amountCentavos}
+          gcashReference={sendingReceiptFor.gcashReference}
+          onClose={() => setSendingReceiptFor(null)}
+          onSent={() => {
+            setSentIds(prev => ({ ...prev, [sendingReceiptFor.submissionId]: true }))
+            setNotice(`Proof receipt sent to ${sendingReceiptFor.payerName || 'borrower'}.`)
+          }}
+        />
       ) : null}
     </div>
   )

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Download, Printer, ReceiptText, Search } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Download, Eye, Printer, ReceiptText, Search } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, PageHeader, SectionCard, StatusBadge, cn } from '../../components/ui'
+import { Button, LumoDialog, NoticeBanner, PageHeader, SectionCard, StatusBadge, cn } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { finesApi } from '../fines/fines-api'
 import { fineDate } from '../fines/fine-format'
@@ -13,6 +13,8 @@ import {
   formatGcashReference,
   paymentMoney,
   paymentsApi,
+  receiptDeliveryApi,
+  type ReceiptDelivery,
   type Transaction,
 } from './payments-api'
 import { downloadServiceReceipt } from './ServiceChargesPanel'
@@ -42,6 +44,8 @@ export function UserPaymentsPage() {
   const [error, setError] = useState('')
   const [downloadError, setDownloadError] = useState('')
   const [downloading, setDownloading] = useState<string | null>(null)
+  const [deliveries, setDeliveries] = useState<ReceiptDelivery[]>([])
+  const [viewingProof, setViewingProof] = useState<{ row: Transaction; delivery: ReceiptDelivery | null } | null>(null)
 
   const prefix = getCurrentIdentity()?.role === 'Faculty' ? '/faculty' : '/student'
   const refresh = useCallback(() => setVersion(value => value + 1), [])
@@ -59,6 +63,12 @@ export function UserPaymentsPage() {
         .catch(cause => {
           if (active) setError(cause instanceof Error ? cause.message : 'Transactions could not load. Try again.')
         })
+      void receiptDeliveryApi
+        .listForBorrower()
+        .then(items => {
+          if (active) setDeliveries(items)
+        })
+        .catch(() => undefined)
     }, search ? 250 : 0)
     return () => {
       active = false
@@ -237,10 +247,33 @@ export function UserPaymentsPage() {
                           {paymentMoney(row.amountCentavos)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
-                          <StatusBadge tone={badge.tone} status={badge.label} />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge tone={badge.tone} status={badge.label} />
+                            {row.receiptDeliveryId ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#f0fdf4] px-2 py-0.5 text-[11px] font-semibold text-[#166534] ring-1 ring-inset ring-[#bbf7d0] dark:bg-[rgba(22,101,52,0.28)] dark:text-[#86efac]">
+                                <CheckCircle2 size={11} aria-hidden="true" />
+                                Proof sent
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right">
                           <div className="inline-flex items-center justify-end gap-2">
+                            {row.receiptDeliveryId ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  setViewingProof({
+                                    row,
+                                    delivery: deliveries.find(item => item.deliveryId === row.receiptDeliveryId) ?? null,
+                                  })
+                                }
+                              >
+                                <Eye size={14} aria-hidden="true" />
+                                View proof receipt
+                              </Button>
+                            ) : null}
                             {submissionId ? (
                               <Link
                                 to={`/payments/result?submission=${encodeURIComponent(submissionId)}`}
@@ -291,6 +324,75 @@ export function UserPaymentsPage() {
           </>
         )}
       </SectionCard>
+
+      {viewingProof ? (
+        <LumoDialog
+          eyebrow={`Official record ${viewingProof.row.reference}`}
+          title="Proof receipt from the library"
+          description={viewingProof.row.description}
+          onClose={() => setViewingProof(null)}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setViewingProof(null)}>
+                Close
+              </Button>
+              {viewingProof.row.receiptId ? (
+                <Button disabled={Boolean(downloading)} onClick={() => void download(viewingProof.row)}>
+                  <Download size={15} aria-hidden="true" />
+                  Download PDF
+                </Button>
+              ) : null}
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <dl className="grid grid-cols-1 gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Amount</dt>
+                <dd className="font-bold tabular-nums text-[var(--sl-text)]">{paymentMoney(viewingProof.row.amountCentavos)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Method</dt>
+                <dd className="font-semibold text-[var(--sl-text)]">{methodLabel(viewingProof.row.method)}</dd>
+              </div>
+              {viewingProof.delivery?.gcashReference ? (
+                <div>
+                  <dt className="text-xs text-[var(--sl-text-secondary)]">GCash reference</dt>
+                  <dd className="font-mono font-semibold text-[var(--sl-text)]">
+                    {formatGcashReference(viewingProof.delivery.gcashReference)}
+                  </dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Sent</dt>
+                <dd className="tabular-nums text-[var(--sl-text)]">
+                  {fineDate(viewingProof.delivery?.sentAt ?? viewingProof.row.receiptSentAt ?? viewingProof.row.date)}
+                </dd>
+              </div>
+            </dl>
+
+            {viewingProof.delivery?.messageNote ? (
+              <div className="rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3 text-sm">
+                <p className="text-xs font-semibold text-[var(--sl-text-secondary)]">Message from library personnel</p>
+                <p className="mt-1 text-[var(--sl-text)]">{viewingProof.delivery.messageNote}</p>
+              </div>
+            ) : null}
+
+            {(viewingProof.delivery?.hasStaffProofImage || viewingProof.row.hasStaffProofImage) && viewingProof.row.receiptDeliveryId ? (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[var(--sl-text-secondary)]">Staff confirmation screenshot</p>
+                <div className="flex justify-center rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3">
+                  <img
+                    src={receiptDeliveryApi.proofImageUrl(viewingProof.row.receiptDeliveryId, 'user')}
+                    alt="Staff payment confirmation screenshot"
+                    className="max-h-96 w-auto rounded object-contain"
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </LumoDialog>
+      ) : null}
     </div>
   )
 }

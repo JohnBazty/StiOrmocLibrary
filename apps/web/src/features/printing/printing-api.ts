@@ -9,7 +9,8 @@ export type PageFinding={page:number;hasImage:boolean;hasGraphics?:boolean;hasCo
 export type PrintBill={monoPages:number;colorPages:number;images:number[];pageCount:number;coloredPages:number[];baseCentavos:number;imageCentavos:number;totalCentavos:number;monoRate:number;colorRate:number;imageFeeMono:number;imageFeeColor:number;settingsVersion:number;mode:OutputMode;copies:number}
 export type PrintSetup={version:number;imageFeeMono:number;imageFeeColor:number;scheduleEnabled:boolean;weekly:Array<{day:number;opens:string;closes:string}>;exceptions:Array<{date:string;windows:Array<{opens:string;closes:string}>;reason:string}>;availability:ServiceStatus}
 export type PrintQuote={analysis_id?:string|null;settings_version?:number;preview_url?:string|null;pages?:PageFinding[];needs_review?:boolean;pricing?:PrintBill;price_per_page?:number;paper_brand_stock_id?:number|null;paper_brand?:string|null;page_count:number;total_sheets:number;calculated_cost:number;document_sha256:string;printable_file_name:string}
-export type PrintRequest={preferred_payment_method?:'Cash'|'Online';pending_gcash_submission_id?:string|null;documents_expired_at?:string|null;document_retention_hold?:boolean;request_id:number;row_version?:number;paper_brand_snapshot?:string|null;service_kind?:'Print'|'Photocopy';output_mode?:OutputMode;pricing_review_state?:'Ready'|'Pending'|'Awaiting confirmation';pricing_snapshot?:PrintBill;page_findings?:PageFinding[];localPaymentId?:string;full_name?:string;school_id?:string;user_role?:string;file_name:string;number_of_copies:number;print_type:string;paper_size:string;page_count:number;total_sheets:number;calculated_cost:number|string;refund_pending?:boolean;amount_paid?:number|string;balance?:number|string;deferred_version?:number;deferred_reason?:string;agreed_payment_date?:string|null;deferred_approved_at?:string;deferred_acknowledged_at?:string;deferred_revoked_at?:string;pay_later_accepted?:boolean;proof_payment_id?:string;payment_status:'Unpaid'|'Partially Paid'|'Paid'|'Refund pending'|'Refunded';job_status:'Pending'|'Printing'|'Ready for Pickup'|'Completed'|'Cancelled';created_at:string;cancelled_reason?:string|null;print_receipt_id?:number|null;receipt_number?:string|null;verification_code?:string|null;receipt_status?:'Issued'|'Reversed'|null;receipt_issued_at?:string|null}
+export type PrintRequest={preferred_payment_method?:'Cash'|'Online';pending_gcash_submission_id?:string|null;open_refund_id?:string|null;open_refund_status?:'Requested'|'Approved'|null;latest_refund_id?:string|null;latest_refund_status?:'Requested'|'Approved'|'Completed'|'Rejected'|'Cancelled'|null;latest_refund_number?:string|null;latest_refund_method?:'Cash'|'GCash'|null;latest_refund_has_proof?:boolean;refunded_amount?:number|string;documents_expired_at?:string|null;document_retention_hold?:boolean;request_id:number;row_version?:number;paper_brand_snapshot?:string|null;service_kind?:'Print'|'Photocopy';output_mode?:OutputMode;pricing_review_state?:'Ready'|'Pending'|'Awaiting confirmation';pricing_snapshot?:PrintBill;page_findings?:PageFinding[];localPaymentId?:string;full_name?:string;school_id?:string;user_role?:string;file_name:string;number_of_copies:number;print_type:string;paper_size:string;page_count:number;total_sheets:number;calculated_cost:number|string;refund_pending?:boolean;amount_paid?:number|string;balance?:number|string;deferred_version?:number;deferred_reason?:string;agreed_payment_date?:string|null;deferred_approved_at?:string;deferred_acknowledged_at?:string;deferred_revoked_at?:string;pay_later_accepted?:boolean;proof_payment_id?:string;payment_status:'Unpaid'|'Partially Paid'|'Paid'|'Refund pending'|'Refunded';job_status:'Pending'|'Printing'|'Ready for Pickup'|'Completed'|'Cancelled';created_at:string;cancelled_reason?:string|null;print_receipt_id?:number|null;receipt_number?:string|null;verification_code?:string|null;receipt_status?:'Issued'|'Reversed'|null;receipt_issued_at?:string|null}
+export type PrintingRefund={refundId:string;refundNumber:string|null;requestId:number;userId:number;initiatedBy:'Borrower'|'Librarian';refundMethod:'Cash'|'GCash';refundAmountPhp:number;reason:string;recipientGcashName:string|null;recipientGcashMobileMasked:string|null;recipientGcashMobile?:string|null;refundStatus:'Requested'|'Approved'|'Completed'|'Rejected'|'Cancelled';reviewedByName:string|null;reviewedAt:string|null;reviewNote:string|null;completedByName:string|null;completedAt:string|null;completionNote:string|null;gcashRefundReference:string|null;hasProofImage:boolean;version:number;studentName:string|null;schoolId:string|null;fileName:string|null;jobStatus:string|null;paymentStatus:string|null;createdAt:string;updatedAt:string;events?:Array<{eventId:number;eventType:string;details:Record<string,unknown>;actorName:string;createdAt:string}>}
 export type PrintingReceipt={balance_before?:number;balance_after?:number;print_receipt_id:number;request_id:number;receipt_number:string;verification_code:string;receipt_status:'Issued'|'Reversed';document_label?:string;student_name:string;school_id:string;file_name:string;page_count:number;number_of_copies:number;total_sheets:number;print_type:string;paper_size:string;amount_received:number|string;payment_method:string;transaction_fee_centavos?:number;total_received?:number;confirmation_source?:string;received_by:string;received_at:string}
 export type PrintCashPayment={request_id:number;payment_status:'Paid'|'Partially Paid';balance:number;amount_paid:number;receipt:PrintingReceipt}
 export type PrintSummary={localPreview?:boolean;pending_jobs:number;printing_jobs:number;ready_jobs:number;completed_today:number;unpaid_jobs:number;revenue_today:number;service_status:ServiceStatus}
@@ -115,4 +116,92 @@ export const printingApi={
   financeReport:(filters:FinanceFilters)=>download(`/api/v1/admin/printing/finance/report.pdf?${filterParams(filters)}`,`smartlib-print-finance-${filters.period}-${filters.date}.pdf`,'application/pdf','application/pdf'),
   revenueReport:(filters:FinanceFilters)=>download(`/api/v1/admin/printing/reports/revenue.pdf?${filterParams(filters)}`,`smartlib-print-revenue-${filters.period}-${filters.date}.pdf`,'application/pdf','application/pdf'),
   stockExpenseReport:(filters:FinanceFilters)=>download(`/api/v1/admin/printing/reports/stock-expenses.pdf?${filterParams(filters)}`,`smartlib-stock-expenses-${filters.period}-${filters.date}.pdf`,'application/pdf','application/pdf'),
+}
+
+export const printingRefundsApi = {
+  borrowerRequest: async (
+    requestId: number,
+    input: {
+      refundMethod: 'Cash' | 'GCash'
+      reason: string
+      recipientGcashName?: string
+      recipientGcashMobile?: string
+      requestKey: string
+    },
+  ) =>
+    (
+      await request<PrintingRefund>(`/api/v1/printing/requests/${requestId}/refund-request`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    ).data,
+  borrowerCancel: async (refundId: string) =>
+    (
+      await request<PrintingRefund>(`/api/v1/printing/refunds/${encodeURIComponent(refundId)}/cancel`, {
+        method: 'POST',
+        body: '{}',
+      })
+    ).data,
+  adminList: async (filters: { status?: string; method?: string; search?: string; page?: number } = {}) => {
+    const params = new URLSearchParams()
+    if (filters.status) params.set('status', filters.status)
+    if (filters.method) params.set('method', filters.method)
+    if (filters.search) params.set('search', filters.search)
+    if (filters.page) params.set('page', String(filters.page))
+    return (
+      await request<{ items: PrintingRefund[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(
+        `/api/v1/admin/printing/refunds?${params.toString()}`,
+      )
+    ).data
+  },
+  adminGet: async (refundId: string) =>
+    (await request<PrintingRefund>(`/api/v1/admin/printing/refunds/${encodeURIComponent(refundId)}`)).data,
+  adminApprove: async (refundId: string, note?: string) =>
+    (
+      await request<PrintingRefund>(`/api/v1/admin/printing/refunds/${encodeURIComponent(refundId)}/approve`, {
+        method: 'POST',
+        body: JSON.stringify(note ? { note } : {}),
+      })
+    ).data,
+  adminReject: async (refundId: string, reason: string) =>
+    (
+      await request<PrintingRefund>(`/api/v1/admin/printing/refunds/${encodeURIComponent(refundId)}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      })
+    ).data,
+  adminComplete: async (
+    refundId: string,
+    input: {
+      note?: string
+      gcashRefundReference?: string
+      proof?: File | null
+      sendReceipt?: boolean
+      deliveryChannel?: 'InApp' | 'Email' | 'Both'
+    },
+  ) => {
+    const form = new FormData()
+    if (input.note) form.append('note', input.note)
+    if (input.gcashRefundReference) form.append('gcashRefundReference', input.gcashRefundReference)
+    if (input.proof) form.append('proof', input.proof)
+    if (input.sendReceipt) {
+      form.append('sendReceipt', 'true')
+      form.append('deliveryChannel', input.deliveryChannel ?? 'InApp')
+    }
+    return (
+      await request<PrintingRefund>(`/api/v1/admin/printing/refunds/${encodeURIComponent(refundId)}/complete`, {
+        method: 'POST',
+        body: form,
+      })
+    ).data
+  },
+  downloadPdf: (refundId: string, refundNumber: string, admin = false) =>
+    download(
+      `/api/v1/${admin ? 'admin/printing' : 'printing'}/refunds/${encodeURIComponent(refundId)}/pdf?download=1`,
+      `${refundNumber || 'printing-refund'}.pdf`,
+      'application/pdf',
+      'application/pdf',
+    ),
+  proofImageUrl: (refundId: string, admin = false) =>
+    `/api/v1/${admin ? 'admin/printing' : 'printing'}/refunds/${encodeURIComponent(refundId)}/proof-image`,
 }

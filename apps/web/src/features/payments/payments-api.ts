@@ -8,7 +8,7 @@ export type Payment={paymentId:string;kind:PaymentKind;targetId:number;principal
   demoWallet?:boolean;refundStatus?:string|null;refundedCentavos?:number;refundableCentavos?:number;refundEligible?:boolean;refunds?:import('./money-out-api').MoneyOutRecord[]}
 export type PaymentMethod={channelCode:string;displayName:string;minTotalCentavos:number;maxTotalCentavos:number}
 export type PaymentOptions={enabled:boolean;isSample:boolean;paymentAllowed:boolean;balanceCentavos:number;methods:PaymentMethod[];active:Payment|null;localPreview?:boolean;demoWalletEnabled?:boolean;demoAccounts?:Array<{number:string;pin:string}>}
-export type Transaction={id:string;channel:'Online'|'Onsite';kind:PaymentKind;description:string;reference:string;method:string;status:string;date:string;amountCentavos:number;principalCentavos:number;feeCentavos:number;receiptId:number|null;payment:Payment|null}
+export type Transaction={id:string;channel:'Online'|'Onsite';kind:PaymentKind;description:string;reference:string;method:string;status:string;date:string;amountCentavos:number;principalCentavos:number;feeCentavos:number;receiptId:number|null;receiptDeliveryId?:string|null;receiptSentAt?:string|null;hasStaffProofImage?:boolean;payment:Payment|null}
 export type PaymentOperations={checkoutEnabled:boolean;needs_review:number;due_checks:number;review_events:number;pending_events:number;
   runnerStatus:{last_success_at:string;last_error:string|null}|null;events:Array<{event_id:string;payment_id:string|null;event_type:string;state:string;attempts:number;last_error_code:string|null;received_at:string;next_attempt_at:string}>}
 export type PaymentSettlement={provider_reference:string;processing_cost_centavos:string;net_centavos:string;settled_at:string;recorded_at:string}
@@ -255,4 +255,56 @@ export const gcashApi = {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   },
+}
+
+export type ReceiptDeliveryKind = 'Printing' | 'Fine' | 'ServiceCharge' | 'PrintingRefund'
+export type ReceiptDeliveryChannel = 'InApp' | 'Email' | 'Both'
+
+export type ReceiptDelivery = {
+  deliveryId: string
+  receiptKind: ReceiptDeliveryKind
+  receiptId: number | string
+  recipientUserId: number
+  sentByUserId: number
+  sentByName: string | null
+  deliveryChannel: ReceiptDeliveryChannel
+  emailStatus: 'NotRequested' | 'Sent' | 'Failed'
+  emailErrorCode: string | null
+  messageNote: string | null
+  hasStaffProofImage: boolean
+  recordNumber: string | null
+  amountPhp: number | null
+  paymentMethod: string | null
+  gcashReference: string | null
+  sentAt: string
+}
+
+export const receiptDeliveryApi = {
+  capabilities: () => paymentRequest<{ emailConfigured: boolean }>('admin/payments/receipt-deliveries/capabilities'),
+  send: (input: {
+    receiptKind: ReceiptDeliveryKind
+    receiptId: number | string
+    deliveryChannel: ReceiptDeliveryChannel
+    note?: string
+    requestKey: string
+    proof?: File | null
+  }) => {
+    const form = new FormData()
+    form.append('receiptKind', input.receiptKind)
+    form.append('receiptId', String(input.receiptId))
+    form.append('deliveryChannel', input.deliveryChannel)
+    if (input.note) form.append('note', input.note)
+    form.append('requestKey', input.requestKey)
+    if (input.proof) form.append('proof', input.proof)
+    return paymentRequest<ReceiptDelivery>('admin/payments/receipt-deliveries', form, 'POST')
+  },
+  listForReceipt: (receiptKind: ReceiptDeliveryKind, receiptId: number | string) =>
+    paymentRequest<ReceiptDelivery[]>(
+      `admin/payments/receipt-deliveries?${new URLSearchParams({ receiptKind, receiptId: String(receiptId) })}`,
+    ),
+  listForBorrower: () => paymentRequest<ReceiptDelivery[]>('user/payments/receipt-deliveries'),
+  proofImageUrl: (deliveryId: string, scope: 'user' | 'admin' = 'user') =>
+    scope === 'user'
+      ? `/api/v1/user/payments/receipt-deliveries/${encodeURIComponent(deliveryId)}/proof-image`
+      : `/api/v1/admin/payments/receipt-deliveries/${encodeURIComponent(deliveryId)}/proof-image`,
 }
