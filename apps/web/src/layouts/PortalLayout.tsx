@@ -104,7 +104,6 @@ const userNav = (role: 'student' | 'faculty'): NavItem[] => {
     { label: 'Library floor plan', to: `${prefix}/floor-plan`, icon: Map },
     { label: 'Book cart', to: `${prefix}/cart`, icon: ShoppingCart, section: 'My borrowing' },
     { label: 'Requests & reservations', to: `${prefix}/reservations`, icon: BookMarked },
-    { label: 'My books', to: `${prefix}/my-books`, icon: LibraryBig },
     { label: 'Borrowing history', to: `${prefix}/borrowing`, icon: CalendarClock },
     { label: 'Printing service', to: `${prefix}/printing`, icon: Printer, section: 'Services' },
     { label: 'QR attendance', to: `${prefix}/attendance`, icon: QrCode },

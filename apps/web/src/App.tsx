@@ -47,7 +47,6 @@ const ResearchCatalog = lazy(() => import('./features/catalog/ResearchCatalog').
 const BorrowingHistory = lazy(() => import('./features/circulation/BorrowingHistory').then(m => ({ default: m.BorrowingHistory })))
 const AdminCirculationMonitor = lazy(() => import('./features/circulation/AdminCirculationMonitor').then(m => ({ default: m.AdminCirculationMonitor })))
 const StudentReservations = lazy(() => import('./features/reservations/StudentReservations').then(m => ({ default: m.StudentReservations })))
-const MyBooksPage = lazy(() => import('./features/catalog/MyBooksPage').then(m => ({ default: m.MyBooksPage })))
 const BookCart = lazy(() => import('./features/catalog/BookCart').then(m => ({ default: m.BookCart })))
 const StudentPrintingPage = lazy(() => import('./features/printing/StudentPrintingPage').then(m => ({ default: m.StudentPrintingPage })))
 const AdminPrintingQueuePage = lazy(() => import('./features/printing/AdminPrintingQueuePage').then(m => ({ default: m.AdminPrintingQueuePage })))
@@ -112,7 +111,7 @@ export default function App() {
           <Route path="/student/cart" element={<AppLayout><BookCart /></AppLayout>} />
           <Route path="/student/research" element={<AppLayout><ResearchCatalog /></AppLayout>} />
           <Route path="/student/borrowing" element={<AppLayout><BorrowingHistory /></AppLayout>} />
-          <Route path="/student/my-books" element={<AppLayout><MyBooksPage /></AppLayout>} />
+          <Route path="/student/my-books" element={<Navigate to="/student/borrowing" replace />} />
           <Route path="/student/reservations" element={<AppLayout><StudentReservations /></AppLayout>} />
           <Route path="/student/printing" element={<AppLayout><StudentPrintingPage /></AppLayout>} />
           <Route path="/student/attendance" element={<AppLayout><UserAttendancePage /></AppLayout>} />
@@ -202,7 +201,7 @@ export default function App() {
           <Route path="/faculty/cart" element={<AppLayout><BookCart /></AppLayout>} />
           <Route path="/faculty/research" element={<AppLayout><ResearchCatalog /></AppLayout>} />
           <Route path="/faculty/borrowing" element={<AppLayout><BorrowingHistory /></AppLayout>} />
-          <Route path="/faculty/my-books" element={<AppLayout><MyBooksPage /></AppLayout>} />
+          <Route path="/faculty/my-books" element={<Navigate to="/faculty/borrowing" replace />} />
           <Route path="/faculty/reservations" element={<AppLayout><StudentReservations /></AppLayout>} />
           <Route path="/faculty/attendance" element={<AppLayout><UserAttendancePage /></AppLayout>} />
           <Route path="/faculty/library-schedule" element={<AppLayout><LibrarySchedulePage /></AppLayout>} />

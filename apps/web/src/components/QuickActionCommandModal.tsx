@@ -169,7 +169,7 @@ export function QuickActionCommandModal({
         icon: BookMarked,
         run: () => {
           closePalette()
-          navigate(`/${role}/my-books`)
+          navigate(`/${role}/borrowing`)
         },
       },
       {
