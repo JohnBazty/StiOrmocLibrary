@@ -166,6 +166,7 @@ function Sidebar({
   onResizingChange: (active: boolean) => void
 }) {
   const [mobile, setMobile] = useState(() => window.matchMedia?.('(max-width: 1023px)').matches ?? false)
+  const [hoveredRail, setHoveredRail] = useState<{ label: string; top: number } | null>(null)
   useEffect(() => {
     const media = window.matchMedia?.('(max-width: 1023px)')
     if (!media) return
@@ -173,6 +174,9 @@ function Sidebar({
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [])
+  useEffect(() => {
+    if (!desktopCollapsed) setHoveredRail(null)
+  }, [desktopCollapsed])
   const nav = navigation(role)
   const preview = useMockAuth()
   const claims = preview.identity ?? getCurrentIdentity()
@@ -214,17 +218,27 @@ function Sidebar({
           <Brand compact={isCompactRail} />
           <button onClick={onClose} aria-label="Close navigation menu" className="min-h-11 min-w-11 shrink-0 rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white lg:hidden"><X size={18} /></button>
         </div>
-        <nav className={cn('flex-1 overflow-y-auto py-4', isCompactRail ? 'px-2' : 'px-3')}>
+        <nav
+          onScroll={() => setHoveredRail(null)}
+          onMouseLeave={() => setHoveredRail(null)}
+          className={cn('flex-1 overflow-y-auto py-4', isCompactRail ? 'px-2' : 'px-3')}
+        >
           {isCompactRail ? (
             <div className="flex flex-col items-center gap-1.5">
               {nav.map((item) => {
                 const Icon = item.icon
+                const showTip = (el: HTMLElement) => {
+                  const rect = el.getBoundingClientRect()
+                  setHoveredRail({ label: item.label, top: rect.top + rect.height / 2 })
+                }
                 return (
                   <NavLink
                     key={item.to}
                     to={item.to}
-                    title={item.label}
                     aria-label={item.label}
+                    onMouseEnter={(e) => showTip(e.currentTarget)}
+                    onFocus={(e) => showTip(e.currentTarget)}
+                    onBlur={() => setHoveredRail(null)}
                     className={({ isActive }) =>
                       cn(
                         'flex h-10 w-10 items-center justify-center rounded-[10px] transition-all duration-150',
@@ -284,6 +298,19 @@ function Sidebar({
             onResizingChange={onResizingChange}
             className="hidden lg:flex"
           />
+        ) : null}
+        {isCompactRail && hoveredRail ? (
+          <div
+            role="tooltip"
+            style={{ top: `${hoveredRail.top}px` }}
+            className="pointer-events-none fixed left-[82px] z-[70] -translate-y-1/2 whitespace-nowrap rounded-[8px] border border-white/15 bg-[#132a3f]/95 px-3 py-1.5 text-xs font-semibold tracking-tight text-white shadow-[0_10px_28px_-6px_rgba(15,23,42,0.45)] backdrop-blur-md"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute -left-1 top-1/2 h-2 w-2 -translate-y-1/2 rotate-45 border-b border-l border-white/15 bg-[#132a3f]"
+            />
+            {hoveredRail.label}
+          </div>
         ) : null}
       </aside>
     </>
