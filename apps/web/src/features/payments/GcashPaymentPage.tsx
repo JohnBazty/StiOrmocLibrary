@@ -266,6 +266,12 @@ export function GcashPaymentPage() {
                 </Link>
               </div>
             </SectionCard>
+          ) : options.checkoutMode === 'MockWallet' ||
+            options.checkoutMode === 'Both' ||
+            (options.pendingMockCheckout && options.checkoutMode !== 'ManualReceipt') ? (
+            <div className="py-2">
+              <MockGcashCheckoutCard options={options} backPath={backPath} />
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               {/* Left Column — Library GCash Details & Bill Summary */}
