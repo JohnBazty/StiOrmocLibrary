@@ -319,7 +319,7 @@ export const mockGcashApi = {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `mock-gcash-receipt-${gcashReference || checkoutId.slice(0, 8)}.png`
+    link.download = `gcash-receipt-${gcashReference || checkoutId.slice(0, 8)}.png`
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   },

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, RotateCcw, Wallet } from 'lucide-react'
+import { ArrowRight, RotateCcw, Upload, Wallet } from 'lucide-react'
 import { StatusBadge } from '../../components/ui'
+import { UploadPaymentReceiptDialog } from './UploadPaymentReceiptDialog'
 import { gcashApi, type GcashOptions, type PaymentKind } from './payments-api'
 
 type Props = {
@@ -13,9 +14,10 @@ type Props = {
   refreshKey?: number
 }
 
-export function PaymentAction({ kind, targetId, allowNew = true, refreshKey = 0 }: Props) {
+export function PaymentAction({ kind, targetId, onUpdated, allowNew = true, refreshKey = 0 }: Props) {
   const [options, setOptions] = useState<GcashOptions | null>(null)
   const [error, setError] = useState('')
+  const [uploadOpen, setUploadOpen] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -109,7 +111,25 @@ export function PaymentAction({ kind, targetId, allowNew = true, refreshKey = 0 
         <Wallet size={15} aria-hidden="true" />
         Pay with GCash
       </Link>
+      <button
+        type="button"
+        onClick={() => setUploadOpen(true)}
+        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)] sm:min-h-[36px]"
+      >
+        <Upload size={14} aria-hidden="true" />
+        Upload receipt
+      </button>
       <span className="text-xs text-[var(--sl-text-secondary)]">₱0.00 fee · or pay at counter</span>
+      {uploadOpen ? (
+        <UploadPaymentReceiptDialog
+          options={options}
+          onClose={() => setUploadOpen(false)}
+          onSubmitted={async () => {
+            await load()
+            onUpdated?.()
+          }}
+        />
+      ) : null}
     </div>
   )
 }

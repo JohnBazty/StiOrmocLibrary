@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaymentAction } from './PaymentAction'
@@ -40,6 +40,51 @@ describe('PaymentAction', () => {
     )
     const link = await screen.findByRole('link', { name: /Pay with GCash/i })
     expect(link.getAttribute('href')).toBe('/payments/gcash?kind=Printing&targetId=101')
+    expect(screen.getByRole('button', { name: /Upload receipt/i })).toBeTruthy()
+  })
+
+  it('opens Upload receipt dialog and auto-detects 13-digit ref from downloaded receipt filename', async () => {
+    vi.spyOn(gcashApi, 'options').mockResolvedValue(baseOptions)
+    const submitSpy = vi.spyOn(gcashApi, 'submit').mockResolvedValue({
+      submissionId: '00000000-0000-4000-8000-000000000055',
+      kind: 'Printing',
+      targetId: 101,
+      userId: 1,
+      accountId: 10,
+      payerName: 'Student One',
+      schoolId: '02000111111',
+      description: 'thesis.pdf',
+      amountPhp: 35,
+      amountCentavos: 3500,
+      gcashReference: '9001234567890',
+      senderMobile: null,
+      reviewStatus: 'Pending',
+      reviewedByUserId: null,
+      reviewedByName: null,
+      reviewedAt: null,
+      reviewNote: null,
+      version: 1,
+      receiptId: null,
+      receiptNumber: null,
+      createdAt: '2026-12-08T00:00:00Z',
+      updatedAt: '2026-12-08T00:00:00Z',
+    })
+
+    render(
+      <MemoryRouter>
+        <PaymentAction kind="Printing" targetId={101} title="thesis.pdf" />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /Upload receipt/i }))
+    const fileInput = await screen.findByLabelText(/Receipt image \(PNG or JPEG\)/i)
+    const png = new File([new Uint8Array([137, 80, 78, 71])], 'gcash-receipt-9001234567890.png', { type: 'image/png' })
+    fireEvent.change(fileInput, { target: { files: [png] } })
+
+    expect(await screen.findByText(/Ref\. No\. detected:/i)).toBeTruthy()
+    const uploadSubmit = screen.getAllByRole('button', { name: /Upload receipt/i }).pop()!
+    fireEvent.click(uploadSubmit)
+    await waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1))
   })
 
   it('shows GCash awaiting review badge and status link when a Pending submission exists', async () => {
