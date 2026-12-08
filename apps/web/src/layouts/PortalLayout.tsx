@@ -370,26 +370,50 @@ export function PortalLayout({ role }: { role: Role }) {
             aria-label="Open navigation"
             aria-controls="portal-navigation"
             aria-expanded={sidebarOpen}
-            className="mr-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-[#0b5ea2] text-white shadow-sm transition-colors hover:bg-[#094e87] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
+            className="group relative mr-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#0b5ea2]/30 bg-gradient-to-br from-[#0b5ea2] to-[#084476] text-white shadow-[0_4px_14px_-2px_rgba(11,94,162,0.55)] transition-all duration-200 hover:scale-[1.04] hover:shadow-[0_6px_18px_-2px_rgba(11,94,162,0.7)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
           >
-            <Menu size={20} strokeWidth={2.2} aria-hidden="true" />
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
+              <rect x="2.5" y="9" width="11" height="2" rx="1" fill="currentColor" className="transition-all duration-200 group-hover:w-[15px]" />
+              <rect x="2.5" y="13.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
+            </svg>
+            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--sl-bg-elevated)] bg-[#FFF200]" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={() => setLayoutPrefs((current) => ({ ...current, leftCollapsed: !current.leftCollapsed }))}
-            aria-label={leftCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
-            aria-controls="portal-navigation"
-            aria-expanded={!leftCollapsed}
-            title={leftCollapsed ? 'Show navigation sidebar (Ctrl+B)' : 'Hide navigation sidebar (Ctrl+B)'}
-            className={cn(
-              'mr-3 hidden h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:inline-flex',
-              leftCollapsed
-                ? 'border-[#0b5ea2] bg-[#0b5ea2] text-white hover:bg-[#094e87]'
-                : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-subtle)] text-[var(--sl-text-header)] hover:border-[#0b5ea2]/50 hover:bg-[#0b5ea2]/10 hover:text-[#0b5ea2] dark:hover:text-[#93c5fd]',
-            )}
-          >
-            {leftCollapsed ? <Menu size={19} strokeWidth={2.2} aria-hidden="true" /> : <PanelLeftClose size={18} strokeWidth={2} aria-hidden="true" />}
-          </button>
+          <div className="group relative mr-3 hidden lg:inline-flex">
+            <button
+              type="button"
+              onClick={() => setLayoutPrefs((current) => ({ ...current, leftCollapsed: !current.leftCollapsed }))}
+              aria-label={leftCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
+              aria-controls="portal-navigation"
+              aria-expanded={!leftCollapsed}
+              className={cn(
+                'relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border transition-all duration-200 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2]',
+                leftCollapsed
+                  ? 'border-[#0b5ea2]/40 bg-gradient-to-br from-[#0b5ea2] to-[#084476] text-white shadow-[0_4px_14px_-2px_rgba(11,94,162,0.55)] hover:shadow-[0_6px_18px_-2px_rgba(11,94,162,0.75)]'
+                  : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-subtle)]/80 text-[var(--sl-text-header)] backdrop-blur-sm hover:border-[#0b5ea2]/50 hover:bg-[#0b5ea2]/12 hover:text-[#0b5ea2] dark:bg-white/[0.06] dark:hover:bg-[#0b5ea2]/25 dark:hover:text-[#93c5fd]',
+              )}
+            >
+              {leftCollapsed ? (
+                <>
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="2.5" y="4.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
+                    <rect x="2.5" y="9" width="10.5" height="2" rx="1" fill="currentColor" className="transition-all duration-200 group-hover:translate-x-1" />
+                    <rect x="2.5" y="13.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
+                  </svg>
+                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--sl-bg-elevated)] bg-[#FFF200]" aria-hidden="true" />
+                </>
+              ) : (
+                <PanelLeftClose size={17} strokeWidth={2} aria-hidden="true" className="transition-transform duration-200 group-hover:-translate-x-0.5" />
+              )}
+            </button>
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-0 top-full z-40 mt-2 whitespace-nowrap rounded-[6px] border border-[var(--sl-border-strong)] bg-[#132a3f] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              {leftCollapsed ? 'Open sidebar' : 'Hide sidebar'}{' '}
+              <kbd className="ml-1 rounded bg-white/15 px-1 py-0.5 font-mono text-[10px]">Ctrl+B</kbd>
+            </span>
+          </div>
           <div className="hidden sm:block"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--sl-text-muted)]">{role === 'admin' ? 'Admin workspace' : role === 'librarian' ? 'Library Admin workspace' : role === 'staff' ? 'Staff workspace' : role === 'faculty' ? 'Faculty portal' : 'Student portal'}</p><p className="mt-0.5 font-display text-sm font-semibold text-[var(--sl-text-header)]">{current?.label ?? 'STI College Ormoc ILMS'}</p></div>
           <div className="ml-auto flex items-center gap-2">
             <button
