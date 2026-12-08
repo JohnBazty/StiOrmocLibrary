@@ -41,24 +41,30 @@ export function UserPaymentsPage() {
   const [page, setPage] = useState(1)
   const [version, setVersion] = useState(0)
   const [data, setData] = useState<Awaited<ReturnType<typeof paymentsApi.transactions>> | null>(null)
+  const [loadedKey, setLoadedKey] = useState('')
   const [error, setError] = useState('')
   const [downloadError, setDownloadError] = useState('')
   const [downloading, setDownloading] = useState<string | null>(null)
   const [deliveries, setDeliveries] = useState<ReceiptDelivery[]>([])
   const [viewingProof, setViewingProof] = useState<{ row: Transaction; delivery: ReceiptDelivery | null } | null>(null)
 
+  const filterKey = `${channel}|${search}|${page}`
   const prefix = getCurrentIdentity()?.role === 'Faculty' ? '/faculty' : '/student'
   const refresh = useCallback(() => setVersion(value => value + 1), [])
   usePaymentUpdates(refresh)
 
   useEffect(() => {
     let active = true
+    const currentKey = `${channel}|${search}|${page}`
     setError('')
     const timer = setTimeout(() => {
       void paymentsApi
         .transactions({ channel, search, page })
         .then(value => {
-          if (active) setData(value)
+          if (active) {
+            setData(value)
+            setLoadedKey(currentKey)
+          }
         })
         .catch(cause => {
           if (active) setError(cause instanceof Error ? cause.message : 'Transactions could not load. Try again.')
@@ -188,17 +194,23 @@ export function UserPaymentsPage() {
               </Button>
             </NoticeBanner>
           </div>
-        ) : !data ? (
+        ) : !data || loadedKey !== filterKey ? (
           <div role="status" className="p-6 text-sm text-[var(--sl-text-secondary)]">
             Loading transactions…
           </div>
         ) : data.items.length === 0 ? (
           <div className="space-y-3 p-8 text-center">
             <h2 className="text-base font-semibold text-[var(--sl-text)]">
-              {search || channel !== 'all' ? 'No matching transactions' : 'No transactions yet'}
+              {channel === 'Online' && !search
+                ? 'No pending or returned GCash submissions'
+                : search || channel !== 'all'
+                  ? 'No matching transactions'
+                  : 'No transactions yet'}
             </h2>
             <p className="mx-auto max-w-md text-sm text-[var(--sl-text-secondary)]">
-              Recorded counter payments and submitted GCash receipts appear here.
+              {channel === 'Online' && !search
+                ? 'Verified GCash payments appear under Recorded receipts. New GCash submissions waiting for staff verification appear here.'
+                : 'Recorded counter payments and submitted GCash receipts appear here.'}
             </p>
             {search || channel !== 'all' ? (
               <Button
@@ -219,13 +231,13 @@ export function UserPaymentsPage() {
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="h-[44px] border-b border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] text-xs font-semibold text-[var(--sl-text-secondary)]">
-                    <th className="px-4 py-2">Date</th>
-                    <th className="px-4 py-2">Service &amp; item</th>
-                    <th className="px-4 py-2">Method</th>
-                    <th className="px-4 py-2">Reference / Record #</th>
-                    <th className="px-4 py-2 text-right">Amount</th>
-                    <th className="px-4 py-2">Status</th>
-                    <th className="px-4 py-2 text-right">Actions</th>
+                    <th className="px-3 py-2 first:pl-4">Date</th>
+                    <th className="px-3 py-2">Service &amp; item</th>
+                    <th className="px-3 py-2">Method</th>
+                    <th className="px-3 py-2">Reference / Record #</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2 text-right last:pr-4">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--sl-border)]">
@@ -235,18 +247,22 @@ export function UserPaymentsPage() {
                     const submissionId = submissionMeta?.gcashSubmission ? submissionMeta.submissionId : null
                     return (
                       <tr key={row.id} className="hover:bg-[var(--sl-surface-subtle)]/60">
-                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--sl-text-secondary)]">
+                        <td className="px-3 py-2.5 text-xs tabular-nums text-[var(--sl-text-secondary)] first:pl-4">
                           {fineDate(row.date)}
                         </td>
-                        <td className="px-4 py-3 font-medium text-[var(--sl-text)]">{row.description}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-[var(--sl-text)]">{methodLabel(row.method)}</td>
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-[var(--sl-text)]">
+                        <td className="max-w-[200px] break-words px-3 py-2.5 text-xs font-medium text-[var(--sl-text)] sm:text-sm">
+                          {row.description}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-xs text-[var(--sl-text)] sm:text-sm">
+                          {methodLabel(row.method)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs tabular-nums text-[var(--sl-text)]">
                           {/^\d{13}$/.test(row.reference) ? formatGcashReference(row.reference) : row.reference}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-[var(--sl-text)]">
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs font-semibold tabular-nums text-[var(--sl-text)] sm:text-sm">
                           {paymentMoney(row.amountCentavos)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3">
+                        <td className="whitespace-nowrap px-3 py-2.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <StatusBadge tone={badge.tone} status={badge.label} />
                             {row.receiptDeliveryId ? (
@@ -257,8 +273,8 @@ export function UserPaymentsPage() {
                             ) : null}
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <div className="inline-flex items-center justify-end gap-2">
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right last:pr-4">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             {row.receiptDeliveryId ? (
                               <Button
                                 variant="secondary"
@@ -271,7 +287,7 @@ export function UserPaymentsPage() {
                                 }
                               >
                                 <Eye size={14} aria-hidden="true" />
-                                View proof receipt
+                                View proof
                               </Button>
                             ) : null}
                             {submissionId ? (

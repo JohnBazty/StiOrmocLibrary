@@ -396,20 +396,22 @@ export function PortalLayout({ role }: { role: Role }) {
           <div
             role="status"
             data-tone="warning"
-            className="mx-4 mt-4 flex flex-wrap items-start gap-3 rounded-[8px] border border-[#fde68a] bg-[#fffbeb] px-4 py-3 text-sm text-[#92400e] sm:mx-6 lg:mx-8 dark:border-[rgba(251,191,36,0.35)] dark:bg-[rgba(180,83,9,0.26)] dark:text-[#fcd34d]"
+            className="mx-4 mt-4 flex flex-col gap-3 rounded-[8px] border border-[#fde68a] bg-[#fffbeb] px-4 py-3 text-sm text-[#92400e] sm:mx-6 sm:flex-row sm:items-center lg:mx-8 dark:border-[rgba(251,191,36,0.35)] dark:bg-[rgba(180,83,9,0.26)] dark:text-[#fcd34d]"
           >
-            <Lock size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#b45309] dark:text-[#fcd34d]" />
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">
-                Library Closed — View-Only Mode ({viewOnlyReason})
-              </p>
-              <p className="mt-0.5 text-xs opacity-90">
-                Borrowing, reservations, check-ins, and printing transactions are disabled while the library is closed. You can continue viewing the catalog, your history, and library schedule.
-              </p>
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <Lock size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#b45309] dark:text-[#fcd34d]" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  Library Closed — View-Only Mode ({viewOnlyReason})
+                </p>
+                <p className="mt-0.5 text-xs opacity-90">
+                  Borrowing, reservations, check-ins, and printing transactions are disabled while the library is closed. You can continue viewing the catalog, your history, and library schedule.
+                </p>
+              </div>
             </div>
             <NavLink
               to={`/${role}/library-schedule`}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] border border-[#f59e0b]/45 bg-white px-3 text-xs font-semibold text-[#92400e] hover:bg-[#fef3c7] dark:border-amber-400/35 dark:bg-amber-950/60 dark:text-[#fcd34d]"
+              className="inline-flex min-h-[34px] w-fit shrink-0 items-center gap-1.5 self-start rounded-[6px] border border-[#f59e0b]/45 bg-white px-3 text-xs font-semibold text-[#92400e] hover:bg-[#fef3c7] sm:self-center dark:border-amber-400/35 dark:bg-amber-950/60 dark:text-[#fcd34d]"
             >
               <AlertTriangle size={13} aria-hidden="true" /> View library schedule
             </NavLink>

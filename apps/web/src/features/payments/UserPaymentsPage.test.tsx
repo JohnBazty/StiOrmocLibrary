@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { paymentsApi } from './payments-api'
@@ -63,5 +63,45 @@ describe('UserPaymentsPage', () => {
     expect(screen.getByRole('link', { name: /View status/i }).getAttribute('href')).toBe(
       '/payments/result?submission=00000000-0000-4000-8000-000000000022',
     )
+  })
+
+  it('clears stale Cash rows when switching to GCash submissions and shows empty state', async () => {
+    const spy = vi.spyOn(paymentsApi, 'transactions').mockImplementation(async ({ channel }) => {
+      if (channel === 'Online') {
+        return { items: [], pagination: { page: 1, limit: 12, total: 0 } }
+      }
+      return {
+        items: [
+          {
+            id: 'Printing:13',
+            channel: 'Onsite',
+            kind: 'Printing',
+            description: 'cash-doc.pdf',
+            reference: 'PR-20261116-000013',
+            method: 'Cash',
+            status: 'Issued',
+            date: '2026-11-16T00:10:00Z',
+            amountCentavos: 20000,
+            principalCentavos: 20000,
+            feeCentavos: 0,
+            receiptId: 13,
+            payment: null,
+          },
+        ],
+        pagination: { page: 1, limit: 12, total: 1 },
+      }
+    })
+
+    render(
+      <MemoryRouter>
+        <UserPaymentsPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('cash-doc.pdf')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'GCash submissions' }))
+    expect(await screen.findByText('No pending or returned GCash submissions')).toBeTruthy()
+    expect(screen.queryByText('cash-doc.pdf')).toBeNull()
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ channel: 'Online', search: '', page: 1 }))
   })
 })

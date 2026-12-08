@@ -433,7 +433,7 @@ export function GcashPaymentPage() {
                       accept="image/png,image/jpeg"
                       disabled={submitting}
                       onChange={event => handleFilePick(event.target.files?.[0] ?? null)}
-                      className="block w-full cursor-pointer rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] file:mr-3 file:rounded-[6px] file:border-0 file:bg-[#0b5ea2]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0b5ea2] hover:file:bg-[#0b5ea2]/20"
+                      className="block w-full cursor-pointer rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] file:mr-3 file:rounded-[6px] file:border-0 file:bg-[#0b5ea2]/12 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0b5ea2] hover:file:bg-[#0b5ea2]/20 dark:file:bg-[#0b5ea2]/35 dark:file:text-[#bfdbfe] dark:hover:file:bg-[#0b5ea2]/50"
                     />
                     <p className="text-[13px] text-[var(--sl-text-secondary)]">
                       PNG or JPEG up to 3 MB. Make sure the amount and 13-digit Ref. No. are clearly readable.
@@ -454,14 +454,14 @@ export function GcashPaymentPage() {
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--sl-border)] pt-4">
+                  <div className="flex flex-col-reverse gap-2.5 border-t border-[var(--sl-border)] pt-4 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
                     <Link
                       to={backPath}
-                      className="inline-flex min-h-[44px] items-center rounded-[6px] border border-[var(--sl-border)] px-4 py-2 text-sm font-semibold text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)] sm:min-h-[40px]"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-[6px] border border-[var(--sl-border)] px-4 py-2 text-sm font-semibold text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)] sm:min-h-[40px]"
                     >
                       Cancel
                     </Link>
-                    <Button type="submit" disabled={!canSubmit} className="min-h-[44px] sm:min-h-[40px]">
+                    <Button type="submit" disabled={!canSubmit} className="min-h-[44px] w-full sm:min-h-[40px] sm:w-auto">
                       <Upload size={16} aria-hidden="true" />
                       {submitting ? 'Submitting GCash payment…' : 'Submit GCash payment'}
                     </Button>
