@@ -104,7 +104,7 @@ Always know and document:
 | Item | Value |
 | --- | --- |
 | Migrations directory | `database/supabase/` (Postgres only; MySQL was retired 2026-11-10) |
-| Latest applied migration | `093_printing_refunds_receipt_delivery_and_lost_book_rules.sql` (2026-12-08; `089`–`093` applied cleanly to live Supabase; `db:check-rls` passed); `094_mock_gcash_checkout_mode.sql` written on branch `feat/mock-gcash-number-pin-checkout` (not yet applied to live Supabase) |
+| Latest applied migration | `094_mock_gcash_checkout_mode.sql` (2026-12-09; applied cleanly to live Supabase with Ethan's go-ahead) |
 | **Next available number** | **`095`** |
 
 Applied enrollment 031 supersedes the removed 028 draft. Keep applied filenames and source bytes, including line endings. The 003 source still needs checksum reconciliation. Apply reviewed individual files with `npm run db:supabase -w @sti-library/api -- filename.sql` when `DATABASE_URL` is set.

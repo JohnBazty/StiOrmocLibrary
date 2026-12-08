@@ -13,7 +13,7 @@ For local demos, QA, and capstone defense walkthroughs, Ethan wants a complete *
 | --- | --- |
 | **Date created** | 2026-12-08 |
 | **Date last updated** | 2026-12-08 |
-| **Status** | `inprogress` |
+| **Status** | `built` |
 | **Migration planned** | `094_mock_gcash_checkout_mode.sql` (next unused after applied `093`) |
 | **Target branch** | `feat/mock-gcash-number-pin-checkout` (from current unified branch once approved) |
 
@@ -280,7 +280,7 @@ REVOKE ALL ON mock_gcash_checkouts FROM PUBLIC, anon, authenticated;
 - [x] Ethan approves this updated two-way plan and confirms the open questions below.
 - [x] Phase 1: Write `094_mock_gcash_checkout_mode.sql`, `mock-gcash-receipt.image.ts`, `mock-gcash.service.ts`, route wiring, and PGlite/supertest tests.
 - [x] Phase 2: Build `MockGcashCheckoutCard.tsx`, update `GcashPaymentPage.tsx`, `CompletePrintRefundDialog.tsx`, `StudentPrintingPage.tsx`, and `GcashAvailabilitySetup.tsx` with Vitest tests.
-- [ ] Apply `094_mock_gcash_checkout_mode.sql` to live Supabase only after Ethan's explicit go-ahead.
+- [x] Apply `094_mock_gcash_checkout_mode.sql` to live Supabase only after Ethan's explicit go-ahead.
 - [ ] Run `npm test`, `npm run typecheck`, `npm run build`, security/DB/React review, and live desktop + mobile browser QA.
 
 ---
