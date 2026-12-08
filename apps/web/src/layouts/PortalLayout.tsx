@@ -364,7 +364,17 @@ export function PortalLayout({ role }: { role: Role }) {
         inert={sidebarOpen ? true : undefined}
       >
         <header className="sticky top-0 z-30 flex h-16 items-center border-b border-[var(--sl-border)] bg-[var(--sl-bg-elevated)]/95 px-4 backdrop-blur-md transition-colors sm:px-6 lg:px-8">
-          <button onClick={() => setSidebarOpen(true)} aria-label="Open navigation" aria-controls="portal-navigation" aria-expanded={sidebarOpen} className="mr-3 shrink-0 rounded-[6px] border border-[var(--sl-border-strong)] p-2 text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)] lg:hidden"><Menu size={19} /></button>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open navigation"
+            aria-controls="portal-navigation"
+            aria-expanded={sidebarOpen}
+            className="mr-3 inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-[6px] bg-[#0b5ea2] px-3 py-1.5 text-xs font-semibold text-white shadow-[var(--sl-shadow-xs)] transition-colors hover:bg-[#094e87] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
+          >
+            <Menu size={16} aria-hidden="true" />
+            <span>Menu</span>
+          </button>
           <button
             type="button"
             onClick={() => setLayoutPrefs((current) => ({ ...current, leftCollapsed: !current.leftCollapsed }))}
@@ -373,13 +383,14 @@ export function PortalLayout({ role }: { role: Role }) {
             aria-expanded={!leftCollapsed}
             title={leftCollapsed ? 'Show navigation sidebar (Ctrl+B)' : 'Hide navigation sidebar (Ctrl+B)'}
             className={cn(
-              'mr-3 hidden h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:inline-flex',
+              'mr-3 hidden h-9 shrink-0 items-center justify-center gap-2 rounded-[6px] border px-3 text-xs font-semibold shadow-[var(--sl-shadow-xs)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:inline-flex',
               leftCollapsed
-                ? 'border-[#0b5ea2]/35 bg-[#0b5ea2]/10 text-[#0b5ea2] hover:bg-[#0b5ea2]/15 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
-                : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]',
+                ? 'border-[#0b5ea2] bg-[#0b5ea2] text-white hover:bg-[#094e87]'
+                : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-header)] hover:bg-[var(--sl-bg-hover)]',
             )}
           >
-            {leftCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            {leftCollapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+            <span>{leftCollapsed ? 'Menu' : 'Hide menu'}</span>
           </button>
           <div className="hidden sm:block"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--sl-text-muted)]">{role === 'admin' ? 'Admin workspace' : role === 'librarian' ? 'Library Admin workspace' : role === 'staff' ? 'Staff workspace' : role === 'faculty' ? 'Faculty portal' : 'Student portal'}</p><p className="mt-0.5 font-display text-sm font-semibold text-[var(--sl-text-header)]">{current?.label ?? 'STI College Ormoc ILMS'}</p></div>
           <div className="ml-auto flex items-center gap-2">
