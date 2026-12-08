@@ -108,7 +108,7 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
           : 'Enter your Student or Faculty ID from the school roster. We will detect your account type automatically and send a code to your school email.'}
       </p>
       <label className="block space-y-2 text-sm font-bold">{idLabel}
-        <input required maxLength={50} autoComplete="username" placeholder="e.g., 02000123456 or FAC-001" className={fieldClass} value={schoolId} disabled={busy}
+        <input required maxLength={50} autoComplete="username" placeholder="Enter your Student or Faculty ID" className={fieldClass} value={schoolId} disabled={busy}
           aria-invalid={schoolId.trim().length > 0 && !validId ? true : undefined}
           onChange={event => setSchoolId(event.target.value)} />
       </label>
