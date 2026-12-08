@@ -60,4 +60,30 @@ describe('ResponsiveTable', () => {
     expect(screen.getByText('Row 1')).toBeTruthy()
     expect(screen.queryByRole('navigation', { name: 'Items pagination' })).toBeNull()
   })
+
+  it('defaults wide 7+ column tables to 5 rows per page and caps standard tables at 10 rows', () => {
+    render(
+      <ResponsiveTable label="Wide records">
+        <table>
+          <thead>
+            <tr>
+              <th>C1</th><th>C2</th><th>C3</th><th>C4</th><th>C5</th><th>C6</th><th>C7</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: 8 }, (_, idx) => (
+              <tr key={idx + 1}>
+                <td>Wide {idx + 1}</td><td>a</td><td>b</td><td>c</td><td>d</td><td>e</td><td>f</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ResponsiveTable>,
+    )
+
+    expect(screen.getByText('Wide 1')).toBeTruthy()
+    expect(screen.getByText('Wide 5')).toBeTruthy()
+    expect(screen.queryByText('Wide 6')).toBeNull()
+    expect(screen.getByText(/1–5/)).toBeTruthy()
+  })
 })

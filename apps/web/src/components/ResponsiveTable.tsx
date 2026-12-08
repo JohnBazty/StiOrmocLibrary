@@ -51,12 +51,12 @@ function pageNumbers(current: number, total: number): Array<number | 'ellipsis'>
   return items
 }
 
-/** A single semantic table; phone layouts retain all values and interactive cells, with built-in pagination when rows exceed pageSize. */
+/** A single semantic table; phone layouts retain all values and interactive cells, with built-in pagination (max 10 rows for standard tables, 5 rows for wide/large 7+ column tables). */
 export function ResponsiveTable({
   children,
   label = 'Records',
   className = '',
-  pageSize = 10,
+  pageSize,
   paginate = true,
 }: {
   children: ReactElement<{ children?: ReactNode }>
@@ -66,12 +66,13 @@ export function ResponsiveTable({
   paginate?: boolean
 }) {
   const [page, setPage] = useState(1)
-  const effectivePageSize = Math.max(1, pageSize)
 
   const sections = Children.toArray(children.props.children)
   const head = sections.find(section => isValidElement(section) && section.type === 'thead') as Element | undefined
   const body = sections.find(section => isValidElement(section) && section.type === 'tbody') as Element | undefined
   const labels = headings(head?.props.children)
+  const defaultPageSize = labels.length >= 7 ? 5 : 10
+  const effectivePageSize = Math.max(1, Math.min(10, pageSize ?? defaultPageSize))
 
   const bodyItems = body ? Children.toArray(body.props.children) : []
   const totalRows = bodyItems.length
