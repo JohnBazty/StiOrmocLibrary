@@ -29,16 +29,11 @@ export type MockGcashDemoAccount = {
 }
 
 export const MOCK_GCASH_DEMO_ACCOUNTS: readonly MockGcashDemoAccount[] = [
-  { label: 'Practice Wallet 01', mobileNumber: '09170000001', pin: '1234' },
-  { label: 'Practice Wallet 02', mobileNumber: '09170000002', pin: '1234' },
-  { label: 'Practice Wallet 03', mobileNumber: '09170000003', pin: '1234' },
-  { label: 'Practice Wallet 04', mobileNumber: '09170000004', pin: '1234' },
-  { label: 'Practice Wallet 05', mobileNumber: '09170000005', pin: '1234' },
-  { label: 'Practice Wallet 06', mobileNumber: '09170000006', pin: '1234' },
-  { label: 'Practice Wallet 07', mobileNumber: '09170000007', pin: '1234' },
-  { label: 'Practice Wallet 08', mobileNumber: '09170000008', pin: '1234' },
-  { label: 'Practice Wallet 09', mobileNumber: '09170000009', pin: '1234' },
-  { label: 'Practice Wallet 10', mobileNumber: '09170000010', pin: '1234' },
+  { label: 'GCash Account 1', mobileNumber: '09171000001', pin: '1111' },
+  { label: 'GCash Account 2', mobileNumber: '09171000002', pin: '2222' },
+  { label: 'GCash Account 3', mobileNumber: '09171000003', pin: '3333' },
+  { label: 'GCash Account 4', mobileNumber: '09171000004', pin: '4444' },
+  { label: 'GCash Account 5', mobileNumber: '09171000005', pin: '5555' },
 ]
 
 const TARGET_COLUMN: Record<GcashPaymentKind, string> = {
@@ -78,7 +73,7 @@ export function validateMockCredentialsInMemory(
       account => account.mobileNumber === mobileNumber && account.pin === pinValue,
     )
     if (!matched) {
-      throw new HttpError(422, 'MOCK_GCASH_CREDENTIALS_INVALID', 'Use one of the practice test numbers and its 4-digit mock PIN.')
+      throw new HttpError(422, 'MOCK_GCASH_CREDENTIALS_INVALID', 'Incorrect GCash mobile number or 4-digit MPIN. Please check and try again.')
     }
   }
 }

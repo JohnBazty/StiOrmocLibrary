@@ -52,7 +52,7 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
         to_jsonb(s)->>'instructions' AS instructions,
         COALESCE(to_jsonb(s)->>'checkout_mode', 'Both') AS checkout_mode,
         COALESCE((to_jsonb(s)->>'mock_auto_verify')::boolean, FALSE) AS mock_auto_verify,
-        COALESCE((to_jsonb(s)->>'mock_accept_any_credentials')::boolean, TRUE) AS mock_accept_any_credentials
+        COALESCE((to_jsonb(s)->>'mock_accept_any_credentials')::boolean, FALSE) AS mock_accept_any_credentials
        FROM gcash_payment_settings s WHERE s.singleton = TRUE`,
     )
     if (!rows[0]) throw new HttpError(503, 'GCASH_SETUP_UNAVAILABLE', 'Payment settings are unavailable. Contact the library.')
@@ -72,7 +72,7 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
       instructions: row.instructions ? String(row.instructions) : null,
       checkout_mode: checkoutMode,
       mock_auto_verify: row.mock_auto_verify === true,
-      mock_accept_any_credentials: row.mock_accept_any_credentials !== false,
+      mock_accept_any_credentials: row.mock_accept_any_credentials === true,
     }
   }
 

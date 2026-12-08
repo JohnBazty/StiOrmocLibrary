@@ -149,7 +149,7 @@ test('094 migration adds mock checkout settings, preserves existing receipt sour
     )
     assert.equal(settings.rows[0].checkout_mode, 'Both')
     assert.equal(settings.rows[0].mock_auto_verify, false)
-    assert.equal(settings.rows[0].mock_accept_any_credentials, true)
+    assert.equal(settings.rows[0].mock_accept_any_credentials, false)
 
     await assert.rejects(
       pg.query(`UPDATE gcash_payment_settings SET checkout_mode = 'InvalidMode' WHERE singleton = TRUE`),

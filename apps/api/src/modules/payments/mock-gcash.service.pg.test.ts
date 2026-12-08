@@ -260,15 +260,15 @@ test('borrower mock pay generates PNG receipt, masks mobile, never stores PIN, r
   const { pg, files, service } = await createFixture()
   try {
     const requestKey = randomUUID()
-    const secretPin = '4829'
+    const secretPin = '1111'
     const paid = await service.borrowerMockPay(
       { accountId: 10, role: 'Student' },
-      { kind: 'Printing', targetId: 101, mobileNumber: '+63 917-123-6315', pin: secretPin, requestKey },
+      { kind: 'Printing', targetId: 101, mobileNumber: '+63 917-100-0001', pin: secretPin, requestKey },
     )
 
     assert.equal(paid.status, 'ReceiptGenerated')
     assert.equal(paid.amountPhp, 35)
-    assert.equal(paid.senderMaskedMobile, '0917 ••• 6315')
+    assert.equal(paid.senderMaskedMobile, '0917 ••• 0001')
     assert.match(paid.gcashReference, /^900[0-9]{10}$/)
     assert.equal(paid.submissionId, null)
 
@@ -290,7 +290,7 @@ test('borrower mock pay generates PNG receipt, masks mobile, never stores PIN, r
     const fileCountBeforeRetry = files.size
     const retried = await service.borrowerMockPay(
       { accountId: 10, role: 'Student' },
-      { kind: 'Printing', targetId: 101, mobileNumber: '09171236315', pin: secretPin, requestKey },
+      { kind: 'Printing', targetId: 101, mobileNumber: '09171000001', pin: secretPin, requestKey },
     )
     assert.equal(retried.checkoutId, paid.checkoutId)
     assert.equal(retried.gcashReference, paid.gcashReference)
@@ -344,7 +344,7 @@ test('librarian mock GCash refund completes refund, generates PNG proof, deliver
       service.librarianMockPayRefund(
         { accountId: 30, role: 'Staff' },
         refundId,
-        { mobileNumber: '09170000001', pin: '1234', requestKey: randomUUID() },
+        { mobileNumber: '09171000001', pin: '1111', requestKey: randomUUID() },
       ),
       { status: 403 },
     )
@@ -355,8 +355,8 @@ test('librarian mock GCash refund completes refund, generates PNG proof, deliver
       { accountId: 20, role: 'Librarian' },
       refundId,
       {
-        mobileNumber: '09170000001',
-        pin: '9876',
+        mobileNumber: '09171000002',
+        pin: '2222',
         note: 'Refunded via Mock GCash demo',
         sendReceiptToUser: true,
         deliveryChannel: 'Both',
@@ -385,26 +385,29 @@ test('librarian mock GCash refund completes refund, generates PNG proof, deliver
 
     // Verify PIN never stored
     const allMock = await pg.query('SELECT * FROM mock_gcash_checkouts')
-    assert.equal(JSON.stringify(allMock.rows).includes('9876'), false)
+    assert.equal(JSON.stringify(allMock.rows).includes('2222'), false)
   } finally {
     await pg.close()
   }
 })
 
-test('preset credentials mode enforces preset mock accounts when mock_accept_any_credentials is false', async () => {
+test('preset credentials mode enforces 5 mock numbers with 5 separate PINs', async () => {
   const { pg, service } = await createFixture()
   try {
-    await pg.query(`UPDATE gcash_payment_settings SET mock_accept_any_credentials = FALSE WHERE singleton = TRUE`)
+    assert.equal(MOCK_GCASH_DEMO_ACCOUNTS.length, 5)
+    assert.equal(new Set(MOCK_GCASH_DEMO_ACCOUNTS.map(a => a.pin)).size, 5)
 
+    // Wrong PIN for Account 1 rejected
     await assert.rejects(
       service.borrowerMockPay(
         { accountId: 10, role: 'Student' },
-        { kind: 'Printing', targetId: 101, mobileNumber: '09998887777', pin: '0000', requestKey: randomUUID() },
+        { kind: 'Printing', targetId: 101, mobileNumber: '09171000001', pin: '2222', requestKey: randomUUID() },
       ),
       { code: 'MOCK_GCASH_CREDENTIALS_INVALID' },
     )
 
-    const preset = MOCK_GCASH_DEMO_ACCOUNTS[0]
+    // Matching number + PIN succeeds
+    const preset = MOCK_GCASH_DEMO_ACCOUNTS[4]
     const ok = await service.borrowerMockPay(
       { accountId: 10, role: 'Student' },
       { kind: 'Printing', targetId: 101, mobileNumber: preset.mobileNumber, pin: preset.pin, requestKey: randomUUID() },
