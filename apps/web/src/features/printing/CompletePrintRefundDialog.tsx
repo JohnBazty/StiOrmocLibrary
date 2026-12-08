@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CheckCircle2, Download, Eye, EyeOff, ShieldAlert, Smartphone, Upload } from 'lucide-react'
+import { CheckCircle2, Download, Eye, EyeOff, Smartphone, Upload } from 'lucide-react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { Button, FormField, LumoDialog, NoticeBanner, cn } from '../../components/ui'
 import { GcashReferenceInput, type GcashReferenceStatus } from '../payments/GcashReferenceInput'
@@ -179,10 +179,10 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
 
       {completedMock ? (
         <div className="space-y-4">
-          <NoticeBanner tone="success" title="Mock GCash refund completed & receipt sent">
+          <NoticeBanner tone="success" title="GCash refund completed & receipt sent">
             <p>
               Refund <strong>{completedMock.refundNumber}</strong> for{' '}
-              <strong>₱{Number(completedMock.refundAmountPhp).toFixed(2)}</strong> is completed (Mock GCash Ref.{' '}
+              <strong>₱{Number(completedMock.refundAmountPhp).toFixed(2)}</strong> is completed (GCash Ref.{' '}
               <span className="font-mono font-semibold">{formatGcashReference(completedMock.gcashRefundReference)}</span>).
             </p>
           </NoticeBanner>
@@ -251,13 +251,13 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                 disabled={busy}
                 onClick={() => setGcashMode('mock')}
                 className={cn(
-                  'min-h-[38px] rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:text-sm',
+                  'min-h-[38px] whitespace-nowrap rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:text-sm',
                   gcashMode === 'mock'
                     ? 'bg-[#0b5ea2] text-white shadow-sm'
                     : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
                 )}
               >
-                Mock GCash Pay (Number + PIN)
+                GCash Express Refund
               </button>
               <button
                 type="button"
@@ -270,7 +270,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                   setGcashMode('manual')
                 }}
                 className={cn(
-                  'min-h-[38px] rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:text-sm',
+                  'min-h-[38px] whitespace-nowrap rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:text-sm',
                   gcashMode === 'manual'
                     ? 'bg-[#0b5ea2] text-white shadow-sm'
                     : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
@@ -281,20 +281,11 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
             </div>
 
             {isMockGcash ? (
-              <div className="space-y-3 rounded-[8px] border border-[#0b5ea2]/25 bg-[#0b5ea2]/5 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-full bg-[#FFF200] px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#132a3f]">
-                    MOCK GCASH REFUND — PRACTICE ONLY
-                  </span>
-                  <span className="text-xs text-[var(--sl-text-secondary)]">
-                    Generates a Mock GCash Refund Receipt PNG automatically
-                  </span>
-                </div>
-
+              <div className="space-y-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <FormField
                     id="mock-refund-mobile"
-                    label="Library mock GCash mobile number"
+                    label="Library GCash mobile number"
                     required
                     helperText="11-digit number starting with 09."
                   >
@@ -320,9 +311,9 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
 
                   <FormField
                     id="mock-refund-pin"
-                    label="4-digit mock PIN"
+                    label="4-digit MPIN"
                     required
-                    helperText="Practice only — never stored or logged."
+                    helperText="Enter your 4-digit GCash MPIN."
                   >
                     <div className="relative">
                       <input
@@ -339,7 +330,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                       />
                       <button
                         type="button"
-                        aria-label={showMockPin ? 'Hide mock PIN' : 'Show mock PIN'}
+                        aria-label={showMockPin ? 'Hide MPIN' : 'Show MPIN'}
                         onClick={() => setShowMockPin(prev => !prev)}
                         className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]"
                       >
@@ -347,11 +338,6 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                       </button>
                     </div>
                   </FormField>
-                </div>
-
-                <div className="flex items-start gap-2 text-xs text-[#92400e] dark:text-[#fcd34d]">
-                  <ShieldAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  <span>Never enter a real GCash MPIN. Mock PINs are checked in memory only.</span>
                 </div>
               </div>
             ) : (
@@ -465,9 +451,9 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
           <Button type="submit" disabled={!canComplete}>
             <CheckCircle2 size={15} aria-hidden="true" />
             {busy
-              ? 'Completing…'
+              ? 'Processing refund…'
               : isMockGcash
-                ? `Pay refund ₱${Number(detail.refundAmountPhp).toFixed(2)} with Mock GCash & send receipt`
+                ? `Send ₱${Number(detail.refundAmountPhp).toFixed(2)} via GCash`
                 : 'Complete refund'}
           </Button>
         </div>

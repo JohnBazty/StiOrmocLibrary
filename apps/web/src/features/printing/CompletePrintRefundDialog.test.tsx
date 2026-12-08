@@ -110,11 +110,11 @@ describe('CompletePrintRefundDialog', () => {
 
     render(<CompletePrintRefundDialog refund={gcashRefund} onClose={vi.fn()} onCompleted={onCompleted} />)
 
-    const pinInput = await screen.findByLabelText(/4-digit mock PIN/i)
-    fireEvent.change(screen.getByLabelText(/Library mock GCash mobile number/i), { target: { value: '09170000001' } })
+    const pinInput = await screen.findByLabelText(/4-digit MPIN/i)
+    fireEvent.change(screen.getByLabelText(/Library GCash mobile number/i), { target: { value: '09170000001' } })
     fireEvent.change(pinInput, { target: { value: '1234' } })
 
-    const payBtn = screen.getByRole('button', { name: /Pay refund ₱25.00 with Mock GCash & send receipt/i })
+    const payBtn = screen.getByRole('button', { name: /Send ₱25.00 via GCash/i })
     await waitFor(() => expect((payBtn as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(payBtn)
 
@@ -124,7 +124,7 @@ describe('CompletePrintRefundDialog', () => {
         expect.objectContaining({ mobileNumber: '09170000001', pin: '1234', sendReceiptToUser: true }),
       ),
     )
-    expect(await screen.findByText(/Mock GCash refund completed & receipt sent/i)).toBeTruthy()
+    expect(await screen.findByText(/GCash refund completed & receipt sent/i)).toBeTruthy()
     expect(screen.getByRole('button', { name: /Download GCash refund receipt \(PNG\)/i })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Download refund record \(PDF\)/i })).toBeTruthy()
     expect(onCompleted).toHaveBeenCalledTimes(1)

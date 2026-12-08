@@ -73,27 +73,24 @@ describe('MockGcashCheckoutCard', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText(/MOCK GCASH — PRACTICE ONLY/i)).toBeTruthy()
-
     // Step 1: mobile number (+63 normalization)
-    fireEvent.change(screen.getByLabelText(/Mock GCash mobile number/i), { target: { value: '+63 917-123-6315' } })
-    fireEvent.click(screen.getByRole('button', { name: /Continue to mock PIN/i }))
+    fireEvent.change(screen.getByLabelText(/GCash mobile number/i), { target: { value: '+63 917-123-6315' } })
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
 
-    // Step 2: 4-digit mock PIN
-    expect(screen.getByText(/never enter your real GCash MPIN/i)).toBeTruthy()
-    fireEvent.change(screen.getByLabelText(/4-digit mock PIN/i), { target: { value: '1234' } })
+    // Step 2: 4-digit MPIN
+    fireEvent.change(screen.getByLabelText(/4-digit MPIN/i), { target: { value: '1234' } })
     fireEvent.click(screen.getByRole('button', { name: /Review payment/i }))
 
     // Step 3: confirm & pay
-    fireEvent.click(screen.getByRole('button', { name: /Pay ₱35.00 with Mock GCash/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Pay ₱35.00/i }))
     await waitFor(() => expect(paySpy).toHaveBeenCalledTimes(1))
 
-    // Step 4: receipt ready with Download + Send to Admin
-    expect(await screen.findByText(/Step 4: Mock GCash receipt ready/i)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Download GCash receipt \(PNG\)/i }))
+    // Step 4: receipt ready with Download + Send to Library Staff
+    expect(await screen.findByText(/Payment sent/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Download Receipt \(PNG\)/i }))
     await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith(generatedCheckout.checkoutId, generatedCheckout.gcashReference))
 
-    fireEvent.click(screen.getByRole('button', { name: /Send receipt to Admin/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Send receipt to Library Staff/i }))
     await waitFor(() => expect(sendSpy).toHaveBeenCalledWith(generatedCheckout.checkoutId))
     expect(await screen.findByText('Sent to Admin Result Screen')).toBeTruthy()
   })
@@ -108,7 +105,7 @@ describe('MockGcashCheckoutCard', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText(/Step 4: Mock GCash receipt ready/i)).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Send receipt to Admin/i })).toBeTruthy()
+    expect(screen.getByText(/Payment sent/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Send receipt to Library Staff/i })).toBeTruthy()
   })
 })

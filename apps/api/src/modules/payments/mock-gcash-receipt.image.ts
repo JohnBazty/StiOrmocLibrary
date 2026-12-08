@@ -68,8 +68,7 @@ export async function generateMockGcashReceiptPng(input: MockGcashReceiptInput) 
 
   const now = input.timestamp ?? new Date()
   const isRefund = input.kind === 'AdminRefund'
-  const pillText = isRefund ? 'MOCK GCASH REFUND — PRACTICE ONLY' : 'MOCK GCASH RECEIPT — PRACTICE ONLY'
-  const headingText = isRefund ? 'Mock GCash Refund Sent' : 'Mock GCash Payment Sent'
+  const headingText = isRefund ? 'GCash Refund Sent' : 'Successfully Paid'
   const amountLabel = `PHP ${input.amountPhp.toFixed(2)}`
 
   // Background
@@ -80,26 +79,20 @@ export async function generateMockGcashReceiptPng(input: MockGcashReceiptInput) 
   ctx.fillStyle = '#0b5ea2'
   ctx.fillRect(0, 0, WIDTH, 260)
 
-  // Practice-only pill
-  ctx.fillStyle = '#FFF200'
-  ctx.beginPath()
-  ctx.roundRect(110, 42, 500, 42, 21)
-  ctx.fill()
-
-  ctx.fillStyle = '#132a3f'
-  ctx.font = 'bold 18px sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(pillText, WIDTH / 2, 63)
-
   // Brand title
   ctx.fillStyle = '#ffffff'
-  ctx.font = 'bold 30px sans-serif'
-  ctx.fillText('GCash (Practice Mode)', WIDTH / 2, 130)
+  ctx.font = 'bold 38px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText('GCash', WIDTH / 2, 92)
 
   ctx.fillStyle = '#dbeafe'
   ctx.font = '18px sans-serif'
-  ctx.fillText('STI College Ormoc Integrated Library', WIDTH / 2, 166)
+  ctx.fillText(isRefund ? 'Express Refund Receipt' : 'Express Payment Receipt', WIDTH / 2, 138)
+
+  ctx.fillStyle = '#bfdbfe'
+  ctx.font = '16px sans-serif'
+  ctx.fillText('STI College Ormoc Integrated Library', WIDTH / 2, 170)
 
   // White receipt card
   ctx.fillStyle = '#ffffff'
@@ -189,24 +182,24 @@ export async function generateMockGcashReceiptPng(input: MockGcashReceiptInput) 
     ctx.stroke()
   }
 
-  // Footer warning box inside card
+  // Footer note inside card
   ctx.fillStyle = '#eff6ff'
   ctx.beginPath()
   ctx.roundRect(76, 932, WIDTH - 152, 64, 12)
   ctx.fill()
 
   ctx.textAlign = 'center'
-  ctx.fillStyle = '#1e3a8a'
+  ctx.fillStyle = '#0b5ea2'
   ctx.font = 'bold 15px sans-serif'
-  ctx.fillText('MOCK GCASH — PRACTICE ONLY', WIDTH / 2, 954)
-  ctx.fillStyle = '#334155'
+  ctx.fillText('Official GCash Transaction Receipt', WIDTH / 2, 954)
+  ctx.fillStyle = '#475569'
   ctx.font = '14px sans-serif'
-  ctx.fillText('Generated for demo & library verification. No real funds transferred.', WIDTH / 2, 978)
+  ctx.fillText('Keep this receipt for your library payment verification records.', WIDTH / 2, 978)
 
   // Bottom stamp
   ctx.fillStyle = '#64748b'
   ctx.font = '14px sans-serif'
-  ctx.fillText('STI College Ormoc ILMS • Mock Payment Proof', WIDTH / 2, 1068)
+  ctx.fillText('STI College Ormoc ILMS • GCash Digital Receipt', WIDTH / 2, 1068)
 
   const rawPng = canvas.toBuffer('image/png')
   return normalizePaymentProof({

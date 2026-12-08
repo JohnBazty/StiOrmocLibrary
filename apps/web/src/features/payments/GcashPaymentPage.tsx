@@ -197,9 +197,9 @@ export function GcashPaymentPage() {
       </div>
 
       <PageHeader
-        eyebrow="GCash payment record"
+        eyebrow="GCash payment"
         title="Pay with GCash"
-        description="Send the exact amount using the library GCash details below, then submit your 13-digit reference number and receipt screenshot for staff verification."
+        description="Complete your payment directly with GCash Express Pay or upload a receipt screenshot from your GCash app."
       />
 
       {loading ? (
@@ -298,65 +298,92 @@ export function GcashPaymentPage() {
                   </dl>
                 </div>
 
-                <div className="space-y-3">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--sl-text)]">
-                    <QrCode size={16} className="text-[#0b5ea2]" aria-hidden="true" />
-                    Library GCash account
-                  </h3>
+                {selectedTab === 'manual' || options.checkoutMode === 'ManualReceipt' || !options.checkoutMode ? (
+                  <div className="space-y-3">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--sl-text)]">
+                      <QrCode size={16} className="text-[#0b5ea2]" aria-hidden="true" />
+                      Library GCash account
+                    </h3>
 
-                  {options.receiver.hasQrImage ? (
-                    <div className="flex justify-center rounded-[8px] border border-[var(--sl-border)] bg-white p-4">
-                      <img
-                        src={gcashApi.qrUrl()}
-                        alt={`GCash QR code for ${options.receiver.accountName}`}
-                        className="max-h-56 w-auto object-contain"
-                      />
-                    </div>
-                  ) : (
-                    <div className="rounded-[8px] border border-dashed border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-4 text-center text-xs text-[var(--sl-text-secondary)]">
-                      Library QR image is not uploaded yet. Send using the mobile number below or ask library staff.
-                    </div>
-                  )}
-
-                  <dl className="space-y-2 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm">
-                    <div>
-                      <dt className="text-xs text-[var(--sl-text-secondary)]">Account name</dt>
-                      <dd className="font-semibold text-[var(--sl-text)]">{options.receiver.accountName}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-[var(--sl-text-secondary)]">GCash mobile number</dt>
-                      <dd className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono font-semibold tabular-nums text-[var(--sl-text)]">
-                          {options.receiver.mobileNumber || 'Ask library counter'}
-                        </span>
-                        {options.receiver.mobileNumber ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className="min-h-[36px] px-2.5 text-xs"
-                            onClick={() => void handleCopyNumber(options.receiver.mobileNumber!)}
-                          >
-                            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                            {copied ? 'Copied' : 'Copy number'}
-                          </Button>
-                        ) : null}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <div className="space-y-1 text-xs leading-relaxed text-[var(--sl-text-secondary)]">
-                    <p className="font-semibold text-[var(--sl-text)]">How to pay</p>
-                    {options.receiver.instructions ? (
-                      <p className="whitespace-pre-line">{options.receiver.instructions}</p>
+                    {options.receiver.hasQrImage ? (
+                      <div className="flex justify-center rounded-[8px] border border-[var(--sl-border)] bg-white p-4">
+                        <img
+                          src={gcashApi.qrUrl()}
+                          alt={`GCash QR code for ${options.receiver.accountName}`}
+                          className="max-h-56 w-auto object-contain"
+                        />
+                      </div>
                     ) : (
-                      <ol className="list-decimal space-y-1 pl-4">
-                        <li>Send exactly <strong>{paymentMoney(options.remainingCentavos)}</strong> to the library GCash account.</li>
-                        <li>Save a clear screenshot of your GCash receipt showing the 13-digit Ref. No.</li>
-                        <li>Enter the 13-digit reference and upload your screenshot on the right.</li>
-                      </ol>
+                      <div className="rounded-[8px] border border-dashed border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-4 text-center text-xs text-[var(--sl-text-secondary)]">
+                        Library QR image is not uploaded yet. Send using the mobile number below or ask library staff.
+                      </div>
                     )}
+
+                    <dl className="space-y-2 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm">
+                      <div>
+                        <dt className="text-xs text-[var(--sl-text-secondary)]">Account name</dt>
+                        <dd className="font-semibold text-[var(--sl-text)]">{options.receiver.accountName}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-[var(--sl-text-secondary)]">GCash mobile number</dt>
+                        <dd className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono font-semibold tabular-nums text-[var(--sl-text)]">
+                            {options.receiver.mobileNumber || 'Ask library counter'}
+                          </span>
+                          {options.receiver.mobileNumber ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="min-h-[36px] px-2.5 text-xs"
+                              onClick={() => void handleCopyNumber(options.receiver.mobileNumber!)}
+                            >
+                              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                              {copied ? 'Copied' : 'Copy number'}
+                            </Button>
+                          ) : null}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="space-y-1 text-xs leading-relaxed text-[var(--sl-text-secondary)]">
+                      <p className="font-semibold text-[var(--sl-text)]">How to pay</p>
+                      {options.receiver.instructions ? (
+                        <p className="whitespace-pre-line">{options.receiver.instructions}</p>
+                      ) : (
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>Send exactly <strong>{paymentMoney(options.remainingCentavos)}</strong> to the library GCash account.</li>
+                          <li>Save a clear screenshot of your GCash receipt showing the 13-digit Ref. No.</li>
+                          <li>Enter the 13-digit reference and upload your screenshot on the right.</li>
+                        </ol>
+                      )}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-3">
+                    <dl className="space-y-2 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm">
+                      <div>
+                        <dt className="text-xs text-[var(--sl-text-secondary)]">Pay to</dt>
+                        <dd className="font-semibold text-[var(--sl-text)]">{options.receiver.accountName}</dd>
+                      </div>
+                      {options.receiver.mobileNumber ? (
+                        <div>
+                          <dt className="text-xs text-[var(--sl-text-secondary)]">Library GCash number</dt>
+                          <dd className="font-mono font-semibold tabular-nums text-[var(--sl-text)]">
+                            {options.receiver.mobileNumber}
+                          </dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                    <div className="space-y-1.5 text-xs leading-relaxed text-[var(--sl-text-secondary)]">
+                      <p className="font-semibold text-[var(--sl-text)]">What happens next</p>
+                      <ol className="list-decimal space-y-1 pl-4">
+                        <li>Enter your GCash mobile number and 4-digit MPIN.</li>
+                        <li>Review the exact bill amount ({paymentMoney(options.remainingCentavos)}) and confirm payment.</li>
+                        <li>Download your GCash receipt and send it to library staff for verification.</li>
+                      </ol>
+                    </div>
+                  </div>
+                )}
               </SectionCard>
 
               {/* Right Column — Mock GCash Checkout or Record Your GCash Payment */}
@@ -373,13 +400,13 @@ export function GcashPaymentPage() {
                       aria-selected={selectedTab === 'mock'}
                       onClick={() => setSelectedTab('mock')}
                       className={cn(
-                        'min-h-[40px] rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
+                        'min-h-[40px] whitespace-nowrap rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
                         selectedTab === 'mock'
                           ? 'bg-[#0b5ea2] text-white shadow-sm'
                           : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
                       )}
                     >
-                      Mock GCash (Number + PIN)
+                      GCash Express Pay
                     </button>
                     <button
                       type="button"
@@ -387,13 +414,13 @@ export function GcashPaymentPage() {
                       aria-selected={selectedTab === 'manual'}
                       onClick={() => setSelectedTab('manual')}
                       className={cn(
-                        'min-h-[40px] rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
+                        'min-h-[40px] whitespace-nowrap rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
                         selectedTab === 'manual'
                           ? 'bg-[#0b5ea2] text-white shadow-sm'
                           : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
                       )}
                     >
-                      Upload GCash Receipt
+                      Upload Receipt
                     </button>
                   </div>
                 ) : null}
