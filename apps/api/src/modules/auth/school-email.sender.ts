@@ -1,6 +1,29 @@
+import { lookup as dnsLookup } from 'node:dns/promises'
 import { HttpError } from '../../core/http-error.ts'
 import { SYSTEM_SHORT_NAME } from '../../config/branding.ts'
 import nodemailer from 'nodemailer'
+
+const GMAIL_SMTP_HOST = 'smtp.gmail.com'
+
+async function createGmailTransport(user: string, appPassword: string) {
+  let host = GMAIL_SMTP_HOST
+  try {
+    const resolved = await dnsLookup(GMAIL_SMTP_HOST, { family: 4 })
+    if (resolved.address) host = resolved.address
+  } catch {
+    host = GMAIL_SMTP_HOST
+  }
+  return nodemailer.createTransport({
+    host,
+    port: 465,
+    secure: true,
+    tls: { servername: GMAIL_SMTP_HOST },
+    auth: { user, pass: appPassword },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  })
+}
 
 const unavailable = () => new HttpError(503, 'EMAIL_SENDER_NOT_CONFIGURED', 'School-email verification is not configured yet. Please contact the library administrator.')
 
@@ -99,13 +122,7 @@ export async function sendSchoolReceiptEmail(
 
   if (sender.provider === 'gmail') {
     try {
-      const transport = nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user: sender.user, pass: sender.appPassword },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-      })
+      const transport = await createGmailTransport(sender.user, sender.appPassword)
       await transport.sendMail({
         from: sender.user,
         to: address,
@@ -194,13 +211,7 @@ export async function sendSchoolEmail(address: string, subject: string, content:
   const sender = requireVerificationSender(address)
   if (sender.provider === 'gmail') {
     try {
-      const transport = nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user: sender.user, pass: sender.appPassword },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-      })
+      const transport = await createGmailTransport(sender.user, sender.appPassword)
       await transport.sendMail({
         from: sender.user,
         to: address,
