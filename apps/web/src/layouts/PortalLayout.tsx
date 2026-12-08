@@ -68,8 +68,10 @@ function getPatronLibraryClosedReason(schedule: ManagedLibrarySchedule | null, n
   const closure = closures.find((c) => c.date === dateKey)
   if (closure) {
     if (closure.startsAt && closure.endsAt) {
-      if (timeHHMM >= closure.startsAt && timeHHMM < closure.endsAt) {
-        return `${closure.reason} (${formatManilaTime12(closure.startsAt)} – ${formatManilaTime12(closure.endsAt)} Manila time)`
+      const startHHMM = closure.startsAt.slice(0, 5)
+      const endHHMM = closure.endsAt.slice(0, 5)
+      if (timeHHMM >= startHHMM && timeHHMM < endHHMM) {
+        return `${closure.reason} (${formatManilaTime12(startHHMM)} – ${formatManilaTime12(endHHMM)} Manila time)`
       }
     } else {
       return `${closure.reason} (Closed all day)`
@@ -81,8 +83,10 @@ function getPatronLibraryClosedReason(schedule: ManagedLibrarySchedule | null, n
   if (!rule || !rule.isOpen || !rule.opensAt || !rule.closesAt) {
     return 'Scheduled weekly closed day'
   }
-  if (timeHHMM < rule.opensAt || timeHHMM >= rule.closesAt) {
-    return `Outside library operating hours (${formatManilaTime12(rule.opensAt)} – ${formatManilaTime12(rule.closesAt)} Manila time)`
+  const opensHHMM = rule.opensAt.slice(0, 5)
+  const closesHHMM = rule.closesAt.slice(0, 5)
+  if (timeHHMM < opensHHMM || timeHHMM >= closesHHMM) {
+    return `Outside library operating hours (${formatManilaTime12(opensHHMM)} – ${formatManilaTime12(closesHHMM)} Manila time)`
   }
   return null
 }
@@ -105,7 +109,7 @@ const userNav = (role: 'student' | 'faculty'): NavItem[] => {
     { label: 'Printing service', to: `${prefix}/printing`, icon: Printer, section: 'Services' },
     { label: 'QR attendance', to: `${prefix}/attendance`, icon: QrCode },
     { label: 'Fines', to: `${prefix}/fines`, icon: CircleDollarSign, section: 'Payments & clearance' },
-    { label: 'Transactions', to: `${prefix}/transactions`, icon: CircleDollarSign },
+    { label: 'Payment records', to: `${prefix}/transactions`, icon: CircleDollarSign },
     { label: 'Clearance status', to: `${prefix}/clearance`, icon: BadgeCheck },
     { label: 'My profile', to: `${prefix}/profile`, icon: UserRound, section: 'My account' },
   ]
@@ -251,22 +255,30 @@ export function PortalLayout({ role }: { role: Role }) {
 
   useEffect(() => {
     if (!isPatronWorkspace) return
-    const controller = new AbortController()
+    let active = true
     const loadSchedule = () => {
+      setClockTick(Date.now())
       void notificationApi
-        .librarySchedule(controller.signal)
+        .librarySchedule()
         .then((data) => {
-          if (!controller.signal.aborted) setLibrarySchedule(data)
+          if (active) setLibrarySchedule(data)
         })
         .catch(() => {})
     }
     loadSchedule()
-    const timer = window.setInterval(() => {
-      setClockTick(Date.now())
-      loadSchedule()
-    }, 60_000)
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') loadSchedule()
+    }
+    window.addEventListener('focus', loadSchedule)
+    document.addEventListener('visibilitychange', onFocusOrVisible)
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('sti-library-schedule-updated') : null
+    if (channel) channel.onmessage = () => loadSchedule()
+    const timer = window.setInterval(loadSchedule, 60_000)
     return () => {
-      controller.abort()
+      active = false
+      window.removeEventListener('focus', loadSchedule)
+      document.removeEventListener('visibilitychange', onFocusOrVisible)
+      channel?.close()
       window.clearInterval(timer)
     }
   }, [isPatronWorkspace])

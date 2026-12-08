@@ -441,6 +441,11 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
     setNotice('')
     try {
       await notificationApi.saveLibrarySchedule(draft)
+      if (typeof BroadcastChannel !== 'undefined') {
+        const channel = new BroadcastChannel('sti-library-schedule-updated')
+        channel.postMessage({ updatedAt: Date.now() })
+        channel.close()
+      }
       setDraft(null)
       setReview(false)
       setNotice('Library schedule saved. All roles will see the updated hours and closures.')
