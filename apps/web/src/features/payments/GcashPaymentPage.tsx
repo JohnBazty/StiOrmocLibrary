@@ -386,13 +386,8 @@ export function GcashPaymentPage() {
                 )}
               </SectionCard>
 
-              {/* Right Column — GCash Express Pay (or Manual Receipt only when configured) */}
+              {/* Right Column — Record Your GCash Payment (ManualReceipt mode) */}
               <SectionCard className="p-5 sm:p-6 lg:col-span-7">
-                {options.checkoutMode === 'MockWallet' ||
-                options.checkoutMode === 'Both' ||
-                (options.pendingMockCheckout && options.checkoutMode !== 'ManualReceipt') ? (
-                  <MockGcashCheckoutCard options={options} backPath={backPath} />
-                ) : (
                 <form onSubmit={event => void handleSubmit(event)} className="space-y-5" noValidate>
                   <div>
                     <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--sl-text)]">
@@ -506,7 +501,6 @@ export function GcashPaymentPage() {
                     </Button>
                   </div>
                 </form>
-                )}
               </SectionCard>
             </div>
           )}
