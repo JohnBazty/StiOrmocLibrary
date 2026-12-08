@@ -241,14 +241,14 @@ function Sidebar({
                     onBlur={() => setHoveredRail(null)}
                     className={({ isActive }) =>
                       cn(
-                        'flex h-10 w-10 items-center justify-center rounded-[10px] transition-all duration-150',
+                        'group flex h-10 w-10 items-center justify-center rounded-[10px] transition-all duration-200 ease-out hover:scale-110 active:scale-95',
                         isActive
-                          ? 'bg-[#FFF200] text-[#132a3f] shadow-sm'
-                          : 'text-white/75 hover:bg-white/12 hover:text-white',
+                          ? 'bg-[#FFF200] text-[#132a3f] shadow-[0_4px_12px_-2px_rgba(255,242,0,0.45)]'
+                          : 'text-white/75 hover:bg-white/15 hover:text-white hover:shadow-sm',
                       )
                     }
                   >
-                    <Icon size={18} aria-hidden="true" />
+                    <Icon size={18} aria-hidden="true" className="transition-transform duration-200 group-hover:scale-105" />
                   </NavLink>
                 )
               })}
@@ -301,9 +301,10 @@ function Sidebar({
         ) : null}
         {isCompactRail && hoveredRail ? (
           <div
+            key={hoveredRail.label}
             role="tooltip"
             style={{ top: `${hoveredRail.top}px` }}
-            className="pointer-events-none fixed left-[82px] z-[70] -translate-y-1/2 whitespace-nowrap rounded-[8px] border border-white/15 bg-[#132a3f]/95 px-3 py-1.5 text-xs font-semibold tracking-tight text-white shadow-[0_10px_28px_-6px_rgba(15,23,42,0.45)] backdrop-blur-md"
+            className="rail-popover-enter pointer-events-none fixed left-[82px] z-[70] whitespace-nowrap rounded-[8px] border border-white/15 bg-[#132a3f]/95 px-3 py-1.5 text-xs font-semibold tracking-tight text-white shadow-[0_10px_28px_-6px_rgba(15,23,42,0.45)] backdrop-blur-md"
           >
             <span
               aria-hidden="true"

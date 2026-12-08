@@ -716,6 +716,25 @@ html.dark .portal-sidebar {
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
+@keyframes rail-popover-in {
+  from {
+    opacity: 0;
+    transform: translate(-8px, -50%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%) scale(1);
+  }
+}
+.rail-popover-enter {
+  animation: rail-popover-in 170ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-popover-enter {
+    animation: none;
+    transform: translate(0, -50%);
+  }
+}
 @media (min-width: 1024px) {
   .portal-sidebar {
     width: var(--portal-left-panel-width, 16rem);
