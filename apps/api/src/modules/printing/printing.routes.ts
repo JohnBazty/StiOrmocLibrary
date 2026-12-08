@@ -6,6 +6,7 @@ import multer from 'multer'
 import { HttpError } from '../../core/http-error.ts'
 import { requireCsrfForStateChanges } from '../auth/auth.middleware.js'
 import { requireJwtRoles, requireLibraryPermission } from '../auth/jwt-auth.middleware.ts'
+import { mockGcashService, type createMockGcashService } from '../payments/mock-gcash.service.ts'
 import { receiptDeliveryService, type createReceiptDeliveryService } from '../payments/receipt-delivery.service.ts'
 import { MAX_PAYMENT_PROOF_BYTES } from './payment-proof.storage.ts'
 import { createPrintingRefundPdf } from './printing-refund.pdf.ts'
@@ -43,13 +44,16 @@ function refundActor(response: Response) {
   return { accountId: user?.accountId ?? user?.id, schoolId: user?.schoolId, role: user?.role }
 }
 
-function sendPrivatePng(response: Response, image: Buffer) {
+function sendPrivatePng(response: Response, image: Buffer, downloadFilename?: string) {
   response
     .status(200)
     .set('Content-Type', 'image/png')
     .set('Cache-Control', 'private, no-store')
     .set('X-Content-Type-Options', 'nosniff')
-    .send(image)
+  if (downloadFilename) {
+    response.set('Content-Disposition', `attachment; filename="${downloadFilename}"`)
+  }
+  response.send(image)
 }
 
 function streamRefundPdf(response: Response, record: Awaited<ReturnType<ReturnType<typeof createPrintingRefundsService>['readRefundForPdf']>>, download: boolean) {
@@ -68,6 +72,7 @@ function streamRefundPdf(response: Response, record: Awaited<ReturnType<ReturnTy
 export function createPrintingRefundRouters(
   refunds: ReturnType<typeof createPrintingRefundsService> = printingRefundsService,
   receiptDelivery: ReturnType<typeof createReceiptDeliveryService> = receiptDeliveryService,
+  mockGcash: ReturnType<typeof createMockGcashService> = mockGcashService,
 ) {
   const refundWrites = rateLimit({
     windowMs: 60_000,
@@ -76,6 +81,14 @@ export function createPrintingRefundRouters(
     legacyHeaders: false,
     keyGenerator: (_request, response) => String(response.locals.authenticatedUser?.accountId ?? response.locals.authenticatedUser?.id ?? 'unknown'),
     message: { success: false, code: 'PRINT_REFUND_RATE_LIMIT', message: 'Please wait a moment before sending another refund request.' },
+  })
+  const mockRefundWrites = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (_request, response) => String(response.locals.authenticatedUser?.accountId ?? response.locals.authenticatedUser?.id ?? 'unknown'),
+    message: { success: false, code: 'MOCK_GCASH_RATE_LIMIT', message: 'Please wait a moment before submitting another mock GCash refund.' },
   })
 
   const user = Router()
@@ -98,9 +111,11 @@ export function createPrintingRefundRouters(
       .catch(next)
   })
   user.get('/refunds/:refundId/proof-image', requireJwtRoles('Student', 'Faculty'), (request, response, next) => {
+    const safeId = String(request.params.refundId ?? '').replace(/[^A-Za-z0-9_-]/g, '')
+    const filename = request.query.download === '1' ? `gcash-refund-proof-${safeId.slice(0, 12)}.png` : undefined
     void refunds
       .readRefundProofImage(refundActor(response), request.params.refundId, 'borrower')
-      .then((image) => sendPrivatePng(response, image))
+      .then((image) => sendPrivatePng(response, image, filename))
       .catch(next)
   })
 
@@ -159,6 +174,12 @@ export function createPrintingRefundRouters(
       })
       .catch(next)
   })
+  admin.post('/refunds/:refundId/mock-gcash-complete', requireLibraryPermission('library.manage'), requireCsrfForStateChanges, mockRefundWrites, (request, response, next) => {
+    void mockGcash
+      .librarianMockPayRefund(refundActor(response), request.params.refundId, (request.body ?? {}) as Record<string, unknown>)
+      .then((data) => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
   admin.get('/refunds/:refundId/pdf', requireLibraryPermission('library.manage'), (request, response, next) => {
     void refunds
       .readRefundForPdf(refundActor(response), request.params.refundId, 'admin')
@@ -166,9 +187,11 @@ export function createPrintingRefundRouters(
       .catch(next)
   })
   admin.get('/refunds/:refundId/proof-image', requireLibraryPermission('library.manage'), (request, response, next) => {
+    const safeId = String(request.params.refundId ?? '').replace(/[^A-Za-z0-9_-]/g, '')
+    const filename = request.query.download === '1' ? `gcash-refund-proof-${safeId.slice(0, 12)}.png` : undefined
     void refunds
       .readRefundProofImage(refundActor(response), request.params.refundId, 'admin')
-      .then((image) => sendPrivatePng(response, image))
+      .then((image) => sendPrivatePng(response, image, filename))
       .catch(next)
   })
 

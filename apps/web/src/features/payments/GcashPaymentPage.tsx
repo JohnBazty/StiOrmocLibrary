@@ -5,6 +5,7 @@ import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { Button, NoticeBanner, PageHeader, SectionCard, StatusBadge, cn } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { GcashReferenceInput, type GcashReferenceStatus } from './GcashReferenceInput'
+import { MockGcashCheckoutCard } from './MockGcashCheckoutCard'
 import { notifyPaymentUpdate } from './payment-updates'
 import {
   formatGcashReference,
@@ -47,6 +48,7 @@ export function GcashPaymentPage() {
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [selectedTab, setSelectedTab] = useState<'mock' | 'manual'>('mock')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const requestKeyRef = useRef<string>(crypto.randomUUID())
@@ -65,6 +67,11 @@ export function GcashPaymentPage() {
     try {
       const data = await gcashApi.options(kind, targetId)
       setOptions(data)
+      if (data.pendingMockCheckout || data.checkoutMode === 'MockWallet' || data.checkoutMode === 'Both') {
+        setSelectedTab('mock')
+      } else {
+        setSelectedTab('manual')
+      }
     } catch (error) {
       setOptions(null)
       setLoadError(error instanceof Error ? error.message : 'GCash payment details could not load. Please try again.')
@@ -352,8 +359,50 @@ export function GcashPaymentPage() {
                 </div>
               </SectionCard>
 
-              {/* Right Column — Record Your GCash Payment */}
+              {/* Right Column — Mock GCash Checkout or Record Your GCash Payment */}
               <SectionCard className="p-5 sm:p-6 lg:col-span-7">
+                {options.checkoutMode === 'Both' ? (
+                  <div
+                    role="tablist"
+                    aria-label="GCash checkout method"
+                    className="mb-5 grid grid-cols-2 gap-1.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={selectedTab === 'mock'}
+                      onClick={() => setSelectedTab('mock')}
+                      className={cn(
+                        'min-h-[40px] rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
+                        selectedTab === 'mock'
+                          ? 'bg-[#0b5ea2] text-white shadow-sm'
+                          : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
+                      )}
+                    >
+                      Mock GCash (Number + PIN)
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={selectedTab === 'manual'}
+                      onClick={() => setSelectedTab('manual')}
+                      className={cn(
+                        'min-h-[40px] rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
+                        selectedTab === 'manual'
+                          ? 'bg-[#0b5ea2] text-white shadow-sm'
+                          : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
+                      )}
+                    >
+                      Upload GCash Receipt
+                    </button>
+                  </div>
+                ) : null}
+
+                {options.checkoutMode === 'MockWallet' ||
+                (options.checkoutMode === 'Both' && selectedTab === 'mock') ||
+                (options.pendingMockCheckout && options.checkoutMode !== 'ManualReceipt') ? (
+                  <MockGcashCheckoutCard options={options} backPath={backPath} />
+                ) : (
                 <form onSubmit={event => void handleSubmit(event)} className="space-y-5" noValidate>
                   <div>
                     <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--sl-text)]">
@@ -467,6 +516,7 @@ export function GcashPaymentPage() {
                     </Button>
                   </div>
                 </form>
+                )}
               </SectionCard>
             </div>
           )}

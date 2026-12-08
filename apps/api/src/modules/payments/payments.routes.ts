@@ -1,5 +1,6 @@
 import { gcashAvailability, type createGcashAvailability } from './gcash-availability.ts'
 import { gcashRecordsService, type createGcashRecordsService } from './gcash-records.service.ts'
+import { mockGcashService, type createMockGcashService } from './mock-gcash.service.ts'
 import { receiptDeliveryService, type createReceiptDeliveryService } from './receipt-delivery.service.ts'
 import express, { Router, type NextFunction, type Request, type Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
@@ -47,13 +48,16 @@ function actorOf(response: Response) {
   return { accountId: user?.accountId ?? user?.id, role: user?.role }
 }
 
-function sendPrivateImage(response: Response, image: Buffer) {
+function sendPrivateImage(response: Response, image: Buffer, downloadFilename?: string) {
   response
     .status(200)
     .set('Content-Type', 'image/png')
     .set('Cache-Control', 'private, no-store')
     .set('X-Content-Type-Options', 'nosniff')
-    .send(image)
+  if (downloadFilename) {
+    response.set('Content-Disposition', `attachment; filename="${downloadFilename}"`)
+  }
+  response.send(image)
 }
 
 function staffPrintingOnlyGuard(request: Request, response: Response, next: NextFunction) {
@@ -75,6 +79,7 @@ export function createPaymentsRouters(
   gcashRecords: ReturnType<typeof createGcashRecordsService> = gcashRecordsService,
   gcashConfig: ReturnType<typeof createGcashAvailability> = gcashAvailability,
   receiptDelivery: ReturnType<typeof createReceiptDeliveryService> = receiptDeliveryService,
+  mockGcash: ReturnType<typeof createMockGcashService> = mockGcashService,
 ) {
   const controller = createPaymentsController(service, gateway, operations)
   const user = Router(), admin = Router()
@@ -82,6 +87,11 @@ export function createPaymentsRouters(
     windowMs: 60_000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
     keyGenerator: (_request, response) => String(response.locals.authenticatedUser?.accountId ?? 'unknown'),
     message: { success: false, code: 'PAYMENT_RATE_LIMIT', message: 'Wait a moment before reviewing another payment.' },
+  })
+  const mockGcashWrites = rateLimit({
+    windowMs: 60_000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false,
+    keyGenerator: (_request, response) => String(response.locals.authenticatedUser?.accountId ?? 'unknown'),
+    message: { success: false, code: 'MOCK_GCASH_RATE_LIMIT', message: 'Please wait a moment before trying another mock GCash payment.' },
   })
   const receiptUpload = singleImageUpload('receipt')
   const qrUpload = singleImageUpload('qr')
@@ -92,8 +102,42 @@ export function createPaymentsRouters(
   user.get('/transactions', controller.transactions)
   user.get('/options', controller.options)
   user.get('/gcash-options', (request, response, next) => {
-    void gcashRecords.options(actorOf(response), request.query as Record<string, unknown>)
-      .then(data => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+    const actor = actorOf(response)
+    void gcashRecords.options(actor, request.query as Record<string, unknown>)
+      .then(async data => {
+        const checkoutMode = data.receiver?.checkoutMode ?? 'Both'
+        const mockAutoVerify = data.receiver?.mockAutoVerify === true
+        const mockAcceptAnyCredentials = data.receiver?.mockAcceptAnyCredentials !== false
+        const pendingMockCheckout = await mockGcash.findPendingForAccount(actor.accountId, data.kind, data.targetId)
+        response.set('Cache-Control', 'private, no-store').json({
+          success: true,
+          data: {
+            ...data,
+            checkoutMode,
+            mockAutoVerify,
+            mockAcceptAnyCredentials,
+            mockDemoAccounts: mockGcash.getDemoAccountsForClient(mockAcceptAnyCredentials),
+            pendingMockCheckout,
+          },
+        })
+      })
+      .catch(next)
+  })
+  user.post('/mock-gcash/pay', mockGcashWrites, (request, response, next) => {
+    void mockGcash.borrowerMockPay(actorOf(response), (request.body ?? {}) as Record<string, unknown>)
+      .then(data => response.status(201).set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  user.post('/mock-gcash/:checkoutId/send-to-admin', mockGcashWrites, (request, response, next) => {
+    void mockGcash.borrowerSendReceiptToAdmin(actorOf(response), request.params.checkoutId)
+      .then(data => response.status(201).set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  user.get('/mock-gcash/:checkoutId/receipt-image', (request, response, next) => {
+    const safeId = String(request.params.checkoutId ?? '').replace(/[^A-Za-z0-9_-]/g, '')
+    const filename = request.query.download === '1' ? `mock-gcash-receipt-${safeId.slice(0, 12)}.png` : undefined
+    void mockGcash.readReceiptImage(actorOf(response), request.params.checkoutId, 'borrower')
+      .then(image => sendPrivateImage(response, image, filename))
       .catch(next)
   })
   user.get('/gcash-qr', (_request, response, next) => {

@@ -117,6 +117,34 @@ export type GcashSubmission = {
   updatedAt: string
 }
 
+export type GcashCheckoutMode = 'MockWallet' | 'ManualReceipt' | 'Both'
+
+export type MockGcashDemoAccount = {
+  label: string
+  mobileNumber: string
+  pinHint: string
+}
+
+export type MockGcashCheckout = {
+  checkoutId: string
+  direction: 'BorrowerPayment' | 'AdminRefund'
+  kind: PaymentKind | 'PrintingRefund'
+  targetId: number | null
+  printRefundId: string | null
+  gcashReference: string
+  amountPhp: number
+  amountCentavos: number
+  senderMaskedMobile: string
+  recipientLabel: string
+  status: 'ReceiptGenerated' | 'SentToAdmin' | 'Settled'
+  submissionId: string | null
+  receiptId: number | null
+  receiptImageUrl: string
+  receiptDownloadUrl: string
+  createdAt: string
+  sentAt: string | null
+}
+
 export type GcashOptions = {
   kind: PaymentKind
   targetId: number
@@ -129,6 +157,11 @@ export type GcashOptions = {
   blockedReason: string | null
   activeSubmission: GcashSubmission | null
   receiver: GcashReceiverConfig
+  checkoutMode?: GcashCheckoutMode
+  mockAutoVerify?: boolean
+  mockAcceptAnyCredentials?: boolean
+  mockDemoAccounts?: MockGcashDemoAccount[]
+  pendingMockCheckout?: MockGcashCheckout | null
 }
 
 export type GcashReferenceCheck = {
@@ -148,6 +181,9 @@ export type GcashAdminConfig = {
   has_qr_image: boolean
   qr_updated_at: string | null
   instructions: string | null
+  checkout_mode?: GcashCheckoutMode
+  mock_auto_verify?: boolean
+  mock_accept_any_credentials?: boolean
 }
 
 export function formatGcashReference(digits: string): string {
@@ -221,6 +257,9 @@ export const gcashApi = {
     account_name: string
     mobile_number: string
     instructions: string
+    checkout_mode?: GcashCheckoutMode
+    mock_auto_verify?: boolean
+    mock_accept_any_credentials?: boolean
     version: number
     reason: string
   }) => paymentRequest<GcashAdminConfig>('admin/payments/configuration/gcash', body, 'PUT'),
@@ -252,6 +291,35 @@ export const gcashApi = {
     const link = document.createElement('a')
     link.href = url
     link.download = `${submission.receiptNumber || `gcash-${submission.submissionId.slice(0, 8)}`}.pdf`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  },
+}
+
+export const mockGcashApi = {
+  pay: (input: {
+    kind: PaymentKind
+    targetId: number
+    mobileNumber: string
+    pin: string
+    requestKey: string
+  }) => paymentRequest<MockGcashCheckout>(`${base}/mock-gcash/pay`, input, 'POST'),
+  sendToAdmin: (checkoutId: string) =>
+    paymentRequest<{ checkout: MockGcashCheckout; submissionId: string }>(
+      `${base}/mock-gcash/${encodeURIComponent(checkoutId)}/send-to-admin`,
+      {},
+      'POST',
+    ),
+  receiptImageUrl: (checkoutId: string, download = false) =>
+    `/api/v1/user/payments/mock-gcash/${encodeURIComponent(checkoutId)}/receipt-image${download ? '?download=1' : ''}`,
+  async downloadReceiptPng(checkoutId: string, gcashReference?: string) {
+    const response = await fetch(mockGcashApi.receiptImageUrl(checkoutId, true), { credentials: 'include' })
+    if (!response.ok) throw new Error('The Mock GCash receipt PNG could not be downloaded. Please try again.')
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `mock-gcash-receipt-${gcashReference || checkoutId.slice(0, 8)}.png`
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   },

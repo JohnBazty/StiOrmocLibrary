@@ -195,12 +195,46 @@ export const printingRefundsApi = {
       })
     ).data
   },
+  adminMockGcashComplete: async (
+    refundId: string,
+    input: {
+      mobileNumber: string
+      pin: string
+      note?: string
+      sendReceiptToUser?: boolean
+      deliveryChannel?: 'InApp' | 'Email' | 'Both'
+      requestKey: string
+    },
+  ) =>
+    (
+      await request<{
+        refundId: string
+        refundNumber: string
+        requestId: number
+        refundAmountPhp: number
+        gcashRefundReference: string
+        proofImageUrl: string
+        proofDownloadUrl: string
+        pdfDownloadUrl: string
+        receiptDelivery: unknown
+      }>(`/api/v1/admin/printing/refunds/${encodeURIComponent(refundId)}/mock-gcash-complete`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    ).data,
   downloadPdf: (refundId: string, refundNumber: string, admin = false) =>
     download(
       `/api/v1/${admin ? 'admin/printing' : 'printing'}/refunds/${encodeURIComponent(refundId)}/pdf?download=1`,
       `${refundNumber || 'printing-refund'}.pdf`,
       'application/pdf',
       'application/pdf',
+    ),
+  downloadProofPng: (refundId: string, refundNumber?: string | null, admin = false) =>
+    download(
+      `/api/v1/${admin ? 'admin/printing' : 'printing'}/refunds/${encodeURIComponent(refundId)}/proof-image?download=1`,
+      `gcash-refund-receipt-${refundNumber || refundId.slice(0, 8)}.png`,
+      'image/png',
+      'image/png',
     ),
   proofImageUrl: (refundId: string, admin = false) =>
     `/api/v1/${admin ? 'admin/printing' : 'printing'}/refunds/${encodeURIComponent(refundId)}/proof-image`,

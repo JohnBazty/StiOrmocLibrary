@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { QrCode, Upload } from 'lucide-react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { Button, NoticeBanner, SectionCard, cn } from '../../components/ui'
-import { gcashApi, type GcashAdminConfig } from './payments-api'
+import { gcashApi, type GcashAdminConfig, type GcashCheckoutMode } from './payments-api'
 
 const MAX_BYTES = 3 * 1024 * 1024
 
@@ -12,6 +12,9 @@ export function GcashAvailabilitySetup() {
   const [accountName, setAccountName] = useState('STI College Ormoc Library')
   const [mobileNumber, setMobileNumber] = useState('')
   const [instructions, setInstructions] = useState('')
+  const [checkoutMode, setCheckoutMode] = useState<GcashCheckoutMode>('Both')
+  const [mockAcceptAny, setMockAcceptAny] = useState(true)
+  const [mockAutoVerify, setMockAutoVerify] = useState(false)
   const [reason, setReason] = useState('')
   const [qrFile, setQrFile] = useState<File | null>(null)
   const [qrError, setQrError] = useState('')
@@ -36,6 +39,9 @@ export function GcashAvailabilitySetup() {
       setAccountName(data.account_name || 'STI College Ormoc Library')
       setMobileNumber(data.mobile_number ?? '')
       setInstructions(data.instructions ?? '')
+      setCheckoutMode(data.checkout_mode ?? 'Both')
+      setMockAcceptAny(data.mock_accept_any_credentials !== false)
+      setMockAutoVerify(data.mock_auto_verify === true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load GCash settings.')
     }
@@ -61,6 +67,9 @@ export function GcashAvailabilitySetup() {
         account_name: accountName.trim(),
         mobile_number: trimmedMobile,
         instructions: instructions.trim(),
+        checkout_mode: checkoutMode,
+        mock_accept_any_credentials: mockAcceptAny,
+        mock_auto_verify: mockAutoVerify,
         version: saved.version,
         reason: reason.trim(),
       })
@@ -207,6 +216,49 @@ export function GcashAvailabilitySetup() {
                 onChange={e => setInstructions(e.target.value)}
                 className="w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] p-3 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/30"
               />
+            </div>
+
+            <div className="space-y-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5">
+              <p className="text-[13px] font-semibold text-[var(--sl-text)]">Mock GCash checkout settings (Practice mode)</p>
+
+              <div className="space-y-1">
+                <label htmlFor="gcash-checkout-mode" className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
+                  GCash checkout mode
+                </label>
+                <select
+                  id="gcash-checkout-mode"
+                  value={checkoutMode}
+                  disabled={busy}
+                  onChange={e => setCheckoutMode(e.target.value as GcashCheckoutMode)}
+                  className="min-h-[40px] w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/30"
+                >
+                  <option value="Both">Mock GCash + Manual Upload (Recommended)</option>
+                  <option value="MockWallet">Mock GCash only</option>
+                  <option value="ManualReceipt">Manual Upload only</option>
+                </select>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--sl-text)]">
+                <input
+                  type="checkbox"
+                  checked={mockAcceptAny}
+                  disabled={busy}
+                  onChange={e => setMockAcceptAny(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#0b5ea2]"
+                />
+                <span>Accept any valid 09XXXXXXXXX mobile number + any 4-digit mock PIN</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--sl-text)]">
+                <input
+                  type="checkbox"
+                  checked={mockAutoVerify}
+                  disabled={busy}
+                  onChange={e => setMockAutoVerify(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#0b5ea2]"
+                />
+                <span>Auto-verify borrower Mock GCash payments instantly (skip Admin review queue)</span>
+              </label>
             </div>
 
             <div className="space-y-1.5">

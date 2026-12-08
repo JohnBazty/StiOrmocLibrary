@@ -8,7 +8,17 @@ import { parseOptionalMobile } from './gcash-reference.ts'
 
 type Actor = { accountId?: number; role?: string }
 
+export type GcashCheckoutMode = 'MockWallet' | 'ManualReceipt' | 'Both'
+
 const DEFAULT_ACCOUNT_NAME = 'STI College Ormoc Library'
+const VALID_CHECKOUT_MODES = new Set<GcashCheckoutMode>(['MockWallet', 'ManualReceipt', 'Both'])
+
+function parseCheckoutMode(value: unknown): GcashCheckoutMode {
+  if (typeof value === 'string' && VALID_CHECKOUT_MODES.has(value as GcashCheckoutMode)) {
+    return value as GcashCheckoutMode
+  }
+  throw new HttpError(422, 'GCASH_SETTINGS_INVALID', 'Choose a valid GCash checkout mode.')
+}
 
 function parseAccountName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : ''
@@ -39,11 +49,18 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
         to_jsonb(s)->>'mobile_number' AS mobile_number,
         to_jsonb(s)->>'qr_storage_key' AS qr_storage_key,
         to_jsonb(s)->>'qr_updated_at' AS qr_updated_at,
-        to_jsonb(s)->>'instructions' AS instructions
+        to_jsonb(s)->>'instructions' AS instructions,
+        COALESCE(to_jsonb(s)->>'checkout_mode', 'Both') AS checkout_mode,
+        COALESCE((to_jsonb(s)->>'mock_auto_verify')::boolean, FALSE) AS mock_auto_verify,
+        COALESCE((to_jsonb(s)->>'mock_accept_any_credentials')::boolean, TRUE) AS mock_accept_any_credentials
        FROM gcash_payment_settings s WHERE s.singleton = TRUE`,
     )
     if (!rows[0]) throw new HttpError(503, 'GCASH_SETUP_UNAVAILABLE', 'Payment settings are unavailable. Contact the library.')
     const row = rows[0]
+    const checkoutMode: GcashCheckoutMode =
+      row.checkout_mode === 'MockWallet' || row.checkout_mode === 'ManualReceipt' || row.checkout_mode === 'Both'
+        ? row.checkout_mode
+        : 'Both'
     return {
       enabled: row.enabled === true,
       version: Number(row.version),
@@ -53,6 +70,9 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
       has_qr_image: Boolean(row.qr_storage_key),
       qr_updated_at: row.qr_updated_at ?? null,
       instructions: row.instructions ? String(row.instructions) : null,
+      checkout_mode: checkoutMode,
+      mock_auto_verify: row.mock_auto_verify === true,
+      mock_accept_any_credentials: row.mock_accept_any_credentials !== false,
     }
   }
 
@@ -67,6 +87,9 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
         hasQrImage: config.has_qr_image,
         qrUpdatedAt: config.qr_updated_at,
         instructions: config.instructions,
+        checkoutMode: config.checkout_mode,
+        mockAutoVerify: config.mock_auto_verify,
+        mockAcceptAnyCredentials: config.mock_accept_any_credentials,
       }
     },
     async requireAvailable() {
@@ -109,6 +132,18 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
       const accountName = parseAccountName(body.account_name ?? body.accountName)
       const mobileNumber = parseOptionalMobile(body.mobile_number ?? body.mobileNumber)
       const instructions = parseInstructions(body.instructions)
+      const rawCheckoutMode = body.checkout_mode ?? body.checkoutMode
+      const rawMockAutoVerify = body.mock_auto_verify ?? body.mockAutoVerify
+      const rawMockAcceptAny = body.mock_accept_any_credentials ?? body.mockAcceptAnyCredentials
+      const hasMockFields =
+        rawCheckoutMode !== undefined || rawMockAutoVerify !== undefined || rawMockAcceptAny !== undefined
+      const checkoutMode = rawCheckoutMode !== undefined ? parseCheckoutMode(rawCheckoutMode) : undefined
+      if (rawMockAutoVerify !== undefined && typeof rawMockAutoVerify !== 'boolean') {
+        throw new HttpError(422, 'GCASH_SETTINGS_INVALID', 'Mock auto-verify must be true or false.')
+      }
+      if (rawMockAcceptAny !== undefined && typeof rawMockAcceptAny !== 'boolean') {
+        throw new HttpError(422, 'GCASH_SETTINGS_INVALID', 'Mock credentials mode must be true or false.')
+      }
       const q = await pool.getConnection()
       try {
         await q.beginTransaction()
@@ -118,12 +153,34 @@ export function createGcashAvailability(pool: Pool = db, storage: ProofStorage =
         if (Number(rows[0]?.version) !== version) {
           throw new HttpError(409, 'GCASH_SETTINGS_CHANGED', 'These settings changed. Refresh before saving.')
         }
-        await q.execute(
-          `UPDATE gcash_payment_settings
-           SET enabled=?, account_name=?, mobile_number=?, instructions=?, version=version+1, updated_by_user_id=?, updated_at=NOW()
-           WHERE singleton=TRUE`,
-          [body.enabled, accountName, mobileNumber, instructions, staff[0].user_id],
-        )
+        if (hasMockFields) {
+          await q.execute(
+            `UPDATE gcash_payment_settings
+             SET enabled=?, account_name=?, mobile_number=?, instructions=?,
+                 checkout_mode=COALESCE(?, checkout_mode),
+                 mock_auto_verify=COALESCE(?, mock_auto_verify),
+                 mock_accept_any_credentials=COALESCE(?, mock_accept_any_credentials),
+                 version=version+1, updated_by_user_id=?, updated_at=NOW()
+             WHERE singleton=TRUE`,
+            [
+              body.enabled,
+              accountName,
+              mobileNumber,
+              instructions,
+              checkoutMode ?? null,
+              rawMockAutoVerify ?? null,
+              rawMockAcceptAny ?? null,
+              staff[0].user_id,
+            ],
+          )
+        } else {
+          await q.execute(
+            `UPDATE gcash_payment_settings
+             SET enabled=?, account_name=?, mobile_number=?, instructions=?, version=version+1, updated_by_user_id=?, updated_at=NOW()
+             WHERE singleton=TRUE`,
+            [body.enabled, accountName, mobileNumber, instructions, staff[0].user_id],
+          )
+        }
         await q.execute(
           'INSERT INTO gcash_payment_setting_events(enabled,version,reason,actor_user_id) VALUES(?,?,?,?)',
           [body.enabled, version + 1, reason, staff[0].user_id],

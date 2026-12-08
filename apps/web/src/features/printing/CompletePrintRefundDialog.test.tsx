@@ -6,9 +6,15 @@ import type { PrintingRefund } from './printing-api'
 const refundsApi = vi.hoisted(() => ({
   adminGet: vi.fn(),
   adminComplete: vi.fn(),
+  adminMockGcashComplete: vi.fn(),
+  downloadProofPng: vi.fn(),
+  downloadPdf: vi.fn(),
 }))
 const deliveryApi = vi.hoisted(() => ({
   capabilities: vi.fn(),
+}))
+const gcashConfigApi = vi.hoisted(() => ({
+  getConfig: vi.fn(),
 }))
 
 vi.mock('./printing-api', async (importOriginal) => {
@@ -17,7 +23,7 @@ vi.mock('./printing-api', async (importOriginal) => {
 })
 vi.mock('../payments/payments-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../payments/payments-api')>()
-  return { ...actual, receiptDeliveryApi: deliveryApi }
+  return { ...actual, receiptDeliveryApi: deliveryApi, gcashApi: { ...actual.gcashApi, ...gcashConfigApi } }
 })
 
 const cashRefund: PrintingRefund = {
@@ -75,6 +81,52 @@ describe('CompletePrintRefundDialog', () => {
         expect.objectContaining({ sendReceipt: true, deliveryChannel: 'InApp' }),
       ),
     )
+    expect(onCompleted).toHaveBeenCalledTimes(1)
+  })
+
+  it('completes a GCash printing refund via Mock GCash Pay (Number + PIN) and shows PNG/PDF downloads', async () => {
+    const gcashRefund: PrintingRefund = {
+      ...cashRefund,
+      refundMethod: 'GCash',
+      recipientGcashName: 'Student One',
+      recipientGcashMobile: '09171236315',
+      recipientGcashMobileMasked: '0917 ••• 6315',
+    }
+    refundsApi.adminGet.mockResolvedValue(gcashRefund)
+    deliveryApi.capabilities.mockResolvedValue({ emailConfigured: false })
+    gcashConfigApi.getConfig.mockResolvedValue({ mobile_number: '09170000001', checkout_mode: 'Both' })
+    refundsApi.adminMockGcashComplete.mockResolvedValue({
+      refundId: gcashRefund.refundId,
+      refundNumber: 'RF-20261208-ABC123',
+      requestId: 101,
+      refundAmountPhp: 25,
+      gcashRefundReference: '9009876543210',
+      proofImageUrl: `/api/v1/admin/printing/refunds/${gcashRefund.refundId}/proof-image`,
+      proofDownloadUrl: `/api/v1/admin/printing/refunds/${gcashRefund.refundId}/proof-image?download=1`,
+      pdfDownloadUrl: `/api/v1/admin/printing/refunds/${gcashRefund.refundId}/pdf?download=1`,
+      receiptDelivery: { deliveryId: 'del-1' },
+    })
+    const onCompleted = vi.fn()
+
+    render(<CompletePrintRefundDialog refund={gcashRefund} onClose={vi.fn()} onCompleted={onCompleted} />)
+
+    const pinInput = await screen.findByLabelText(/4-digit mock PIN/i)
+    fireEvent.change(screen.getByLabelText(/Library mock GCash mobile number/i), { target: { value: '09170000001' } })
+    fireEvent.change(pinInput, { target: { value: '1234' } })
+
+    const payBtn = screen.getByRole('button', { name: /Pay refund ₱25.00 with Mock GCash & send receipt/i })
+    await waitFor(() => expect((payBtn as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(payBtn)
+
+    await waitFor(() =>
+      expect(refundsApi.adminMockGcashComplete).toHaveBeenCalledWith(
+        gcashRefund.refundId,
+        expect.objectContaining({ mobileNumber: '09170000001', pin: '1234', sendReceiptToUser: true }),
+      ),
+    )
+    expect(await screen.findByText(/Mock GCash refund completed & receipt sent/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Download GCash refund receipt \(PNG\)/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Download refund record \(PDF\)/i })).toBeTruthy()
     expect(onCompleted).toHaveBeenCalledTimes(1)
   })
 })
