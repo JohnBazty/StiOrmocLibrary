@@ -43,6 +43,14 @@ test('transactions combine onsite receipts, filter and paginate without exposing
   const preview = [{ id: 'Test:one', channel: 'Online', kind: 'Printing', description: 'Test checkout — bill remains unpaid', reference: 'Test ONE', method: 'QRPH', status: 'Cancelled', occurred_at: '2026-11-12T10:00:00Z', amount_centavos: 5150, principal_centavos: 5000, fee_centavos: 150, receipt_id: null, payment: { localPreview: true, state: 'Cancelled', receiptId: null } }]
   const combined = await service.list(actor, {}, preview)
   assert.equal(combined.pagination.total, 4); assert.equal(combined.items[0].payment?.localPreview, true)
+  await pg.exec(`CREATE TABLE gcash_payment_submissions(submission_id uuid,account_id bigint,user_id bigint,print_request_id bigint,fine_id bigint,lost_book_report_id bigint,service_charge_id bigint,amount_php numeric(10,2),gcash_reference char(13),review_status text,review_note text,created_at timestamptz);
+    INSERT INTO gcash_payment_submissions VALUES
+      ('00000000-0000-4000-8000-000000000099',7,1,101,null,null,null,35.00,'0012345678901','Pending',null,'2026-11-12 11:00Z'),
+      ('00000000-0000-4000-8000-000000000098',8,2,102,null,null,null,99.00,'9999999999999','Pending',null,'2026-11-12 11:05Z');`)
+  const withGcash = await service.list(actor, { channel: 'Online' })
+  assert.equal(withGcash.pagination.total, 2)
+  assert.equal(withGcash.items[0].reference, '0012345678901')
+  assert.equal(withGcash.items[0].status, 'Pending')
   await pg.exec("UPDATE accounts SET account_status='Deactivated' WHERE account_id=7")
   await assert.rejects(service.list(actor, {}))
 })

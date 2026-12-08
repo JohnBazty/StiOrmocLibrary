@@ -24,6 +24,7 @@ import {
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { usePaymentUpdates } from '../payments/payment-updates'
+import { GcashReferenceInput, type GcashReferenceStatus } from '../payments/GcashReferenceInput'
 import { ServiceChargesPanel } from '../payments/ServiceChargesPanel'
 import { currentMonth, fineDate, fineMoney, today } from './fine-format'
 import { finesApi } from './fines-api'
@@ -35,7 +36,7 @@ import { RefreshButton } from '../../components/RefreshButton'
 type FinesTab = 'fines' | 'urgent' | 'violations' | 'service-charges'
 
 const tabs: Array<{ key: FinesTab; label: string; caption: string }> = [
-  { key: 'fines', label: 'Fines & charges', caption: 'Overdue fines are added automatically. Record cash payments and adjustments here.' },
+  { key: 'fines', label: 'Fines & charges', caption: 'Overdue fines are added automatically. Record counter payments or void erroneous fines here.' },
   { key: 'urgent', label: 'Urgent alerts', caption: 'People whose balance or overdue items need follow-up today.' },
   { key: 'violations', label: 'Violations', caption: 'Record library conduct. Warnings and fines follow Library setup → Violation rules.' },
   { key: 'service-charges', label: 'Service charges', caption: 'Other one-off services. Separate from printing and fines.' },
@@ -70,8 +71,10 @@ export function AdminFinesPage() {
   const [formError, setFormError] = useState('')
   const [auditReason, setAuditReason] = useState('')
   const [paying, setPaying] = useState<FineObligation | null>(null)
-  const [adjusting, setAdjusting] = useState<FineObligation | null>(null)
-  const [adjustmentType, setAdjustmentType] = useState<'Waiver' | 'Void'>('Waiver')
+  const [payMethod, setPayMethod] = useState<'Cash' | 'GCash'>('Cash')
+  const [payGcashRef, setPayGcashRef] = useState('')
+  const [payGcashStatus, setPayGcashStatus] = useState<GcashReferenceStatus>('idle')
+  const [voiding, setVoiding] = useState<FineObligation | null>(null)
   const [receipt, setReceipt] = useState<FineReceipt | null>(null)
   const [reversingReceipt, setReversingReceipt] = useState(false)
   const [reversalReason, setReversalReason] = useState('')
@@ -110,7 +113,7 @@ export function AdminFinesPage() {
           const latest = result.items.find(row => row.id === value?.id)
           return latest ? (latest.paymentAllowed ? latest : null) : value
         })
-        setAdjusting(value => {
+        setVoiding(value => {
           const latest = result.items.find(row => row.id === value?.id)
           return latest ? (latest.paymentAllowed ? latest : null) : value
         })
@@ -233,8 +236,12 @@ export function AdminFinesPage() {
   function pay(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!paying || busy) return
+    if (payMethod === 'GCash' && (payGcashRef.length !== 13 || payGcashStatus === 'duplicate' || payGcashStatus === 'checking')) {
+      setFormError('Enter an available 13-digit GCash reference number before recording.')
+      return
+    }
     const values = Object.fromEntries(new FormData(event.currentTarget).entries())
-    ask(`Record a cash payment of ${values.amount} for ${paying.userName}.`, () => {
+    ask(`Record a ${payMethod} payment of ${values.amount} for ${paying.userName}.`, () => {
       void sendPayment(values)
     })
   }
@@ -246,6 +253,8 @@ export function AdminFinesPage() {
     try {
       const created = await finesApi.pay({
         requestKey: paymentKey.current || (paymentKey.current = requestKey()),
+        paymentMethod: payMethod,
+        ...(payMethod === 'GCash' ? { gcashReference: payGcashRef } : {}),
         allocations: [
           {
             ...(paying.fineId ? { fineId: paying.fineId } : { lostBookReportId: paying.lostBookReportId! }),
@@ -256,40 +265,37 @@ export function AdminFinesPage() {
       })
       setReceipt(created)
       setPaying(null)
-      setNotice(`Cash payment recorded under payment record ${created.receiptNumber}.`)
+      setPayMethod('Cash')
+      setPayGcashRef('')
+      setNotice(`${payMethod} payment recorded under payment record ${created.receiptNumber}.`)
       await load()
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'The cash payment could not be recorded.')
+      setFormError(cause instanceof Error ? cause.message : `The ${payMethod} payment could not be recorded.`)
     } finally {
       setBusy(false)
     }
   }
 
-  function adjust(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!adjusting?.fineId || busy) return
-    const values = Object.fromEntries(new FormData(event.currentTarget).entries())
-    ask(
-      `Record a ${adjustmentType.toLowerCase()} for ${adjusting.userName}.`,
-      () => {
-        void sendAdjustment(values)
-      },
-    )
-  }
+  const trimmedVoidReason = auditReason.trim()
 
-  async function sendAdjustment(values: Record<string, FormDataEntryValue>) {
-    if (!adjusting?.fineId) return
+  async function submitVoid(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!voiding?.fineId || busy) return
+    if (trimmedVoidReason.length < 10 || trimmedVoidReason.length > 500) {
+      setFormError('Enter an audit reason between 10 and 500 characters before voiding this fine.')
+      return
+    }
     setBusy(true)
     setFormError('')
     try {
-      await finesApi.adjust(adjusting.fineId, { type: adjustmentType, reason: String(values.reason) })
-      setNotice(`${adjustmentType} recorded. No payment record was generated.`)
-      setAdjusting(null)
+      await finesApi.adjust(voiding.fineId, { type: 'Void', reason: trimmedVoidReason })
+      setNotice(`Fine voided (${fineMoney(voiding.balance)} cancelled). No payment record was generated.`)
+      setVoiding(null)
       setAuditReason('')
       setError('')
       await load()
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'The fine could not be updated.')
+      setFormError(cause instanceof Error ? cause.message : 'The fine could not be voided.')
     } finally {
       setBusy(false)
     }
@@ -358,7 +364,7 @@ export function AdminFinesPage() {
       <PageHeader
         eyebrow="Financial records"
         title="Fines management"
-        description="Track overdue fines, replacement charges and violations; record counter cash payments or authorized adjustments."
+        description="Track overdue fines, replacement charges and violations; record counter payments or void erroneous fines."
         action={
           <div className="flex flex-wrap gap-2">
             <a
@@ -532,7 +538,7 @@ export function AdminFinesPage() {
                       'Reason',
                       'Assessed',
                       'Paid',
-                      'Waived',
+                      'Voided',
                       'Balance',
                       'Receipt / verification',
                       'Status',
@@ -612,7 +618,7 @@ export function AdminFinesPage() {
                                   setPaying(item)
                                 }}
                               >
-                                Cash payment
+                                Receive payment
                               </Button>
                             ) : null}
                             {item.incidentId ? (
@@ -625,14 +631,12 @@ export function AdminFinesPage() {
                                 size="sm"
                                 variant="secondary"
                                 onClick={() => {
-                                  paymentKey.current = requestKey()
                                   setFormError('')
                                   setAuditReason('')
-                                  setAdjustmentType('Waiver')
-                                  setAdjusting(item)
+                                  setVoiding(item)
                                 }}
                               >
-                                Adjust
+                                Void fine
                               </Button>
                             ) : null}
                           </div>
@@ -662,7 +666,15 @@ export function AdminFinesPage() {
       </div>
 
       {paying ? (
-        <LumoDialog title="Record cash payment" busy={busy} onClose={() => setPaying(null)}>
+        <LumoDialog
+          title="Receive counter payment"
+          busy={busy}
+          onClose={() => {
+            setPaying(null)
+            setPayMethod('Cash')
+            setPayGcashRef('')
+          }}
+        >
           <div className="mb-4 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-4 text-sm">
             <strong className="text-[var(--sl-text-header)]">{paying.userName}</strong>
             <p className="text-[var(--sl-text-secondary)]">{paying.title}</p>
@@ -676,6 +688,23 @@ export function AdminFinesPage() {
           <UnsavedGuard className="contents" cleanOnSubmit>
             <form onSubmit={pay} className="space-y-3">
               {formError ? <NoticeBanner tone="error">{formError}</NoticeBanner> : null}
+              <div role="group" aria-label="Counter payment method" className="grid grid-cols-2 gap-2">
+                {(['Cash', 'GCash'] as const).map(opt => (
+                  <button
+                    key={opt}
+                    type="button"
+                    aria-pressed={payMethod === opt}
+                    onClick={() => setPayMethod(opt)}
+                    className={`min-h-[40px] rounded-[6px] border px-3 py-2 text-sm font-semibold transition ${
+                      payMethod === opt
+                        ? 'border-[#0b5ea2] bg-[#0b5ea2] text-white'
+                        : 'border-[var(--sl-border)] bg-[var(--sl-surface)] text-[var(--sl-text)]'
+                    }`}
+                  >
+                    {opt === 'Cash' ? 'Cash' : 'GCash (Walk-in)'}
+                  </button>
+                ))}
+              </div>
               <input
                 aria-label="Amount received"
                 name="amount"
@@ -687,59 +716,113 @@ export function AdminFinesPage() {
                 readOnly
                 className="sl-input bg-[var(--sl-bg-subtle)] font-semibold"
               />
+              {payMethod === 'GCash' ? (
+                <GcashReferenceInput
+                  value={payGcashRef}
+                  onChange={setPayGcashRef}
+                  scope="admin"
+                  disabled={busy}
+                  onAvailabilityChange={setPayGcashStatus}
+                />
+              ) : null}
               <textarea
                 name="notes"
                 placeholder="Counter notes (optional)"
                 className="sl-input h-24 py-2.5"
               />
-              <Button type="submit" disabled={busy} className="w-full">
-                Record cash payment
+              <Button
+                type="submit"
+                disabled={busy || (payMethod === 'GCash' && (payGcashRef.length !== 13 || payGcashStatus === 'duplicate' || payGcashStatus === 'checking'))}
+                className="w-full"
+              >
+                {payMethod === 'GCash' ? 'Record GCash payment' : 'Record cash payment'}
               </Button>
             </form>
           </UnsavedGuard>
         </LumoDialog>
       ) : null}
 
-      {adjusting ? (
-        <LumoDialog title="Document fine adjustment" busy={busy} onClose={() => setAdjusting(null)}>
+      {voiding ? (
+        <LumoDialog
+          title="Void this fine?"
+          role="alertdialog"
+          description="Voiding cancels the full unpaid balance without creating a payment record."
+          busy={busy}
+          onClose={() => {
+            setVoiding(null)
+            setAuditReason('')
+            setFormError('')
+          }}
+        >
           <div className="mb-4 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-4 text-sm">
-            <strong className="text-[var(--sl-text-header)]">No cash payment</strong>
-            <p className="mt-1 text-xs text-[var(--sl-text-secondary)]">
-              A waiver or void changes the fine without receiving cash, so it will not generate a payment record. Cash payments must be paid in full.
+            <strong className="text-[var(--sl-text-header)]">{voiding.userName}</strong>
+            <p className="text-xs text-[var(--sl-text-muted)]">{voiding.schoolId}</p>
+            <p className="mt-1 text-[var(--sl-text-secondary)]">{voiding.title}</p>
+            <p className="mt-2 font-bold tabular-nums text-[var(--sl-text-header)]">
+              Unpaid balance to void: {fineMoney(voiding.balance)}
+            </p>
+            <p className="mt-1 text-xs text-[var(--sl-text-muted)]">
+              Need to record a payment instead? Close this dialog and choose Receive payment.
             </p>
           </div>
           <UnsavedGuard className="contents" cleanOnSubmit>
-            <form onSubmit={adjust} className="space-y-3">
+            <form onSubmit={submitVoid} className="space-y-3">
               {formError ? <NoticeBanner tone="error">{formError}</NoticeBanner> : null}
-              <label htmlFor="fine-adjustment-type" className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-                Adjustment type
-              </label>
-              <select
-                id="fine-adjustment-type"
-                name="type"
-                value={adjustmentType}
-                onChange={event => setAdjustmentType(event.target.value as 'Waiver' | 'Void')}
-                className="sl-input"
-              >
-                <option value="Waiver">Waiver</option>
-                <option value="Void">Void</option>
-              </select>
-              <label htmlFor="fine-adjustment-reason" className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-                Mandatory audit reason
-              </label>
-              <textarea
-                id="fine-adjustment-reason"
-                name="reason"
-                value={auditReason}
-                onChange={event => setAuditReason(event.target.value)}
+              <FormField
+                id="fine-void-reason"
+                label="Mandatory audit reason"
                 required
-                minLength={10}
-                placeholder="Explain why this adjustment is authorized"
-                className="sl-input h-28 py-2.5"
-              />
-              <Button type="submit" disabled={busy} className="w-full">
-                {`Record ${adjustmentType.toLowerCase()}`}
-              </Button>
+                error={
+                  auditReason.length > 0 && trimmedVoidReason.length < 10
+                    ? `Enter at least 10 characters (${10 - trimmedVoidReason.length} more needed).`
+                    : undefined
+                }
+                helperText="Recorded permanently in the fine audit log and sent to the borrower."
+              >
+                <textarea
+                  id="fine-void-reason"
+                  name="reason"
+                  value={auditReason}
+                  onChange={event => {
+                    setAuditReason(event.target.value)
+                    if (formError) setFormError('')
+                  }}
+                  required
+                  minLength={10}
+                  maxLength={500}
+                  aria-invalid={auditReason.length > 0 && trimmedVoidReason.length < 10}
+                  aria-describedby={
+                    auditReason.length > 0 && trimmedVoidReason.length < 10
+                      ? 'fine-void-reason-error'
+                      : 'fine-void-reason-hint'
+                  }
+                  placeholder="Explain why this fine is invalid or assessed in error"
+                  className="sl-input h-28 py-2.5"
+                />
+              </FormField>
+              <p className="text-right text-xs tabular-nums text-[var(--sl-text-muted)]">
+                {trimmedVoidReason.length} / 500 characters
+              </p>
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setVoiding(null)
+                    setAuditReason('')
+                    setFormError('')
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  disabled={busy || trimmedVoidReason.length < 10 || trimmedVoidReason.length > 500}
+                >
+                  {busy ? 'Voiding…' : 'Void fine'}
+                </Button>
+              </div>
             </form>
           </UnsavedGuard>
         </LumoDialog>

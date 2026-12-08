@@ -17,7 +17,9 @@ import { moneyOutApi } from '../payments/money-out-api'
 import { PaymentProofPanel } from '../payments/PaymentProofPanel'
 import { DocumentPreview } from './DocumentPreview'
 import { DocumentRetentionPanel } from './DocumentRetentionPanel'
+import { AdminPrintRefundsPanel } from './AdminPrintRefundsPanel'
 import { PrintCounterPaymentDialog } from './PrintCounterPaymentDialog'
+import { PrintGcashReviewDialog } from './PrintGcashReviewDialog'
 import { PrintingDialog } from './PrintingDialog'
 import { PrintingInvoice } from './PrintingInvoice'
 import { PrintingReceiptModal } from './PrintingReceiptModal'
@@ -45,7 +47,7 @@ export function AdminPrintingQueuePage() {
   const [preview, setPreview] = useState<string | null>(null)
   const [summary, setSummary] = useState<PrintSummary | null>(null)
   const [rows, setRows] = useState<PrintRequest[]>([])
-  const [section, setSection] = useState<'active' | 'history' | 'retention'>('active')
+  const [section, setSection] = useState<'active' | 'history' | 'refunds' | 'retention'>('active')
   const [filters, setFilters] = useState<PrintQueueFilters>({
     q: '',
     status: '',
@@ -62,6 +64,7 @@ export function AdminPrintingQueuePage() {
   const [pauseError, setPauseError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [selectedReceipt, setSelectedReceipt] = useState<PrintingReceipt | null>(null)
+  const [gcashReviewRow, setGcashReviewRow] = useState<PrintRequest | null>(null)
   const [downloadingReceipt, setDownloadingReceipt] = useState(false)
   const [pauseReason, setPauseReason] = useState('Temporarily paused by library staff.')
 
@@ -82,9 +85,9 @@ export function AdminPrintingQueuePage() {
   const requestVersion = useRef(0)
   const polling = useRef(false)
 
-  function openSection(next: 'active' | 'history' | 'retention') {
+  function openSection(next: 'active' | 'history' | 'refunds' | 'retention') {
     setSection(next)
-    if (next !== 'retention') {
+    if (next === 'active' || next === 'history') {
       setLoading(true)
       setFilters(value => ({ ...value, scope: next, status: '', page: 1 }))
     }
@@ -224,10 +227,15 @@ export function AdminPrintingQueuePage() {
     }
   }
 
-  const tabs: Array<['active' | 'history' | 'retention', string]> = [
+  const tabs: Array<['active' | 'history' | 'refunds' | 'retention', string]> = [
     ['active', 'Active queue'],
     ['history', 'History'],
-    ...(getCurrentIdentity()?.role === 'Librarian' ? ([['retention', 'Document retention']] as Array<['retention', string]>) : []),
+    ...(getCurrentIdentity()?.role === 'Librarian'
+      ? ([
+          ['refunds', 'Refunds'],
+          ['retention', 'Document retention'],
+        ] as Array<['refunds' | 'retention', string]>)
+      : []),
   ]
 
   return (
@@ -244,10 +252,10 @@ export function AdminPrintingQueuePage() {
             >
               Online payments
             </a>
-            {section !== 'retention' ? (
+            {section === 'active' || section === 'history' ? (
               <RefreshButton onRefresh={() => load()} variant="secondary" />
             ) : null}
-            {section !== 'retention' ? (
+            {section === 'active' || section === 'history' ? (
               <ExportMenu
                 label="Export filtered results"
                 disabled={exporting}
@@ -279,9 +287,10 @@ export function AdminPrintingQueuePage() {
         })}
       </nav>
 
+      {section === 'refunds' ? <AdminPrintRefundsPanel /> : null}
       {section === 'retention' ? <DocumentRetentionPanel /> : null}
 
-      {section !== 'retention' ? (
+      {section === 'active' || section === 'history' ? (
         <>
           {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
           {notice ? <NoticeBanner tone="success">{notice}</NoticeBanner> : null}
@@ -457,6 +466,7 @@ export function AdminPrintingQueuePage() {
                   ) : (
                     visibleRows.map(r => {
                       const sheets = totalSheets(r)
+                      const hasRefundHold = Boolean(r.open_refund_id)
                       const readyToAdvance = (!r.pricing_review_state || r.pricing_review_state === 'Ready') && !r.refund_pending
                       const canStartPrinting =
                         readyToAdvance && r.job_status === 'Pending' && (r.payment_status === 'Paid' || r.pay_later_accepted)
@@ -506,8 +516,17 @@ export function AdminPrintingQueuePage() {
                           </td>
                           <td className="px-4 py-3.5 tabular-nums">
                             <p className="font-semibold text-[var(--sl-text-header)]">₱{Number(r.calculated_cost).toFixed(2)}</p>
-                            <div className="mt-1">
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               <StatusBadge status={r.payment_status} />
+                              {r.pending_gcash_submission_id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setGcashReviewRow(r)}
+                                  className="inline-flex items-center rounded-full bg-[#fffbeb] px-2.5 py-0.5 text-xs font-semibold text-[#92400e] ring-1 ring-inset ring-[#b45309]/25 hover:underline dark:bg-[rgba(180,83,9,0.24)] dark:text-[#fcd34d]"
+                                >
+                                  GCash awaiting review
+                                </button>
+                              ) : null}
                             </div>
                             {['Unpaid', 'Partially Paid'].includes(r.payment_status) ? (
                               <p className="mt-1.5 text-xs font-medium text-[var(--sl-text-secondary)]">
@@ -538,6 +557,11 @@ export function AdminPrintingQueuePage() {
                           </td>
                           <td className="px-4 py-3.5">
                             <StatusBadge status={r.job_status} />
+                            {hasRefundHold ? (
+                              <span className="mt-1.5 inline-flex items-center rounded-full bg-[#fffbeb] px-2.5 py-0.5 text-xs font-semibold text-[#92400e] ring-1 ring-inset ring-[#b45309]/30 dark:bg-[rgba(180,83,9,0.28)] dark:text-[#fcd34d]">
+                                Refund requested — do not print
+                              </span>
+                            ) : null}
                             {r.pricing_review_state && r.pricing_review_state !== 'Ready' && r.job_status !== 'Cancelled' ? (
                               <p className="mt-1.5 text-xs font-semibold text-[var(--sl-warning-text)]">
                                 {r.pricing_review_state === 'Pending'
@@ -555,7 +579,8 @@ export function AdminPrintingQueuePage() {
                               ) : canStartPrinting ? (
                                 <Button
                                   size="sm"
-                                  disabled={busy !== ''}
+                                  disabled={busy !== '' || hasRefundHold}
+                                  title={hasRefundHold ? 'Printing is paused because a refund was requested.' : undefined}
                                   onClick={() =>
                                     void action(
                                       `start-${r.request_id}`,
@@ -616,6 +641,15 @@ export function AdminPrintingQueuePage() {
                                       {busy === `download-${r.request_id}` ? 'Downloading…' : 'Download file'}
                                     </Button>
                                   </>
+                                ) : null}
+                                {r.pending_gcash_submission_id ? (
+                                  <Button
+                                    size="sm"
+                                    onClick={() => setGcashReviewRow(r)}
+                                  >
+                                    <Eye size={14} aria-hidden="true" />
+                                    Review GCash
+                                  </Button>
                                 ) : null}
                                 {readyToAdvance &&
                                 ['Unpaid', 'Partially Paid'].includes(r.payment_status) &&
@@ -729,6 +763,14 @@ export function AdminPrintingQueuePage() {
       ) : null}
 
       {counterRow ? <PrintCounterPaymentDialog row={counterRow} onClose={() => setCounterRow(null)} onSaved={load} /> : null}
+      {gcashReviewRow?.pending_gcash_submission_id ? (
+        <PrintGcashReviewDialog
+          submissionId={gcashReviewRow.pending_gcash_submission_id}
+          request={gcashReviewRow}
+          onClose={() => setGcashReviewRow(null)}
+          onUpdated={load}
+        />
+      ) : null}
       {proofId ? (
         <PrintingDialog title="Payment proof" onClose={() => setProofId(null)}>
           <PaymentProofPanel paymentId={proofId} admin onUpdated={load} />

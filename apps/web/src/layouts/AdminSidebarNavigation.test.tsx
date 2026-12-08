@@ -32,18 +32,19 @@ it('uses the requested order as visible sections, with only Books, Accounts and 
  const accounts=group('Accounts',section('File maintenance'))
  expect(within(accounts).getAllByRole('link',{hidden:true}).map(link=>link.textContent)).toEqual(['Users','QR Roster'])
  const routes=librarianNav.map(item=>item.to)
- expect(routes).toHaveLength(23)
- expect(new Set(routes).size).toBe(23)
- expect(routes.map(route=>route.replace('/librarian/','')).sort()).toEqual(['audit-logs','borrowing-policies','dashboard','reports','book-archive','categories','circulation','reservations','fines','payments','funds','maintenance','inventory','floor-plan','printing','attendance','clearance','announcements','users','student-qr-roster','catalog','notifications','profile'].sort())
+ expect(routes).toHaveLength(22)
+ expect(new Set(routes).size).toBe(22)
+ expect(routes.map(route=>route.replace('/librarian/','')).sort()).toEqual(['audit-logs','borrowing-policies','dashboard','reports','book-archive','categories','circulation','reservations','fines','payments','maintenance','inventory','floor-plan','printing','attendance','clearance','announcements','users','student-qr-roster','catalog','notifications','profile'].sort())
 })
 
 it('opens only the active payment branch and highlights the current page',()=>{
- render(<MemoryRouter initialEntries={['/librarian/funds']}><AdminSidebarNavigation onNavigate={()=>{}}/></MemoryRouter>)
+ render(<MemoryRouter initialEntries={['/librarian/payments']}><AdminSidebarNavigation onNavigate={()=>{}}/></MemoryRouter>)
  const transaction=section('Transactions')
  expect(group('Payments',transaction).open).toBe(true)
  expect(group('Books',section('File maintenance')).open).toBe(false)
  expect(screen.getByRole('link',{name:'Borrow & return'}).closest('details')).toBeNull()
- expect(screen.getByRole('link',{name:'Library funds'}).getAttribute('aria-current')).toBe('page')
+ expect(screen.getByRole('link',{name:'GCash payments'}).getAttribute('aria-current')).toBe('page')
+ expect(screen.queryByRole('link',{name:'Library funds'})).toBeNull()
 })
 
 it('toggles a group without navigating and closes mobile navigation only for a page link',()=>{
@@ -59,10 +60,10 @@ it('toggles a group without navigating and closes mobile navigation only for a p
 
 it('keeps a manually closed group closed on rerender, then opens the destination branch on navigation',async()=>{
  function View(){const navigate=useNavigate();return <><button onClick={()=>navigate('/librarian/catalog')}>Go to books</button><AdminSidebarNavigation onNavigate={()=>{}}/></>}
- const view=render(<MemoryRouter initialEntries={['/librarian/funds']}><View/></MemoryRouter>)
+ const view=render(<MemoryRouter initialEntries={['/librarian/payments']}><View/></MemoryRouter>)
  fireEvent.click(group('Payments').querySelector('summary')!)
  expect(group('Payments').open).toBe(false)
- view.rerender(<MemoryRouter initialEntries={['/librarian/funds']}><View/></MemoryRouter>)
+ view.rerender(<MemoryRouter initialEntries={['/librarian/payments']}><View/></MemoryRouter>)
  expect(group('Payments').open).toBe(false)
  fireEvent.click(screen.getByRole('button',{name:'Go to books'}))
  await waitFor(()=>expect(group('Books',section('File maintenance')).open).toBe(true))
@@ -73,7 +74,7 @@ it('keeps a manually closed group closed on rerender, then opens the destination
 it('hides archived Collection review while preserving payment transaction links',()=>{
  render(<MemoryRouter><AdminSidebarNavigation onNavigate={()=>{}}/></MemoryRouter>)
  expect(screen.queryByRole('link',{name:'Collection review'})).toBeNull()
- fireEvent.click(screen.getByText('Payments',{selector:'summary span'}));expect(screen.getByRole('link',{name:'Online payments'})).toBeTruthy()
+ fireEvent.click(screen.getByText('Payments',{selector:'summary span'}));expect(screen.getByRole('link',{name:'GCash payments'})).toBeTruthy()
 })
 
 it('adds policy tools to File maintenance without replacing the existing grouped sidebar',()=>{

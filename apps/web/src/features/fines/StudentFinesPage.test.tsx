@@ -34,6 +34,20 @@ describe('StudentFinesPage',()=>{
     expect(screen.queryByText('Warnings left')).toBeNull()
     expect(fetchSpy.mock.calls.some(call=>String(call[0]).includes('/violations'))).toBe(false)
   })
+  it('labels voided or legacy adjusted fine amounts as Voided / adjusted', async () => {
+    api.mine.mockResolvedValue({
+      ...empty,
+      summary: { ...empty.summary, assessed: 28, waived: 28, outstanding: 0 },
+      items: [{
+        id: 'F-9', fineId: 9, lostBookReportId: null, title: 'Clean Code', type: 'Overdue', typeLabel: 'Overdue',
+        reason: '14 hourly unit(s) at PHP 2.00', occurredAt: '2026-11-12T00:00:00Z', assessed: 28, paid: 0, adjusted: 28,
+        balance: 0, status: 'Voided', paymentAllowed: false,
+      }],
+    })
+    render(<MemoryRouter><StudentFinesPage /></MemoryRouter>)
+    expect(await screen.findByText('Voided / adjusted: ₱28.00')).toBeTruthy()
+    expect(screen.queryByText(/Waived or reduced/i)).toBeNull()
+  })
 })
 
 afterEach(()=>{cleanup();vi.clearAllMocks();vi.unstubAllGlobals()})

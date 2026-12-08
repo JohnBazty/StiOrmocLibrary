@@ -18,7 +18,7 @@ import { clearanceApi } from './clearance-api'
 import { ConfirmLossDialog, type LossChoice } from './ConfirmLossDialog'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { ClearanceScheduleEditor } from './ClearanceScheduleEditor'
-import type { ClearanceList, ClearanceRecord } from './types'
+import type { ClearanceList, ClearanceRecord, LostBookSettings } from './types'
 import { RefreshButton } from '../../components/RefreshButton'
 
 function lostResolution(item: ClearanceRecord['lostBooks'][number]) {
@@ -77,6 +77,7 @@ export function AdminClearancePage() {
   const [modalError, setModalError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmLoss, setConfirmLoss] = useState<ClearanceRecord['lostBooks'][number] | null>(null)
+  const [lostSettings, setLostSettings] = useState<LostBookSettings | null>(null)
   const { ask, dialog: confirmSave } = useConfirmSave()
   const [overrideFormOpen, setOverrideFormOpen] = useState(false)
   const [revocationFormOpen, setRevocationFormOpen] = useState(false)
@@ -116,6 +117,19 @@ export function AdminClearancePage() {
     }, search.trim() ? 220 : 0)
     return () => window.clearTimeout(timer)
   }, [search, statusFilter, activeOnly, load])
+
+  useEffect(() => {
+    if (!isLibrarian || typeof clearanceApi.lostBookSettings !== 'function') return
+    let active = true
+    void Promise.resolve(clearanceApi.lostBookSettings())
+      .then(result => {
+        if (active && result?.settings) setLostSettings(result.settings)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [isLibrarian])
 
   usePaymentUpdates(() => (busy ? undefined : load()))
 
@@ -621,6 +635,16 @@ export function AdminClearancePage() {
                             <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
                               Reported {date(item.reportedAt)} · {item.status} · {resolution} · {item.paymentStatus}
                             </p>
+                            {item.status === 'Confirmed' &&
+                            resolution === 'Awaiting Replacement' &&
+                            (item.replacementDueAt || item.replacementDeadlineDays) ? (
+                              <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+                                <Clock3 size={12} aria-hidden="true" />
+                                {item.replacementDueAt
+                                  ? `Replacement due ${date(item.replacementDueAt)}`
+                                  : `${item.replacementDeadlineDays}-day replacement deadline`}
+                              </p>
+                            ) : null}
                           </div>
                           <strong className="text-sm tabular-nums text-[var(--sl-text-header)]">
                             {item.status === 'Pending'
@@ -898,6 +922,7 @@ export function AdminClearancePage() {
         <ConfirmLossDialog
           title={confirmLoss.title}
           suggestedPrice={confirmLoss.titlePrice ?? confirmLoss.quotedAmount ?? null}
+          policy={lostSettings}
           busy={busy}
           error={modalError}
           onCancel={() => setConfirmLoss(null)}

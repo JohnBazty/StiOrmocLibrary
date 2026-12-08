@@ -33,6 +33,9 @@ export function createServiceChargesRouters(service: ReturnType<typeof createSer
   admin.post('/:id/cancel', requireLibraryPermission('library.manage'), writes, handle(async (request, response) => {
     response.json({ success: true, data: await service.cancel(actor(response), request.params.id, request.body) })
   }))
+  admin.post('/receipts/:id/reverse', requireLibraryPermission('library.manage'), writes, handle(async (request, response) => {
+    response.json({ success: true, data: await service.reverseReceipt(actor(response), request.params.id, request.body ?? {}) })
+  }))
   for (const [router, staff] of [[user, false], [admin, true]] as const) {
     router.get('/receipts/:id', handle(async (request, response) => {
       response.set('Cache-Control', 'private, no-store').json({ success: true, data: await service.receipt(actor(response), request.params.id, staff) })

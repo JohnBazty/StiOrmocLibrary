@@ -1,10 +1,11 @@
-import { BookOpen, CalendarClock, Clock, GraduationCap, MapPin, Printer, ShieldAlert, SlidersHorizontal, Wrench } from 'lucide-react'
+import { BookOpen, BookX, CalendarClock, Clock, GraduationCap, MapPin, Printer, ShieldAlert, SlidersHorizontal, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { confirmLeave } from '../../components/UnsavedChanges'
 import { Button, NoticeBanner, SectionCard } from '../../components/ui'
 import { CategoryManagementPage } from '../categories/CategoryManagementPage'
+import { LostBookRulesPanel } from '../clearance/LostBookRulesPanel'
 import { AdminFinePoliciesPage } from '../fines/AdminFinePoliciesPage'
 import { UrgentAlertRules } from '../fines/UrgentAlertRules'
 import { ViolationRulesPanel } from '../fines/ViolationRulesPanel'
@@ -27,6 +28,7 @@ const maintenanceTabs = [
   'locations',
   'reservations',
   'fine-rules',
+  'lost-book-rules',
   'violation-rules',
   'conditions',
   'printing',
@@ -47,6 +49,7 @@ const primarySetupSections = [
   { key: 'reservations', label: 'Reservations & renewals', icon: CalendarClock, hint: 'Expiry, waitlist cap & student renewals' },
   { key: 'fine-rules', label: 'Fine rules', icon: SlidersHorizontal, hint: 'Hourly, daily & maximum overdue penalty' },
   { key: 'violation-rules', label: 'Violation rules', icon: ShieldAlert, hint: 'Warnings, fines & urgent alert rules' },
+  { key: 'lost-book-rules', label: 'Lost-book rules', icon: BookX, hint: 'Copy replacement, book-price payment & deadline' },
   { key: 'conditions', label: 'Book conditions', icon: Wrench, hint: 'Your own conditions & how each behaves' },
   { key: 'programs', label: 'Programs & departments', icon: GraduationCap, hint: 'Programs & departments for research' },
   { key: 'printing', label: 'Printing settings', icon: Printer, hint: 'Paper rates & print service rules' },
@@ -278,7 +281,7 @@ export function CatalogMaintenancePage() {
 
       <SectionCard className="p-4">
         <nav aria-label="Library setup sections" className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {primarySetupSections.map(({ key, label, icon: Icon, hint }) => {
               const isActive = tab === key || (key === 'programs' && isAcademicTab)
               return (
@@ -365,6 +368,8 @@ export function CatalogMaintenancePage() {
         <LibraryCirculationSetupPanel />
       ) : tab === 'fine-rules' ? (
         <AdminFinePoliciesPage embedded />
+      ) : tab === 'lost-book-rules' ? (
+        <LostBookRulesPanel />
       ) : tab === 'conditions' ? (
         <CopyConditionsPanel />
       ) : tab === 'violation-rules' ? (

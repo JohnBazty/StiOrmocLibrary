@@ -5,6 +5,7 @@ import { HttpError } from '../../core/http-error.ts'
 import { notifyStaffRolesSafe } from '../notifications/transaction-notifications.ts'
 import { receiptVerificationCode } from './fine-receipt-verification.ts'
 import { guardCounterPayment } from '../payments/payments.guard.ts'
+import { assertGcashReferenceUnused } from '../payments/gcash-reference.ts'
 import { createPaymentsRepository } from '../payments/payments.repository.ts'
 import { localPaymentPreview } from '../payments/payments.preview.ts'
 import { previewFine, type PreviewCredit } from '../payments/preview-balances.ts'
@@ -400,11 +401,22 @@ export function createFinesService(database: Pool = db, options: { previewCredit
           total += allocation.amount
         }
         if (!ownerUserId) throw new HttpError(422, 'FINE_PAYMENT_EMPTY', 'No payable obligations were selected.')
+        if (input.paymentMethod === 'GCash' && input.gcashReference) {
+          await assertGcashReferenceUnused(connection, input.gcashReference)
+        }
         const [insert] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO fine_payment_receipts(receipt_number,request_key,user_id,amount_received,payment_method,received_by_user_id,received_at,notes)
-           VALUES (NULL,?,?,?,'Cash',?,NOW(),?)`, [input.requestKey,ownerUserId,total,staffUserId,input.notes],
+          input.paymentMethod === 'GCash'
+            ? `INSERT INTO fine_payment_receipts(receipt_number,request_key,user_id,amount_received,payment_method,received_by_user_id,received_at,notes,confirmation_source,transaction_fee_centavos,gcash_reference)
+               VALUES (NULL,?,?,?,'GCash',?,NOW(),?,'Staff',0,?)`
+            : `INSERT INTO fine_payment_receipts(receipt_number,request_key,user_id,amount_received,payment_method,received_by_user_id,received_at,notes)
+               VALUES (NULL,?,?,?,'Cash',?,NOW(),?)`,
+          input.paymentMethod === 'GCash'
+            ? [input.requestKey, ownerUserId, total, staffUserId, input.notes, input.gcashReference]
+            : [input.requestKey, ownerUserId, total, staffUserId, input.notes],
         )
-        const current = dateParts(); const receiptNumber = `OR-${current.year}${current.month}${current.day}-${String(insert.insertId).padStart(6,'0')}`
+        const current = dateParts()
+        const prefix = input.paymentMethod === 'GCash' ? 'FG' : 'OR'
+        const receiptNumber = `${prefix}-${current.year}${current.month}${current.day}-${String(insert.insertId).padStart(6, '0')}`
         await connection.execute('UPDATE fine_payment_receipts SET receipt_number=? WHERE fine_payment_receipt_id=?', [receiptNumber,insert.insertId])
         for (const allocation of prepared) {
           await connection.execute(
@@ -414,14 +426,16 @@ export function createFinesService(database: Pool = db, options: { previewCredit
           if (allocation.fineId) await recomputeFineStatus(connection,allocation.fineId)
           else await connection.execute("UPDATE lost_book_reports SET payment_status='Paid',paid_at=NOW(),payment_recorded_by_user_id=?,updated_at=NOW() WHERE lost_book_report_id=?", [staffUserId,allocation.lostBookReportId])
         }
+        const methodTitle = input.paymentMethod === 'GCash' ? 'GCash payment received' : 'Cash payment received'
+        const refNote = input.gcashReference ? ` (GCash Ref. ${input.gcashReference})` : ''
         await connection.execute(
           `INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,action_path,priority,dedupe_key,scheduled_for,delivered_at)
-           VALUES (?,'Cash payment received',?,'Fine','Fine Receipt',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/fines' ELSE '/student/fines' END,'Normal',?,NOW(),NOW())
+           VALUES (?,?,?,'Fine','Fine Receipt',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/fines' ELSE '/student/fines' END,'Normal',?,NOW(),NOW())
           ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-          [ownerUserId,`Receipt ${receiptNumber}: PHP ${total.toFixed(2)} received at the library counter.`,insert.insertId,ownerUserId,`fine-receipt:${insert.insertId}:issued`],
+          [ownerUserId, methodTitle, `Receipt ${receiptNumber}: PHP ${total.toFixed(2)} received at the library counter${refNote}.`, insert.insertId, ownerUserId, `fine-receipt:${insert.insertId}:issued`],
         )
         await refreshClearance(connection,ownerUserId)
-        await notifyStaffRolesSafe(connection,{key:`fine-receipt:${insert.insertId}:issued`,title:'Fine cash payment received',body:`Receipt ${receiptNumber}: PHP ${total.toFixed(2)} received at the library counter.`,type:'Fine',sourceType:'Fine Receipt',sourceId:Number(insert.insertId),personUserId:ownerUserId,librarianPath:'/librarian/fines',staffPath:'/staff/payments',priority:'Normal'})
+        await notifyStaffRolesSafe(connection,{key:`fine-receipt:${insert.insertId}:issued`,title:`Fine ${input.paymentMethod.toLowerCase()} payment received`,body:`Receipt ${receiptNumber}: PHP ${total.toFixed(2)} received at the library counter${refNote}.`,type:'Fine',sourceType:'Fine Receipt',sourceId:Number(insert.insertId),personUserId:ownerUserId,librarianPath:'/librarian/fines',staffPath:'/staff/payments',priority:'Normal'})
         await connection.commit()
         return receiptDetail(Number(insert.insertId))
       } catch (error) { await connection.rollback(); throw error } finally { connection.release() }
@@ -445,18 +459,18 @@ export function createFinesService(database: Pool = db, options: { previewCredit
         if(current){fine.fine_amount=current.assessed;fine.paid=current.paid;fine.adjusted=current.adjusted;fine.payment_status=current.status}
         if(fine.fine_type==='Overdue'&&['Borrowed','Overdue'].includes(String(fine.transaction_status))&&!fine.lost_confirmed_at) throw new HttpError(422,'FINE_STILL_ACCRUING','An accruing fine cannot be adjusted until the loan is returned or confirmed lost.')
         if(['Waived','Voided','Paid'].includes(String(fine.payment_status))) throw new HttpError(422,'FINE_ALREADY_SETTLED','This fine is already settled.')
-        const remaining=Math.max(0,number(fine.fine_amount)-number(fine.paid)-number(fine.adjusted)); const amount=input.type==='Reduction'?(input.amount??0):(input.amount??remaining)
-        if(amount<=0||amount>remaining+0.001) throw new HttpError(422,'FINE_ADJUSTMENT_EXCEEDS_BALANCE','The adjustment must not exceed the remaining balance.')
-        await connection.execute('INSERT INTO fine_adjustments(fine_id,adjustment_type,amount_adjusted,reason,adjusted_by_user_id,adjusted_at) VALUES (?,?,?,?,?,NOW())',[targetFineId,input.type,amount,input.reason,staffUserId])
+        const remaining=Math.max(0,number(fine.fine_amount)-number(fine.paid)-number(fine.adjusted)); const amount=remaining
+        if(amount<=0) throw new HttpError(422,'FINE_ALREADY_SETTLED','This fine is already settled.')
+        await connection.execute('INSERT INTO fine_adjustments(fine_id,adjustment_type,amount_adjusted,reason,adjusted_by_user_id,adjusted_at) VALUES (?,?,?,?,?,NOW())',[targetFineId,'Void',amount,input.reason,staffUserId])
         const result=await recomputeFineStatus(connection,targetFineId)
         await connection.execute(
           `INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,action_path,priority,dedupe_key,scheduled_for,delivered_at)
-           VALUES (?,'Fine adjusted',?,'Fine','Fine',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/fines' ELSE '/student/fines' END,'Important',?,NOW(),NOW())
+           VALUES (?,'Fine voided',?,'Fine','Fine',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/fines' ELSE '/student/fines' END,'Important',?,NOW(),NOW())
           ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-          [fine.user_id,`${input.type}: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,targetFineId,fine.user_id,`fine:${targetFineId}:adjustment:${Date.now()}`],
+          [fine.user_id,`Voided: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,targetFineId,fine.user_id,`fine:${targetFineId}:void:${Date.now()}`],
         )
         await refreshClearance(connection,Number(fine.user_id))
-        await notifyStaffRolesSafe(connection,{key:`fine:${targetFineId}:adjustment:${Date.now()}`,title:'Fine adjusted',body:`${input.type}: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,type:'Fine',sourceType:'Fine',sourceId:targetFineId,personUserId:Number(fine.user_id),librarianPath:'/librarian/fines',staffPath:'/staff/notifications',priority:'Important'})
+        await notifyStaffRolesSafe(connection,{key:`fine:${targetFineId}:void:${Date.now()}`,title:'Fine voided',body:`Voided: PHP ${amount.toFixed(2)}. Reason: ${input.reason}`,type:'Fine',sourceType:'Fine',sourceId:targetFineId,personUserId:Number(fine.user_id),librarianPath:'/librarian/fines',staffPath:'/staff/notifications',priority:'Important'})
         await connection.commit()
         return { fineId:targetFineId,...result }
       } catch(error){await connection.rollback();throw error}finally{connection.release()}
@@ -471,7 +485,9 @@ export function createFinesService(database: Pool = db, options: { previewCredit
       const connection=await database.getConnection()
       try {
         await connection.beginTransaction(); const staffUserId=await linkedUserId(connection,actorAccountId(actor))
-        const [rows]=await connection.execute<RowDataPacket[]>(`SELECT user_id,receipt_status,to_jsonb(r)->>'confirmation_source' AS confirmation_source
+        const [rows]=await connection.execute<RowDataPacket[]>(`SELECT user_id,receipt_status,payment_method,
+          to_jsonb(r)->>'confirmation_source' AS confirmation_source,
+          to_jsonb(r)->>'gcash_submission_id' AS gcash_submission_id
           FROM fine_payment_receipts r WHERE fine_payment_receipt_id=? LIMIT 1 FOR UPDATE`,[targetReceiptId])
         const receipt=rows[0]; if(!receipt) throw new HttpError(404,'FINE_RECEIPT_NOT_FOUND','The payment receipt was not found.')
         if(receipt.confirmation_source==='Xendit') throw new HttpError(409,'ONLINE_REFUND_REQUIRED','An online payment needs a confirmed provider refund. Cash reversal cannot refund it.')
@@ -483,6 +499,13 @@ export function createFinesService(database: Pool = db, options: { previewCredit
           await guardCounterPayment(connection,{kind,targetId})
         }
         await connection.execute("UPDATE fine_payment_receipts SET receipt_status='Reversed',reversed_by_user_id=?,reversed_at=NOW(),reversal_reason=? WHERE fine_payment_receipt_id=?",[staffUserId,input.reason,targetReceiptId])
+        if (receipt.gcash_submission_id) {
+          await connection.execute(
+            `INSERT INTO gcash_payment_events (submission_id, actor_account_id, event_type, details)
+             VALUES (?, ?, 'ReceiptReversed', ?::jsonb)`,
+            [receipt.gcash_submission_id, actorAccountId(actor), JSON.stringify({ receiptId: targetReceiptId, reason: input.reason })],
+          )
+        }
         if(invoiceLedgerExists) await connection.execute("UPDATE customer_invoices SET status='Voided',voided_by_user_id=?,voided_at=NOW(),void_reason=? WHERE source_type='Fine Collection' AND source_id=? AND status='Issued'",[staffUserId,`Underlying payment reversed: ${input.reason}`.slice(0,500),targetReceiptId])
         for(const allocation of allocations){if(allocation.fine_id) await recomputeFineStatus(connection,Number(allocation.fine_id));else await connection.execute("UPDATE lost_book_reports SET payment_status='Unpaid',paid_at=NULL,payment_recorded_by_user_id=NULL,updated_at=NOW() WHERE lost_book_report_id=?",[allocation.lost_book_report_id])}
         await connection.execute(

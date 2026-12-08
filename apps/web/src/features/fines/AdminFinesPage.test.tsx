@@ -42,28 +42,36 @@ describe('AdminFinesPage', () => {
     expect(screen.queryByText('An unexpected server error occurred.')).toBeNull()
   })
 
-  it('enforces full payment only and removes partial payment reduction from adjustments', async () => {
+  it('enforces full payment in Receive payment and generates a payment record', async () => {
     api.adminList.mockResolvedValue(fineList)
     api.adminTerms.mockResolvedValue([])
+    api.pay.mockResolvedValue({
+      receiptId: 12, receiptNumber: 'OR-20260903-000012', requestKey: 'cash-full-12',
+      verificationCode: '8A35C0C777F102AB',
+      student: { userId: 7, schoolId: '02000871654', name: 'Buentheo Nathaniel Noval' },
+      amountReceived: 28, paymentMethod: 'Cash', receivedBy: 'Library Admin', receivedAt: '2026-09-03T08:00:00.000Z', status: 'Issued',
+      reversedBy: null, reversedAt: null, reversalReason: null, notes: null,
+      allocations: [{ fineId: 2, lostBookReportId: null, type: 'Overdue', title: '1984', assessed: 28, paid: 28, balanceBefore: 28, balanceAfter: 0 }],
+    })
     render(<AdminFinesPageUnderTest />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Cash payment' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Receive payment' }))
     const amount = screen.getByLabelText('Amount received') as HTMLInputElement
     expect(amount.value).toBe('28.00')
     expect(amount.readOnly).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Record cash payment' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Adjust' }))
-    expect(screen.queryByRole('option', { name: /Reduction/i })).toBeNull()
-    expect(screen.getByRole('option', { name: 'Waiver' })).toBeTruthy()
-    expect(screen.getByRole('option', { name: 'Void' })).toBeTruthy()
+    await waitFor(() => expect(api.pay).toHaveBeenCalledWith(expect.objectContaining({ paymentMethod: 'Cash', allocations: [{ fineId: 2, amount: 28 }] })))
+    expect(api.adjust).not.toHaveBeenCalled()
+    expect(await screen.findByText('Payment record OR-20260903-000012')).toBeTruthy()
   })
 
   it('refreshes verified payment status on focus and removes settled actions without losing a draft', async () => {
     api.adminList.mockResolvedValue(fineList)
     api.adminTerms.mockResolvedValue([])
     render(<AdminFinesPageUnderTest />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Cash payment' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Receive payment' }))
     const notes = screen.getByPlaceholderText('Counter notes (optional)') as HTMLTextAreaElement
     fireEvent.change(notes, { target: { value: 'Exact cash received' } })
     window.dispatchEvent(new Event('focus'))
@@ -71,41 +79,59 @@ describe('AdminFinesPage', () => {
     expect(notes.value).toBe('Exact cash received')
     api.adminList.mockResolvedValue({ ...fineList, items: [{ ...fineList.items[0], balance: 0, paid: 28, status: 'Paid', paymentAllowed: false }] })
     window.dispatchEvent(new Event('library-payments-updated'))
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cash payment' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Receive payment' })).toBeNull())
     expect(screen.queryByRole('button', { name: 'Record cash payment' })).toBeNull()
   })
 
-  it('records a waiver without creating a cash receipt', async () => {
+  it('exposes Void fine only (no Waiver or Reduction) with live character counter and danger CTA', async () => {
     api.adminList.mockResolvedValue(fineList)
     api.adminTerms.mockResolvedValue([])
-    api.adjust.mockResolvedValue({})
+    api.adjust.mockResolvedValue({ fineId: 2, status: 'Voided', remaining: 0 })
     render(<AdminFinesPageUnderTest />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Adjust' }))
-    fireEvent.change(screen.getByLabelText('Adjustment type'), { target: { value: 'Waiver' } })
-    fireEvent.change(screen.getByLabelText('Mandatory audit reason'), { target: { value: 'Approved by the head librarian.' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Record waiver' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
+    expect(await screen.findByRole('columnheader', { name: 'Voided' })).toBeTruthy()
+    expect(screen.queryByRole('columnheader', { name: 'Waived' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Adjust' })).toBeNull()
 
-    await waitFor(() => expect(api.adjust).toHaveBeenCalledWith(2, { type: 'Waiver', reason: 'Approved by the head librarian.' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Void fine' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Void this fine?' })
+    expect(within(dialog).queryByLabelText('Adjustment type')).toBeNull()
+    expect(within(dialog).queryByText(/Waiver/i)).toBeNull()
+    expect(within(dialog).queryByText(/Reduction/i)).toBeNull()
+    expect(within(dialog).getByText('0 / 500 characters')).toBeTruthy()
+
+    const submit = within(dialog).getByRole('button', { name: 'Void fine' }) as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    expect(submit.getAttribute('data-variant')).toBe('danger')
+
+    const reason = within(dialog).getByLabelText(/Mandatory audit reason/i)
+    fireEvent.change(reason, { target: { value: 'Too short' } })
+    expect(within(dialog).getByText('9 / 500 characters')).toBeTruthy()
+    expect(submit.disabled).toBe(true)
+
+    fireEvent.change(reason, { target: { value: 'Duplicate fine assessed in error.' } })
+    expect(within(dialog).getByText('33 / 500 characters')).toBeTruthy()
+    expect(submit.disabled).toBe(false)
+
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.adjust).toHaveBeenCalledWith(2, { type: 'Void', reason: 'Duplicate fine assessed in error.' }))
     expect(api.pay).not.toHaveBeenCalled()
   })
 
-  it('keeps the audit reason editable and shows adjustment errors inside the form', async () => {
+  it('keeps the audit reason editable and shows void errors inside the dialog', async () => {
     api.adminList.mockResolvedValue(fineList)
     api.adminTerms.mockResolvedValue([])
-    api.adjust.mockRejectedValue(new Error('The adjustment could not be saved.'))
+    api.adjust.mockRejectedValue(new Error('The fine could not be voided.'))
     render(<AdminFinesPageUnderTest />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Adjust' }))
-    fireEvent.change(screen.getByLabelText('Adjustment type'), { target: { value: 'Waiver' } })
-    const reason = screen.getByLabelText('Mandatory audit reason') as HTMLTextAreaElement
-    fireEvent.change(reason, { target: { value: 'Approved by the head librarian.' } })
-    expect(reason.value).toBe('Approved by the head librarian.')
-    fireEvent.click(screen.getByRole('button', { name: 'Record waiver' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
-    expect(await screen.findByText('The adjustment could not be saved.')).toBeTruthy()
-    expect(reason.value).toBe('Approved by the head librarian.')
+    fireEvent.click(await screen.findByRole('button', { name: 'Void fine' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Void this fine?' })
+    const reason = within(dialog).getByLabelText(/Mandatory audit reason/i) as HTMLTextAreaElement
+    fireEvent.change(reason, { target: { value: 'Duplicate fine assessed in error.' } })
+    expect(reason.value).toBe('Duplicate fine assessed in error.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Void fine' }))
+    expect(await within(dialog).findByText('The fine could not be voided.')).toBeTruthy()
+    expect(reason.value).toBe('Duplicate fine assessed in error.')
   })
 
   it('shows cash-payment errors in the form and reuses the same payment key on retry', async () => {
@@ -120,7 +146,7 @@ describe('AdminFinesPage', () => {
     })
     render(<AdminFinesPageUnderTest />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Cash payment' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Receive payment' }))
     fireEvent.click(screen.getByRole('button', { name: 'Record cash payment' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
     expect(await screen.findByText('Payment response was interrupted.')).toBeTruthy()
@@ -201,7 +227,7 @@ describe('AdminFinesPage tabs and filters', () => {
     const list = screen.getByRole('tablist', { name: 'Fines management views' })
     expect(within(list).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Fines & charges', 'Urgent alerts', 'Violations', 'Service charges'])
     expect(screen.getByRole('tab', { name: 'Fines & charges' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText('Overdue fines are added automatically. Record cash payments and adjustments here.')).toBeTruthy()
+    expect(screen.getByText('Overdue fines are added automatically. Record counter payments or void erroneous fines here.')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Service charges' }))
     expect(screen.getByTestId('where').textContent).toBe('?tab=service-charges')
     expect(screen.getByText('Service tab body')).toBeTruthy()

@@ -144,3 +144,85 @@ test('filter options come from setup, keep retired categories, and group older v
     [null, 'All violations'], ['Noise', 'Noise'], ['Eating or food', 'Eating or food'], ['Retired rule', 'Retired rule (retired)'], ['__earlier', 'Other earlier violations'],
   ])
 })
+
+test('adjust rejects Waiver and Reduction with FINE_WAIVER_DISABLED', async () => {
+  const service = createFinesService(unpaidDatabase())
+  await assert.rejects(
+    service.adjust(staff, 2, { type: 'Waiver', reason: 'Approved by the head librarian.' }),
+    { status: 422, code: 'FINE_WAIVER_DISABLED' },
+  )
+  await assert.rejects(
+    service.adjust(staff, 2, { type: 'Reduction', amount: 10, reason: 'Partial payment note here.' }),
+    { status: 422, code: 'FINE_WAIVER_DISABLED' },
+  )
+})
+
+test('adjust voids 100% of remaining unpaid balance regardless of client amount and notifies borrower', async () => {
+  const executed: Array<{ sql: string; values?: unknown[] }> = []
+  let voidedAmount = 0
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql: string, values?: unknown[]) {
+      executed.push({ sql, values })
+      if (sql.includes('SELECT user_id FROM accounts')) return [[{ user_id: 1 }], []]
+      if (sql.includes('FROM fines f LEFT JOIN borrow_transactions bt')) {
+        return [[{
+          fine_id: 2, user_id: 7, fine_amount: 28, fine_type: 'Overdue', payment_status: 'Partially Paid',
+          transaction_status: 'Returned', lost_confirmed_at: null, paid: 8, adjusted: 0,
+        }], []]
+      }
+      if (sql.includes('payment_sessions') || sql.includes('payment_attempts') || sql.includes('gcash_payment_submissions')) return [[], []]
+      if (sql.includes('SELECT f.fine_id') && sql.includes('FROM fines f')) return [[], []]
+      if (sql.includes('INSERT INTO fine_adjustments')) {
+        voidedAmount = Number(values?.[2] ?? 0)
+        return [{ insertId: 99, affectedRows: 1 }, []]
+      }
+      if (sql.includes('SELECT fine_id FROM fines WHERE fine_id=? FOR UPDATE')) return [[{ fine_id: 2 }], []]
+      if (sql.includes('EXISTS(SELECT 1 FROM fine_adjustments WHERE fine_id=f.fine_id AND adjustment_type=\'Void\')')) {
+        return [[{ fine_amount: 28, payment_status: 'Partially Paid', paid: 8, adjusted: voidedAmount, is_void: 1 }], []]
+      }
+      if (sql.includes('SELECT') && sql.includes('has_loan')) {
+        return [[{ has_loan: 0, has_fine: 0, has_loss: 0, has_charge: 0, has_in_library: 0, override_status: null, override_reason: null }], []]
+      }
+      return [[], []]
+    },
+  }
+  const pool = {
+    async getConnection() { return connection },
+    async execute(sql: string, values?: unknown[]) { return connection.execute(sql, values) },
+  } as unknown as Pool
+  const service = createFinesService(pool)
+
+  const result = await service.adjust(staff, 2, { type: 'Void', amount: 5, reason: 'Duplicate fine assessed in error' })
+  assert.equal(result.status, 'Voided')
+  assert.equal(result.remaining, 0)
+  assert.equal(voidedAmount, 20)
+  const insertAdj = executed.find((entry) => entry.sql.includes('INSERT INTO fine_adjustments'))
+  assert.equal(insertAdj?.values?.[1], 'Void')
+  assert.equal(insertAdj?.values?.[2], 20)
+  const notif = executed.find((entry) => entry.sql.includes('INSERT INTO notifications'))
+  assert.ok(notif?.sql.includes('Fine voided'))
+})
+
+test('list preserves historical Waived fine records as readable and settled', async () => {
+  const base = database()
+  const withWaived = {
+    async execute(sql: string) {
+      const result = await base.execute(sql)
+      if (sql.includes('FROM fines f INNER JOIN users')) {
+        return [[{ ...(result[0] as RowDataPacket[])[0], fine_id: 9, paid_amount: 0, adjusted_amount: 28, payment_status: 'Waived' }], []]
+      }
+      return result
+    },
+  } as unknown as Pool
+  const service = createFinesService(withWaived)
+  const listed = await service.list(service.filters({ status: 'Waived' }))
+  assert.equal(listed.items.length, 1)
+  assert.equal(listed.items[0].status, 'Waived')
+  assert.equal(listed.items[0].adjusted, 28)
+  assert.equal(listed.items[0].balance, 0)
+  assert.equal(listed.items[0].paymentAllowed, false)
+})

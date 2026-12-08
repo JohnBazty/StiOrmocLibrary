@@ -1,82 +1,346 @@
-import { PaymentProofPanel } from './PaymentProofPanel'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight } from 'lucide-react'
-import { Button } from '../../components/ui'
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, Eye, RotateCcw, XCircle } from 'lucide-react'
+import { RefreshButton } from '../../components/RefreshButton'
+import { Button, LumoDialog, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { fineDate } from '../fines/fine-format'
-import { paymentsApi, type Payment } from './payments-api'
-import { handoffToProvider } from './payment-navigation'
-import { PaymentStateIcon, PaymentTrustNote } from './PaymentPresentation'
-import { PaymentStatusPanel, PaymentSummary } from './PaymentAction'
-import { RefundTimeline } from './RefundReview'
 import { notifyPaymentUpdate } from './payment-updates'
-import { RefreshButton } from '../../components/RefreshButton'
+import {
+  formatGcashReference,
+  gcashApi,
+  paymentMoney,
+  receiptDeliveryApi,
+  type GcashSubmission,
+  type PaymentKind,
+  type ReceiptDelivery,
+} from './payments-api'
 
-function heading(payment: Payment) {
-  if (payment.refundStatus) return payment.refundStatus === 'Refunded' ? 'Payment refunded' : 'Payment partially refunded'
-  if (payment.state === 'Succeeded') return 'Payment complete'
-  return ({ Expired: 'Checkout expired', Cancelled: 'Payment cancelled', Review: 'Payment needs review' } as Record<string, string>)[payment.state] ?? 'Payment in progress'
+function kindLabel(kind: PaymentKind): string {
+  if (kind === 'Printing') return 'Printing'
+  if (kind === 'LostBook') return 'Lost-book replacement'
+  if (kind === 'Other') return 'Library service'
+  return 'Library fine'
+}
+
+function statusHeading(status: string): string {
+  if (status === 'Verified') return 'Verified & recorded'
+  if (status === 'Rejected') return 'Returned for correction'
+  if (status === 'Cancelled') return 'GCash submission cancelled'
+  return 'Awaiting staff verification'
+}
+
+function statusTone(status: string): 'success' | 'warning' | 'error' | 'neutral' {
+  if (status === 'Verified') return 'success'
+  if (status === 'Rejected') return 'error'
+  if (status === 'Cancelled') return 'neutral'
+  return 'warning'
 }
 
 export function PaymentResultPage() {
-  const [params] = useSearchParams(), id = params.get('payment') ?? '', startCheckout = params.get('checkout') === '1'
-  const [payment, setPayment] = useState<Payment | null>(null), [error, setError] = useState(''), [loading, setLoading] = useState(true)
-  const automaticChecks = useRef(0), request = useRef(0), handoffStarted = useRef(false)
-  const announced = useRef('')
-  useEffect(() => {
-    if (!payment || payment.state !== 'Succeeded') return
-    const signature = JSON.stringify([payment.paymentId,payment.state,payment.refundStatus,payment.refundedCentavos])
-    if (announced.current === signature) return
-    announced.current = signature
-    notifyPaymentUpdate()
-  }, [payment])
+  const [params] = useSearchParams()
+  const submissionId = params.get('submission') ?? params.get('payment') ?? ''
   const prefix = getCurrentIdentity()?.role === 'Faculty' ? '/faculty' : '/student'
+
+  const [submission, setSubmission] = useState<GcashSubmission | null>(null)
+  const [proofDelivery, setProofDelivery] = useState<ReceiptDelivery | null>(null)
+  const [showProofModal, setShowProofModal] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [busy, setBusy] = useState(false)
+
   const load = useCallback(async () => {
-    const current = ++request.current
-    setLoading(true); setError('')
-    if (!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)) { setPayment(null); setError('Choose a payment from your printing or fines page.'); setLoading(false); return }
+    setLoading(true)
+    setError('')
+    if (!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(submissionId)) {
+      setSubmission(null)
+      setError('Choose a GCash payment from your Transactions, Printing, or Fines page.')
+      setLoading(false)
+      return
+    }
     try {
-      let saved: Payment
-      try { saved = await paymentsApi.check(id) } catch { saved = await paymentsApi.read(id) }
-      if (request.current === current) setPayment(saved)
-    } catch (error) { if (request.current === current) { setPayment(null); setError(error instanceof Error ? error.message : 'This payment could not be loaded.') } }
-    finally { if (request.current === current) setLoading(false) }
-  }, [id])
-  useEffect(() => { automaticChecks.current = 0; handoffStarted.current = false; setPayment(null); void load(); return () => { request.current++ } }, [load])
+      const data = await gcashApi.readSubmission(submissionId)
+      setSubmission(data)
+      if (data.reviewStatus === 'Verified') {
+        notifyPaymentUpdate()
+        if (data.receiptId) {
+          const targetKind = data.kind === 'Printing' ? 'Printing' : data.kind === 'Other' ? 'ServiceCharge' : 'Fine'
+          void receiptDeliveryApi
+            .listForBorrower()
+            .then(items => {
+              const found = items.find(item => item.receiptKind === targetKind && Number(item.receiptId) === data.receiptId) ?? null
+              setProofDelivery(found)
+            })
+            .catch(() => undefined)
+        }
+      }
+    } catch (cause) {
+      setSubmission(null)
+      setError(cause instanceof Error ? cause.message : 'This GCash payment record could not be loaded.')
+    } finally {
+      setLoading(false)
+    }
+  }, [submissionId])
+
   useEffect(() => {
-    if (!startCheckout || loading || !payment?.checkoutUrl || payment.state !== 'Active' || payment.cancellationPending || handoffStarted.current) return
-    handoffStarted.current = true
-    try { handoffToProvider(payment) } catch { setError('This checkout address could not be verified. Contact the library.') }
-  }, [startCheckout, loading, payment])
-  useEffect(() => {
-    if (loading || !payment || !['Active', 'Prepared', 'Creating'].includes(payment.state) || automaticChecks.current >= 4) return
-    const timer = setTimeout(() => { automaticChecks.current++; void load() }, 15000)
-    return () => clearTimeout(timer)
-  }, [id, loading, payment?.state, load])
-  useEffect(() => {
-    const returned = () => { if (!document.hidden) void load() }
-    const restored = (event: PageTransitionEvent) => { if (event.persisted) returned() }
-    window.addEventListener('focus', returned); window.addEventListener('pageshow', restored)
-    return () => { window.removeEventListener('focus', returned); window.removeEventListener('pageshow', restored) }
+    void load()
   }, [load])
-  const back = prefix + (payment?.kind === 'Printing' ? '/printing' : '/fines')
-  return <main className="payment-ui payment-result"><div className="payment-result-inner">
-    <Link className="payment-back-link" to={prefix + '/transactions'}><ArrowLeft size={17} aria-hidden="true"/>Back to Transactions</Link>
-    <section className="payment-surface payment-result-card" aria-busy={loading}>
-      <header className="payment-result-hero"><PaymentStateIcon state={payment?.state ?? 'Active'} large/><h1>{payment ? heading(payment) : error ? 'Payment unavailable' : 'Checking your payment'}</h1><p>{payment?.localPreview ? (payment.kind === 'Printing' ? 'Printing bill' : payment.kind === 'LostBook' ? 'Replacement charge' : payment.kind==='Other'?'Library service':'Library fine') : payment?.description ?? 'STI College Ormoc · Library payments'}</p></header>
-      {loading ? <p role="status" className="payment-muted mb-4 text-center text-sm">Checking your saved payment…</p> : null}
-      {error ? <p role="alert" className="payment-error mb-4">{error}</p> : null}
-      {payment ? <>
-        <PaymentSummary payment={payment}/>
-        <dl className="payment-result-details"><div><dt>Service</dt><dd>{payment.kind === 'Printing' ? 'Printing' : payment.kind === 'LostBook' ? 'Replacement charge' : payment.kind==='Other'?'Library service':'Library fine'}</dd></div><div><dt>Payment method</dt><dd>{payment.channelCode === 'GCASH' ? 'GCash' : payment.channelCode === 'QRPH' ? 'QRPh' : payment.channelCode}</dd></div><div><dt>Started</dt><dd>{payment.createdAt ? fineDate(payment.createdAt) : 'Date unavailable'}</dd></div><div><dt>Payment type</dt><dd>{'Online payment'}</dd></div><div className="payment-reference"><dt>Reference</dt><dd className="font-mono text-xs">{payment.paymentId}</dd></div></dl>
-        <PaymentStatusPanel payment={payment} onChange={setPayment} showDetails={false}/>
-        {payment.kind==='Printing'&&['Active','Review','Succeeded'].includes(payment.state)&&<PaymentProofPanel paymentId={payment.paymentId} defaultAmount={(payment.totalCentavos / 100).toFixed(2)}/>}
-        <RefundTimeline rows={payment.refunds}/>
-        <p className="payment-muted my-4 text-center text-xs leading-6">Returning from checkout does not confirm payment. Only a verified payment updates this status.</p>
-      </> : null}
-      <div className="mt-5 flex flex-wrap gap-2"><Link className="payment-link flex-1" to={back}>Back to {payment?.kind === 'Printing' ? 'printing' : 'library fines'}<ArrowRight size={15} aria-hidden="true"/></Link><RefreshButton label="Refresh status" onRefresh={() => load()} variant="secondary" disabled={loading} className="payment-button" /></div>
-    </section>
-    <div className="mt-5"><PaymentTrustNote/></div>
-  </div></main>
+
+  async function handleCancel() {
+    if (!submission || busy) return
+    setBusy(true)
+    setActionError('')
+    try {
+      const updated = await gcashApi.cancelSubmission(submission.submissionId)
+      setSubmission(updated)
+      notifyPaymentUpdate()
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'This submission could not be cancelled.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDownload() {
+    if (!submission || !submission.receiptId || busy) return
+    setBusy(true)
+    setActionError('')
+    try {
+      await gcashApi.downloadReceipt(submission)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'The payment record could not be downloaded.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const backToService = submission?.kind === 'Printing' ? `${prefix}/printing` : `${prefix}/fines`
+  const resubmitPath = submission
+    ? `/payments/gcash?kind=${encodeURIComponent(submission.kind)}&targetId=${submission.targetId}`
+    : `${prefix}/transactions`
+
+  return (
+    <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
+      <div>
+        <Link
+          to={`${prefix}/transactions`}
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#0b5ea2] hover:underline sm:min-h-0"
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          Back to Transactions
+        </Link>
+      </div>
+
+      <PageHeader
+        eyebrow="GCash payment status"
+        title={submission ? statusHeading(submission.reviewStatus) : error ? 'Payment unavailable' : 'Checking GCash submission'}
+        description={
+          submission
+            ? `${kindLabel(submission.kind)} · ${submission.description}`
+            : 'Review the verification status of your GCash payment record.'
+        }
+        action={
+          <RefreshButton label="Refresh status" onRefresh={load} variant="secondary" disabled={loading || busy} />
+        }
+      />
+
+      {loading ? (
+        <SectionCard className="p-6">
+          <p role="status" className="text-sm text-[var(--sl-text-secondary)]">
+            Loading your GCash payment status…
+          </p>
+        </SectionCard>
+      ) : error ? (
+        <NoticeBanner tone="error" title="Could not load payment status">
+          <p>{error}</p>
+        </NoticeBanner>
+      ) : submission ? (
+        <SectionCard className="space-y-5 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sl-border)] pb-4">
+            <div className="flex items-center gap-2.5">
+              {submission.reviewStatus === 'Verified' ? (
+                <CheckCircle2 size={22} className="text-[#166534] dark:text-[#86efac]" aria-hidden="true" />
+              ) : submission.reviewStatus === 'Rejected' ? (
+                <XCircle size={22} className="text-[#b42318] dark:text-[#fca5a5]" aria-hidden="true" />
+              ) : (
+                <Clock size={22} className="text-[#b45309] dark:text-[#fcd34d]" aria-hidden="true" />
+              )}
+              <StatusBadge tone={statusTone(submission.reviewStatus)} status={statusHeading(submission.reviewStatus)} />
+            </div>
+            <p className="text-xl font-semibold tabular-nums text-[var(--sl-text)]">
+              {paymentMoney(submission.amountCentavos)}
+            </p>
+          </div>
+
+          {submission.reviewStatus === 'Pending' ? (
+            <NoticeBanner tone="info" title="Waiting for library staff review">
+              <p>
+                Library staff will verify your GCash reference number and screenshot. You will receive an in-app notification once your official payment record is issued.
+              </p>
+            </NoticeBanner>
+          ) : null}
+
+          {submission.reviewStatus === 'Verified' ? (
+            <NoticeBanner tone="success" title="Payment verified and recorded">
+              <p>
+                Official payment record{' '}
+                <strong className="font-mono">{submission.receiptNumber || 'issued'}</strong> has been recorded for this charge with ₱0.00 transaction fee.
+              </p>
+            </NoticeBanner>
+          ) : null}
+
+          {submission.reviewStatus === 'Rejected' ? (
+            <NoticeBanner tone="error" title="Returned for correction">
+              <p>{submission.reviewNote || 'Your submission could not be verified. Check your reference number and upload a clearer receipt.'}</p>
+            </NoticeBanner>
+          ) : null}
+
+          {actionError ? (
+            <NoticeBanner tone="error" title="Action failed">
+              <p>{actionError}</p>
+            </NoticeBanner>
+          ) : null}
+
+          <dl className="grid grid-cols-1 gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-4 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-[var(--sl-text-secondary)]">Service</dt>
+              <dd className="font-semibold text-[var(--sl-text)]">{kindLabel(submission.kind)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--sl-text-secondary)]">Payment method</dt>
+              <dd className="font-semibold text-[var(--sl-text)]">GCash (₱0.00 fee)</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--sl-text-secondary)]">GCash reference</dt>
+              <dd className="font-mono font-semibold tabular-nums text-[var(--sl-text)]">
+                {formatGcashReference(submission.gcashReference)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--sl-text-secondary)]">Submitted</dt>
+              <dd className="tabular-nums text-[var(--sl-text)]">{fineDate(submission.createdAt)}</dd>
+            </div>
+            {submission.receiptNumber ? (
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Official record #</dt>
+                <dd className="font-mono font-semibold text-[var(--sl-text)]">{submission.receiptNumber}</dd>
+              </div>
+            ) : null}
+            {submission.reviewedAt ? (
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Reviewed</dt>
+                <dd className="tabular-nums text-[var(--sl-text)]">{fineDate(submission.reviewedAt)}</dd>
+              </div>
+            ) : null}
+          </dl>
+
+          <details className="rounded-[8px] border border-[var(--sl-border)] p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-[#0b5ea2]">
+              View submitted GCash receipt screenshot
+            </summary>
+            <div className="mt-3 flex justify-center rounded-[6px] bg-[var(--sl-surface-subtle)] p-3">
+              <img
+                src={gcashApi.receiptImageUrl(submission.submissionId, 'user')}
+                alt="Submitted GCash receipt screenshot"
+                className="max-h-96 w-auto rounded object-contain"
+              />
+            </div>
+          </details>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] pt-4">
+            <Link
+              to={backToService}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--sl-border)] px-4 py-2 text-sm font-semibold text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)] sm:min-h-[40px]"
+            >
+              Back to {submission.kind === 'Printing' ? 'Printing' : 'Fines'}
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+
+            <div className="flex flex-wrap gap-2">
+              {submission.reviewStatus === 'Pending' ? (
+                <Button variant="secondary" disabled={busy} onClick={() => void handleCancel()}>
+                  Cancel submission
+                </Button>
+              ) : null}
+
+              {submission.reviewStatus === 'Rejected' || submission.reviewStatus === 'Cancelled' ? (
+                <Link
+                  to={resubmitPath}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[6px] bg-[#0b5ea2] px-4 py-2 text-sm font-semibold text-white hover:bg-[#094e87] sm:min-h-[40px]"
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  Submit corrected GCash record
+                </Link>
+              ) : null}
+
+              {submission.reviewStatus === 'Verified' && proofDelivery ? (
+                <Button variant="secondary" disabled={busy} onClick={() => setShowProofModal(true)}>
+                  <Eye size={16} aria-hidden="true" />
+                  View proof receipt
+                </Button>
+              ) : null}
+
+              {submission.reviewStatus === 'Verified' && submission.receiptId ? (
+                <Button disabled={busy} onClick={() => void handleDownload()}>
+                  <Download size={16} aria-hidden="true" />
+                  {busy ? 'Downloading…' : 'Download payment record'}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </SectionCard>
+      ) : null}
+
+      {showProofModal && submission && proofDelivery ? (
+        <LumoDialog
+          eyebrow={`Official record ${proofDelivery.recordNumber || submission.receiptNumber || ''}`}
+          title="Proof receipt from the library"
+          description={submission.description}
+          onClose={() => setShowProofModal(false)}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setShowProofModal(false)}>
+                Close
+              </Button>
+              {submission.receiptId ? (
+                <Button disabled={busy} onClick={() => void handleDownload()}>
+                  <Download size={15} aria-hidden="true" />
+                  Download PDF
+                </Button>
+              ) : null}
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <dl className="grid grid-cols-1 gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3.5 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Amount</dt>
+                <dd className="font-bold tabular-nums text-[var(--sl-text)]">{paymentMoney(submission.amountCentavos)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--sl-text-secondary)]">Sent</dt>
+                <dd className="tabular-nums text-[var(--sl-text)]">{fineDate(proofDelivery.sentAt)}</dd>
+              </div>
+            </dl>
+            {proofDelivery.messageNote ? (
+              <div className="rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3 text-sm">
+                <p className="text-xs font-semibold text-[var(--sl-text-secondary)]">Message from library personnel</p>
+                <p className="mt-1 text-[var(--sl-text)]">{proofDelivery.messageNote}</p>
+              </div>
+            ) : null}
+            {proofDelivery.hasStaffProofImage ? (
+              <div className="flex justify-center rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3">
+                <img
+                  src={receiptDeliveryApi.proofImageUrl(proofDelivery.deliveryId, 'user')}
+                  alt="Staff payment confirmation screenshot"
+                  className="max-h-96 w-auto rounded object-contain"
+                />
+              </div>
+            ) : null}
+          </div>
+        </LumoDialog>
+      ) : null}
+    </main>
+  )
 }

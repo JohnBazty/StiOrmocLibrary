@@ -19,8 +19,27 @@ test('cash payment requires one target per positive allocation and an idempotenc
   assert.throws(()=>validateCashPayment({requestKey:'cash-test-002',allocations:[{fineId:3,lostBookReportId:4,amount:1}]}),HttpError)
 })
 
-test('adjustments require audit-quality details',()=>{
-  assert.throws(()=>validateAdjustment({type:'Waiver',reason:'short'}),HttpError)
+test('adjustments reject Waiver and Reduction with FINE_WAIVER_DISABLED and allow Void with an audit reason',()=>{
+  assert.throws(
+    ()=>validateAdjustment({type:'Waiver',reason:'Approved by the head librarian.'}),
+    (error:unknown)=>error instanceof HttpError&&error.status===422&&error.code==='FINE_WAIVER_DISABLED',
+  )
+  assert.throws(
+    ()=>validateAdjustment({type:'Reduction',amount:10,reason:'Partial payment recorded here.'}),
+    (error:unknown)=>error instanceof HttpError&&error.status===422&&error.code==='FINE_WAIVER_DISABLED',
+  )
+  assert.throws(
+    ()=>validateAdjustment({type:'Other',reason:'Duplicate fine assessed in error'}),
+    (error:unknown)=>error instanceof HttpError&&error.status===422&&error.code==='FINE_ADJUSTMENT_TYPE_INVALID',
+  )
+  assert.throws(
+    ()=>validateAdjustment({type:'Void',reason:'short'}),
+    (error:unknown)=>error instanceof HttpError&&error.status===422&&error.code==='FINE_INVALID_FIELD',
+  )
+  assert.deepEqual(
+    validateAdjustment({type:'Void',amount:5,reason:'  Duplicate fine assessed in error  '}),
+    {type:'Void',amount:null,reason:'Duplicate fine assessed in error'},
+  )
 })
 
 test('the fine type filter reads one shared list and accepts a violation category only with violations',()=>{

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge, TableShell } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { clearanceApi } from './clearance-api'
-import type { ClearanceRecord } from './types'
+import type { ClearanceRecord, LostBookPolicy } from './types'
 import { paymentsApi } from '../payments/payments-api'
 import { ClearanceCalendar } from './ClearanceCalendar'
 
@@ -14,6 +14,7 @@ function date(value: string | null) { if (!value) return '—'; const parsed = n
 
 export function StudentClearancePage() {
   const [data, setData] = useState<ClearanceRecord | null>(null)
+  const [lostPolicy, setLostPolicy] = useState<LostBookPolicy | null>(null)
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState('')
@@ -24,7 +25,14 @@ export function StudentClearancePage() {
     if (showNotice) { setRefreshing(true); setNotice('') }
     try {
       if (syncPayments) await paymentsApi.sync().catch(() => undefined)
-      setData(await clearanceApi.mine())
+      const [record, policy] = await Promise.all([
+        clearanceApi.mine(),
+        typeof clearanceApi.lostBookPolicy === 'function'
+          ? Promise.resolve(clearanceApi.lostBookPolicy()).catch(() => null)
+          : Promise.resolve(null),
+      ])
+      setData(record)
+      if (policy) setLostPolicy(policy)
       setError('')
       if (showNotice) setNotice('Clearance updated from your current library records.')
     } catch (reason) {
@@ -124,7 +132,57 @@ export function StudentClearancePage() {
         </TableShell>
       </div>
       {data?.lostBooks.some((item) => item.status === 'Confirmed' && lostResolution(item) === 'Awaiting Quotation') ? <SectionCard className="mt-5 p-5"><h2 className="font-display font-semibold text-[var(--sl-text-header)]">Lost book awaiting quotation</h2><p className="mt-1 text-sm text-[var(--sl-text-secondary)]">The library confirmed the loss but has not assessed a replacement charge. Staff will notify you when a quotation is reviewed.</p></SectionCard> : null}
+      {data?.lostBooks.some((item) => item.status === 'Confirmed' && lostResolution(item) === 'Awaiting Replacement') ? (
+        <SectionCard className="mt-5 p-5">
+          <h2 className="font-display font-semibold text-[var(--sl-text-header)]">Replacement copy pending</h2>
+          <div className="mt-2 space-y-2 text-sm text-[var(--sl-text-secondary)]">
+            {data.lostBooks
+              .filter((item) => item.status === 'Confirmed' && lostResolution(item) === 'Awaiting Replacement')
+              .map((item) => (
+                <p key={`replace-${item.lostBookReportId}`}>
+                  <strong className="text-[var(--sl-text-header)]">{item.title}</strong> — bring a replacement copy to the library desk to complete clearance
+                  {item.replacementDueAt ? ` (target deadline: ${date(item.replacementDueAt)}).` : '.'}
+                </p>
+              ))}
+          </div>
+        </SectionCard>
+      ) : null}
     </div>
+    {lostPolicy ? (
+      <SectionCard className="mt-5 p-5">
+        <div className="flex gap-3">
+          <ShieldAlert className="mt-0.5 shrink-0 text-[#0b5ea2] dark:text-[#93c5fd]" />
+          <div>
+            <h3 className="font-display font-semibold text-[var(--sl-text-header)]">Lost-book rules</h3>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[var(--sl-text-secondary)]">
+              {lostPolicy.allowReplaceCopy ? (
+                <li>
+                  Replace the lost book with a physical copy
+                  {lostPolicy.requireSameTitleEdition ? ' (same title and edition required)' : ''}
+                  {lostPolicy.replacementDeadlineDays
+                    ? ` within ${lostPolicy.replacementDeadlineDays} ${lostPolicy.replacementDeadlineDays === 1 ? 'day' : 'days'} of confirmation`
+                    : ''}
+                  .
+                </li>
+              ) : null}
+              {lostPolicy.allowPayBookPrice ? (
+                <li>
+                  Pay the original book price with no extra penalty
+                  {lostPolicy.allowSupplierQuotationFallback
+                    ? ' (or a verified supplier quotation if no price is listed).'
+                    : '.'}
+                </li>
+              ) : null}
+            </ul>
+            {lostPolicy.borrowerInstructions ? (
+              <p className="mt-2 whitespace-pre-line rounded-lg bg-[#0b5ea2]/8 p-3 text-sm text-[var(--sl-text-header)] dark:bg-[#0b5ea2]/20">
+                {lostPolicy.borrowerInstructions}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </SectionCard>
+    ) : null}
     <SectionCard className="mt-5 p-5"><div className="flex gap-3"><Clock3 className="mt-0.5 shrink-0 text-[#0b5ea2] dark:text-[#93c5fd]" /><div><h3 className="font-display font-semibold text-[var(--sl-text-header)]">How clearance is determined</h3><p className="mt-1 text-sm leading-6 text-[var(--sl-text-secondary)]">Return books and settle unpaid fines or confirmed replacement charges to complete your library requirements. The overdue clearance warning appears only after the scheduled deadline. Authorized staff may record a reasoned override, and its full history remains visible for audit.</p></div></div></SectionCard>
   </>
 }

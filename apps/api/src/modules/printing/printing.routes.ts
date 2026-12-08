@@ -1,9 +1,181 @@
+import { randomUUID } from 'node:crypto'
 import rateLimit from 'express-rate-limit'
 import {createDocumentRetention} from './document-retention.ts'
 import { Router,type NextFunction,type Request,type Response } from 'express'
 import multer from 'multer'
 import { HttpError } from '../../core/http-error.ts'
+import { requireCsrfForStateChanges } from '../auth/auth.middleware.js'
+import { requireJwtRoles, requireLibraryPermission } from '../auth/jwt-auth.middleware.ts'
+import { receiptDeliveryService, type createReceiptDeliveryService } from '../payments/receipt-delivery.service.ts'
+import { MAX_PAYMENT_PROOF_BYTES } from './payment-proof.storage.ts'
+import { createPrintingRefundPdf } from './printing-refund.pdf.ts'
+import { printingRefundsService, type createPrintingRefundsService } from './printing-refunds.service.ts'
 import { printingController } from './printing.controller.ts'
+
+const proofMulter = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_PAYMENT_PROOF_BYTES, files: 1, fields: 12, fieldSize: 2048 },
+  fileFilter: (_request, file, done) => {
+    if (!['image/png', 'image/jpeg'].includes(file.mimetype)) {
+      return done(new HttpError(422, 'PAYMENT_PROOF_INVALID', 'Choose a PNG or JPEG image.'))
+    }
+    done(null, true)
+  },
+})
+
+function singleProofUpload(request: Request, response: Response, next: NextFunction) {
+  proofMulter.single('proof')(request, response, (error) => {
+    if (error instanceof multer.MulterError) {
+      return next(
+        new HttpError(
+          422,
+          error.code === 'LIMIT_FILE_SIZE' ? 'PAYMENT_PROOF_TOO_LARGE' : 'PAYMENT_PROOF_INVALID',
+          error.code === 'LIMIT_FILE_SIZE' ? 'The image must not exceed 3 MB.' : 'Choose one PNG or JPEG image.',
+        ),
+      )
+    }
+    return error ? next(error) : next()
+  })
+}
+
+function refundActor(response: Response) {
+  const user = response.locals.authenticatedUser
+  return { accountId: user?.accountId ?? user?.id, schoolId: user?.schoolId, role: user?.role }
+}
+
+function sendPrivatePng(response: Response, image: Buffer) {
+  response
+    .status(200)
+    .set('Content-Type', 'image/png')
+    .set('Cache-Control', 'private, no-store')
+    .set('X-Content-Type-Options', 'nosniff')
+    .send(image)
+}
+
+function streamRefundPdf(response: Response, record: Awaited<ReturnType<ReturnType<typeof createPrintingRefundsService>['readRefundForPdf']>>, download: boolean) {
+  const pdf = createPrintingRefundPdf(record)
+  const safeName = record.refundNumber.replace(/[^A-Za-z0-9_-]/g, '-')
+  response
+    .status(200)
+    .set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${safeName}.pdf"`,
+      'Cache-Control': 'private, no-store',
+    })
+  pdf.on('error', (error) => response.destroy(error)).pipe(response)
+}
+
+export function createPrintingRefundRouters(
+  refunds: ReturnType<typeof createPrintingRefundsService> = printingRefundsService,
+  receiptDelivery: ReturnType<typeof createReceiptDeliveryService> = receiptDeliveryService,
+) {
+  const refundWrites = rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (_request, response) => String(response.locals.authenticatedUser?.accountId ?? response.locals.authenticatedUser?.id ?? 'unknown'),
+    message: { success: false, code: 'PRINT_REFUND_RATE_LIMIT', message: 'Please wait a moment before sending another refund request.' },
+  })
+
+  const user = Router()
+  user.post('/requests/:id/refund-request', requireJwtRoles('Student', 'Faculty'), requireCsrfForStateChanges, refundWrites, (request, response, next) => {
+    void refunds
+      .borrowerRequestRefund(refundActor(response), request.params.id, (request.body ?? {}) as Record<string, unknown>)
+      .then((data) => response.status(201).set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  user.post('/refunds/:refundId/cancel', requireJwtRoles('Student', 'Faculty'), requireCsrfForStateChanges, refundWrites, (request, response, next) => {
+    void refunds
+      .borrowerCancelRefund(refundActor(response), request.params.refundId)
+      .then((data) => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  user.get('/refunds/:refundId/pdf', requireJwtRoles('Student', 'Faculty'), (request, response, next) => {
+    void refunds
+      .readRefundForPdf(refundActor(response), request.params.refundId, 'borrower')
+      .then((record) => streamRefundPdf(response, record, request.query.download === '1'))
+      .catch(next)
+  })
+  user.get('/refunds/:refundId/proof-image', requireJwtRoles('Student', 'Faculty'), (request, response, next) => {
+    void refunds
+      .readRefundProofImage(refundActor(response), request.params.refundId, 'borrower')
+      .then((image) => sendPrivatePng(response, image))
+      .catch(next)
+  })
+
+  const admin = Router()
+  admin.get('/refunds', requireLibraryPermission('library.manage'), (request, response, next) => {
+    void refunds
+      .librarianListRefunds(refundActor(response), request.query as Record<string, unknown>)
+      .then((data) => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.get('/refunds/:refundId', requireLibraryPermission('library.manage'), (request, response, next) => {
+    void refunds
+      .librarianGetRefund(refundActor(response), request.params.refundId)
+      .then((data) => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.post('/requests/:id/refunds', requireLibraryPermission('library.manage'), requireCsrfForStateChanges, refundWrites, singleProofUpload, (request, response, next) => {
+    void refunds
+      .librarianInitiateRefund(refundActor(response), request.params.id, (request.body ?? {}) as Record<string, unknown>, request.file)
+      .then((data) => response.status(201).set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.post('/refunds/:refundId/approve', requireLibraryPermission('library.manage'), requireCsrfForStateChanges, refundWrites, (request, response, next) => {
+    void refunds
+      .librarianApproveRefund(refundActor(response), request.params.refundId, (request.body ?? {}) as Record<string, unknown>)
+      .then((data) => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.post('/refunds/:refundId/reject', requireLibraryPermission('library.manage'), requireCsrfForStateChanges, refundWrites, (request, response, next) => {
+    void refunds
+      .librarianRejectRefund(refundActor(response), request.params.refundId, (request.body ?? {}) as Record<string, unknown>)
+      .then((data) => response.set('Cache-Control', 'private, no-store').json({ success: true, data }))
+      .catch(next)
+  })
+  admin.post('/refunds/:refundId/complete', requireLibraryPermission('library.manage'), requireCsrfForStateChanges, refundWrites, singleProofUpload, (request, response, next) => {
+    const body = (request.body ?? {}) as Record<string, unknown>
+    const actor = refundActor(response)
+    void refunds
+      .librarianCompleteRefund(actor, request.params.refundId, body, request.file)
+      .then(async (data) => {
+        const shouldSend = body.sendReceipt === true || body.sendReceipt === 'true' || body.send_receipt === true || body.send_receipt === 'true'
+        let delivery: unknown = null
+        if (shouldSend) {
+          const channel = body.deliveryChannel ?? body.delivery_channel ?? 'InApp'
+          delivery = await receiptDelivery
+            .send(actor, {
+              receiptKind: 'PrintingRefund',
+              receiptId: data.refundId,
+              deliveryChannel: channel,
+              note: body.receiptNote ?? body.receipt_note ?? body.note,
+              requestKey: randomUUID(),
+            })
+            .catch(() => null)
+        }
+        response.set('Cache-Control', 'private, no-store').json({ success: true, data: delivery ? { ...data, receiptDelivery: delivery } : data })
+      })
+      .catch(next)
+  })
+  admin.get('/refunds/:refundId/pdf', requireLibraryPermission('library.manage'), (request, response, next) => {
+    void refunds
+      .readRefundForPdf(refundActor(response), request.params.refundId, 'admin')
+      .then((record) => streamRefundPdf(response, record, request.query.download === '1'))
+      .catch(next)
+  })
+  admin.get('/refunds/:refundId/proof-image', requireLibraryPermission('library.manage'), (request, response, next) => {
+    void refunds
+      .readRefundProofImage(refundActor(response), request.params.refundId, 'admin')
+      .then((image) => sendPrivatePng(response, image))
+      .catch(next)
+  })
+
+  return { user, admin }
+}
+
+const printingRefundRouters = createPrintingRefundRouters()
 
 const maxDocumentMb=process.env.VERCEL?4:10
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:maxDocumentMb*1024*1024,files:1},fileFilter:(_request,file,done)=>{const allowed=['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];if(!allowed.includes(file.mimetype)){done(new HttpError(422,'PRINT_FILE_INVALID','Only PDF and DOCX documents are allowed.'));return}done(null,true)}})
@@ -13,7 +185,6 @@ const quoteLimit=rateLimit({windowMs:60_000,limit:8,standardHeaders:'draft-7',le
 export const userPrintingV1Router=Router()
 userPrintingV1Router.get('/analyses/:id/preview',printingController.analysisPreview)
 userPrintingV1Router.get('/requests/:id/preview',printingController.requestPreview)
-userPrintingV1Router.post('/requests/:id/pay-later/acknowledge',printingController.acknowledgeDeferred)
 userPrintingV1Router.post('/requests/:id/accept-price',printingController.acceptPrice)
 userPrintingV1Router.get('/service-status',printingController.serviceStatus)
 userPrintingV1Router.get('/printers/availability',printingController.availability)
@@ -27,6 +198,7 @@ userPrintingV1Router.get('/receipts/:id/pdf',printingController.myReceiptPdf)
 userPrintingV1Router.post('/quote',quoteLimit,documentUpload,printingController.quote)
 userPrintingV1Router.post('/requests',quoteLimit,documentUpload,printingController.submit)
 userPrintingV1Router.put('/requests/:id/cancel',printingController.cancel)
+userPrintingV1Router.use(printingRefundRouters.user)
 
 export const adminPrintingV1Router=Router()
 adminPrintingV1Router.use((request,response,next)=>{
@@ -48,11 +220,10 @@ adminPrintingV1Router.patch('/service-status',printingController.setServiceStatu
 adminPrintingV1Router.get('/requests/:id/invoice',printingController.invoice)
 adminPrintingV1Router.get('/requests/:id/invoice/pdf',printingController.invoicePdf)
 adminPrintingV1Router.get('/queue',printingController.queue)
-adminPrintingV1Router.post('/requests/:id/pay-later',printingController.approveDeferred)
-adminPrintingV1Router.post('/requests/:id/pay-later/revoke',printingController.revokeDeferred)
 adminPrintingV1Router.post('/requests/:id/cash-payment',printingController.cash)
 adminPrintingV1Router.get('/receipts/:id',printingController.adminReceipt)
 adminPrintingV1Router.get('/receipts/:id/pdf',printingController.adminReceiptPdf)
+adminPrintingV1Router.post('/receipts/:id/reverse',printingController.reverseReceipt)
 adminPrintingV1Router.patch('/requests/:id/status',printingController.status)
 adminPrintingV1Router.get('/requests/:id/document',printingController.downloadDocument)
 adminPrintingV1Router.get('/report.pdf',printingController.printReport)
@@ -85,6 +256,7 @@ adminPrintingV1Router.post('/supplies/paper/:id/movements',printingController.pa
 adminPrintingV1Router.post('/supplies/paper/:id/restock',printingController.addPaperStock)
 adminPrintingV1Router.post('/supplies/paper/:id/open-ream',printingController.openPaperReam)
 adminPrintingV1Router.get('/supplies/report.pdf',printingController.supplyReport)
+adminPrintingV1Router.use(printingRefundRouters.admin)
 
 export const printingRouter=Router()
 printingRouter.get('/availability',printingController.availability)

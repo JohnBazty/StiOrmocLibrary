@@ -54,8 +54,28 @@ export class PrintingRepository {
     return rows
   }
 
+  private async hasRefundsTable() {
+    const [rows] = await this.pool.execute<RowDataPacket[]>("SELECT to_regclass('public.print_payment_refunds') IS NOT NULL AS installed")
+    return Boolean(rows[0]?.installed)
+  }
+
+  private refundProjectionSql(hasRefunds: boolean) {
+    if (!hasRefunds) {
+      return `NULL::uuid AS open_refund_id,NULL::text AS open_refund_status,NULL::uuid AS latest_refund_id,NULL::text AS latest_refund_status,NULL::text AS latest_refund_number,NULL::text AS latest_refund_method,FALSE AS latest_refund_has_proof,0::numeric(10,2) AS refunded_amount,`
+    }
+    return `(SELECT rf.refund_id FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id AND rf.refund_status IN ('Requested','Approved') ORDER BY rf.created_at DESC LIMIT 1) AS open_refund_id,
+      (SELECT rf.refund_status FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id AND rf.refund_status IN ('Requested','Approved') ORDER BY rf.created_at DESC LIMIT 1) AS open_refund_status,
+      (SELECT rf.refund_id FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id ORDER BY rf.created_at DESC LIMIT 1) AS latest_refund_id,
+      (SELECT rf.refund_status FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id ORDER BY rf.created_at DESC LIMIT 1) AS latest_refund_status,
+      (SELECT rf.refund_number FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id ORDER BY rf.created_at DESC LIMIT 1) AS latest_refund_number,
+      (SELECT rf.refund_method FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id ORDER BY rf.created_at DESC LIMIT 1) AS latest_refund_method,
+      COALESCE((SELECT rf.proof_storage_key IS NOT NULL FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id ORDER BY rf.created_at DESC LIMIT 1),FALSE) AS latest_refund_has_proof,
+      COALESCE((SELECT SUM(rf.refund_amount_php) FROM print_payment_refunds rf WHERE rf.request_id=pr.request_id AND rf.refund_status='Completed'),0)::numeric(10,2) AS refunded_amount,`
+  }
+
   async ownRequests(schoolId: string) {
-    const [rows] = await this.pool.execute<RowDataPacket[]>(`SELECT pr.request_id,pr.documents_expired_at,pr.document_retention_hold,pr.row_version,pr.service_kind,pr.output_mode,pr.pricing_review_state,pr.pricing_snapshot,pr.page_findings,pr.paper_brand_snapshot,pr.file_name,pr.number_of_copies,pr.print_type,pr.paper_size,pr.page_count,pr.total_sheets,pr.calculated_cost,pr.payment_status,pr.job_status,pr.created_at,pr.started_at,pr.ready_at,pr.completed_at,pr.cancelled_at,pr.cancelled_reason,${paymentFields},
+    const refundFields = this.refundProjectionSql(await this.hasRefundsTable())
+    const [rows] = await this.pool.execute<RowDataPacket[]>(`SELECT pr.request_id,pr.documents_expired_at,pr.document_retention_hold,pr.row_version,pr.service_kind,pr.output_mode,pr.pricing_review_state,pr.pricing_snapshot,pr.page_findings,pr.paper_brand_snapshot,pr.file_name,pr.number_of_copies,pr.print_type,pr.paper_size,pr.page_count,pr.total_sheets,pr.calculated_cost,pr.payment_status,pr.job_status,pr.created_at,pr.started_at,pr.ready_at,pr.completed_at,pr.cancelled_at,pr.cancelled_reason,${refundFields}${paymentFields},
         r.print_receipt_id,r.receipt_number,r.verification_code,r.receipt_status,r.received_at receipt_issued_at
       FROM print_requests pr JOIN users u ON u.user_id=pr.user_id
       ${latestReceiptJoin} ${deferredJoin}
@@ -113,7 +133,12 @@ export class PrintingRepository {
     const where=this.queueWhere(filters),offset=(filters.page-1)*filters.limit
     const values=[JSON.stringify(views),...where.values]
     const [count]=await this.pool.execute<RowDataPacket[]>(`${printingPaymentViewSql} SELECT COUNT(*) total FROM projected_print_requests pr JOIN users u ON u.user_id=pr.user_id ${latestReceiptJoin} ${deferredJoin} WHERE ${where.sql}`,values)
-    const [rows]=await this.pool.execute<RowDataPacket[]>(`${printingPaymentViewSql} SELECT pr.request_id,pr.documents_expired_at,pr.document_retention_hold,pr.row_version,pr.service_kind,pr.output_mode,pr.pricing_review_state,pr.pricing_snapshot,pr.page_findings,pr.paper_brand_snapshot,u.full_name,u.school_id,u.user_role,pr.file_name,pr.number_of_copies,pr.print_type,pr.paper_size,pr.page_count,pr.total_sheets,pr.calculated_cost,pr.payment_status,pr.job_status,pr.created_at,pr.local_payment_id AS "localPaymentId",pr.refund_pending,${paymentFields},
+    const [gcashCheck] = await this.pool.execute<RowDataPacket[]>("SELECT to_regclass('public.gcash_payment_submissions') IS NOT NULL AS has_gcash")
+    const pendingGcashExpr = gcashCheck[0]?.has_gcash
+      ? `(SELECT s.submission_id FROM gcash_payment_submissions s WHERE s.print_request_id=pr.request_id AND s.review_status='Pending' LIMIT 1) AS pending_gcash_submission_id,`
+      : `NULL::uuid AS pending_gcash_submission_id,`
+    const refundFields = this.refundProjectionSql(await this.hasRefundsTable())
+    const [rows]=await this.pool.execute<RowDataPacket[]>(`${printingPaymentViewSql} SELECT pr.request_id,pr.documents_expired_at,pr.document_retention_hold,pr.row_version,pr.service_kind,pr.output_mode,pr.pricing_review_state,pr.pricing_snapshot,pr.page_findings,pr.paper_brand_snapshot,u.full_name,u.school_id,u.user_role,pr.file_name,pr.number_of_copies,pr.print_type,pr.paper_size,pr.page_count,pr.total_sheets,pr.calculated_cost,pr.payment_status,pr.job_status,pr.created_at,pr.local_payment_id AS "localPaymentId",pr.refund_pending,${pendingGcashExpr}${refundFields}${paymentFields},
         r.print_receipt_id,r.receipt_number,r.verification_code,r.receipt_status,r.received_at receipt_issued_at
       FROM projected_print_requests pr JOIN users u ON u.user_id=pr.user_id
       ${latestReceiptJoin} ${deferredJoin}
@@ -139,11 +164,21 @@ export class PrintingRepository {
 
   async revenueSummary(filters: FinanceFilters) {
     const source=await this.collectionSource()
+    const hasRefunds=await this.hasRefundsTable()
     const [rows]=await this.pool.execute<RowDataPacket[]>(`SELECT COUNT(*) FILTER(WHERE pr.payment_status='Paid') paid_requests,COALESCE(SUM(pr.total_sheets),0) total_sheets,COALESCE(SUM(pr.number_of_copies),0) total_copies,COALESCE(SUM(p.amount_paid),0) total_revenue
       FROM (SELECT request_id,SUM(amount_paid) amount_paid FROM (${source}) collections
         WHERE received_at>=? AND received_at<${dayAfter()} GROUP BY request_id) p
       JOIN print_requests pr ON pr.request_id=p.request_id`,[filters.from,filters.to])
-    return{period:filters.period,label:filters.label,from:filters.from,to:filters.to,paid_requests:Number(rows[0]?.paid_requests??0),total_sheets:Number(rows[0]?.total_sheets??0),total_copies:Number(rows[0]?.total_copies??0),total_revenue:Number(rows[0]?.total_revenue??0)}
+    let completedRefunds=0
+    if(hasRefunds){
+      const [refundRows]=await this.pool.execute<RowDataPacket[]>(`SELECT COALESCE(SUM(refund_amount_php),0) refunded
+        FROM print_payment_refunds
+        WHERE refund_status='Completed' AND (completed_at AT TIME ZONE 'Asia/Manila')>=?::timestamp AND (completed_at AT TIME ZONE 'Asia/Manila')<(${dayAfter()})`,[filters.from,filters.to])
+      completedRefunds=Number(refundRows[0]?.refunded??0)
+    }
+    const grossRevenue=Number(rows[0]?.total_revenue??0)
+    const netRevenue=Number((grossRevenue-completedRefunds).toFixed(2))
+    return{period:filters.period,label:filters.label,from:filters.from,to:filters.to,paid_requests:Number(rows[0]?.paid_requests??0),total_sheets:Number(rows[0]?.total_sheets??0),total_copies:Number(rows[0]?.total_copies??0),gross_revenue:grossRevenue,completed_refunds:completedRefunds,net_revenue:netRevenue,total_revenue:netRevenue}
   }
 
   async revenueEntries(filters: FinanceFilters) {
@@ -199,14 +234,24 @@ export class PrintingRepository {
 
   async financeSummary(filters: FinanceFilters) {
     const source=await this.collectionSource()
+    const hasRefunds=await this.hasRefundsTable()
     const [rows]=await this.pool.execute<RowDataPacket[]>(`SELECT
       (SELECT COALESCE(SUM(amount_paid),0) FROM (${source}) collections WHERE received_at>=? AND received_at<${dayAfter()}) revenue,
       (SELECT COALESCE(SUM(expense_amount),0) FROM ink_stock_movements WHERE movement_type='Restock' AND created_at>=? AND created_at<${dayAfter()}) ink_expenses,
       (SELECT COALESCE(SUM(expense_amount),0) FROM paper_stock_movements WHERE movement_type='Restock' AND created_at>=? AND created_at<${dayAfter()}) paper_expenses`,
       [filters.from,filters.to,filters.from,filters.to,filters.from,filters.to])
-    const revenue=Number(rows[0]?.revenue??0),inkExpenses=Number(rows[0]?.ink_expenses??0),paperExpenses=Number(rows[0]?.paper_expenses??0)
-    const totalExpenses=inkExpenses+paperExpenses,netResult=revenue-totalExpenses
-    return{period:filters.period,label:filters.label,from:filters.from,to:filters.to,revenue,ink_expenses:inkExpenses,paper_expenses:paperExpenses,total_expenses:totalExpenses,net_result:netResult,profit_margin:revenue>0?Number(((netResult/revenue)*100).toFixed(2)):0,indicator:netResult>0?'Net gain':netResult<0?'Net loss':'Break-even'}
+    let completedRefunds=0
+    if(hasRefunds){
+      const [refundRows]=await this.pool.execute<RowDataPacket[]>(`SELECT COALESCE(SUM(refund_amount_php),0) refunded
+        FROM print_payment_refunds
+        WHERE refund_status='Completed' AND (completed_at AT TIME ZONE 'Asia/Manila')>=?::timestamp AND (completed_at AT TIME ZONE 'Asia/Manila')<(${dayAfter()})`,[filters.from,filters.to])
+      completedRefunds=Number(refundRows[0]?.refunded??0)
+    }
+    const grossRevenue=Number(rows[0]?.revenue??0)
+    const revenue=Number((grossRevenue-completedRefunds).toFixed(2))
+    const inkExpenses=Number(rows[0]?.ink_expenses??0),paperExpenses=Number(rows[0]?.paper_expenses??0)
+    const totalExpenses=inkExpenses+paperExpenses,netResult=Number((revenue-totalExpenses).toFixed(2))
+    return{period:filters.period,label:filters.label,from:filters.from,to:filters.to,gross_revenue:grossRevenue,completed_refunds:completedRefunds,revenue,ink_expenses:inkExpenses,paper_expenses:paperExpenses,total_expenses:totalExpenses,net_result:netResult,profit_margin:revenue>0?Number(((netResult/revenue)*100).toFixed(2)):0,indicator:netResult>0?'Net gain':netResult<0?'Net loss':'Break-even'}
   }
 
   async financeEntries(filters: FinanceFilters) {

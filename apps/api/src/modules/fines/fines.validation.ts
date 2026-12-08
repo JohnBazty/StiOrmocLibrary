@@ -1,4 +1,5 @@
 import { HttpError } from '../../core/http-error.ts'
+import { parseGcashReference } from '../payments/gcash-reference.ts'
 
 export type FinePeriod = 'all' | 'daily' | 'weekly' | 'monthly' | 'semester' | 'custom'
 export type FineFilters = {
@@ -102,17 +103,38 @@ export function validateCashPayment(input: unknown) {
   })
   const key = requiredText(body.requestKey ?? body.request_key, 'Payment request key', 8, 64)
   if (!/^[A-Za-z0-9:_-]+$/.test(key)) throw new HttpError(422, 'FINE_PAYMENT_KEY_INVALID', 'The payment request key contains unsupported characters.')
-  return { allocations, requestKey: key, notes: body.notes ? requiredText(body.notes, 'Payment notes', 3, 500) : null }
+  const rawMethod = body.paymentMethod ?? body.payment_method ?? 'Cash'
+  if (rawMethod !== 'Cash' && rawMethod !== 'GCash') {
+    throw new HttpError(422, 'FINE_PAYMENT_METHOD_INVALID', 'Select Cash or GCash as the payment method.')
+  }
+  const paymentMethod = rawMethod as 'Cash' | 'GCash'
+  let gcashReference: string | null = null
+  if (paymentMethod === 'GCash') {
+    if (allocations.length !== 1) {
+      throw new HttpError(422, 'FINE_GCASH_SINGLE_BILL_ONLY', 'GCash payments settle one bill at a time. Select a single fine or lost-book charge.')
+    }
+    gcashReference = parseGcashReference(body.gcashReference ?? body.gcash_reference)
+  }
+  return {
+    allocations,
+    requestKey: key,
+    paymentMethod,
+    gcashReference,
+    notes: body.notes ? requiredText(body.notes, 'Payment notes', 3, 500) : null,
+  }
 }
 
 export function validateAdjustment(input: unknown) {
   const body = object(input)
   const type = String(body.type ?? '')
-  if (!['Waiver', 'Reduction', 'Void'].includes(type)) throw new HttpError(422, 'FINE_ADJUSTMENT_TYPE_INVALID', 'Select Waiver, Reduction, or Void.')
+  if (type === 'Waiver' || type === 'Reduction') {
+    throw new HttpError(422, 'FINE_WAIVER_DISABLED', 'Fine waivers and reductions are disabled. Void the fine with an audit reason, or record a partial payment in Receive payment.')
+  }
+  if (type !== 'Void') throw new HttpError(422, 'FINE_ADJUSTMENT_TYPE_INVALID', 'Only Void adjustments are allowed for fines.')
   return {
-    type: type as 'Waiver' | 'Reduction' | 'Void',
-    amount: body.amount === undefined || body.amount === null || body.amount === '' ? null : positiveNumber(body.amount, 'Adjustment amount'),
-    reason: requiredText(body.reason, 'Adjustment reason', 10, 500),
+    type: 'Void' as const,
+    amount: null,
+    reason: requiredText(body.reason, 'Void reason', 10, 500),
   }
 }
 

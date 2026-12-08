@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto'
 import { db, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
 import { requireLibraryActor } from '../../core/library-permissions.ts'
+import { insertUserNotice } from '../notifications/user-notices.ts'
+import { assertGcashReferenceUnused, parseGcashReference } from '../payments/gcash-reference.ts'
 import { centavos, positiveId } from '../payments/payments.validation.ts'
 
 type Actor = { accountId?: number;role?:string }
@@ -19,6 +21,7 @@ export type ServiceCharge = {
 export type ServiceChargeReceipt = {
   servicePaymentId: number; chargeId: number; receiptNumber: string; verificationCode: string; status: string
   studentName: string; schoolId: string; description: string; amountPaid: number; balanceBefore: number; balanceAfter: number
+  paymentMethod: string; gcashReference: string | null
   receivedBy: string; receivedAt: unknown; reversedAt: unknown; reversalReason: string | null
 }
 
@@ -69,7 +72,10 @@ function mapReceipt(row: RowDataPacket): ServiceChargeReceipt {
   return { servicePaymentId: Number(row.service_payment_id), chargeId: Number(row.charge_id), receiptNumber: row.receipt_number,
     verificationCode: row.verification_code, status: row.receipt_status, studentName: row.student_name_snapshot,
     schoolId: row.school_id_snapshot, description: row.description_snapshot, amountPaid: Number(row.amount_paid),
-    balanceBefore: Number(row.balance_before), balanceAfter: Number(row.balance_after), receivedBy: row.received_by_name_snapshot,
+    balanceBefore: Number(row.balance_before), balanceAfter: Number(row.balance_after),
+    paymentMethod: String(row.payment_method ?? 'Cash'),
+    gcashReference: row.gcash_reference ? String(row.gcash_reference) : null,
+    receivedBy: row.received_by_name_snapshot,
     receivedAt: row.received_at, reversedAt: row.reversed_at, reversalReason: row.reversal_reason }
 }
 
@@ -146,8 +152,14 @@ export function createServiceChargesService(database: Pool = db, paymentGuard?: 
       return { rows: await project(rows,actor), pagination: { page, limit: 25, total: Number(counts[0].total) } }
     },
     async recordCash(actor: Actor, id: unknown, body: Record<string, unknown>) {
-      object(body, ['amount_paid', 'request_key'])
+      object(body, ['amount_paid', 'request_key', 'payment_method', 'gcash_reference'])
       const chargeId = positiveId(id), amount = centavos(body.amount_paid), key = requestKey(body.request_key)
+      const rawMethod = body.payment_method ?? 'Cash'
+      if (rawMethod !== 'Cash' && rawMethod !== 'GCash') {
+        throw error(422, 'SERVICE_CHARGE_METHOD_INVALID', 'Select Cash or GCash as the payment method.')
+      }
+      const paymentMethod = rawMethod as 'Cash' | 'GCash'
+      const gcashReference = paymentMethod === 'GCash' ? parseGcashReference(body.gcash_reference) : null
       return withPaymentLock(() => transaction(async q => {
         const staff = await profile(q, actor, true)
         const [rows] = await q.execute<RowDataPacket[]>(`SELECT c.*,u.full_name,u.school_id FROM library_service_charges c JOIN users u ON u.user_id=c.user_id WHERE c.charge_id=? FOR UPDATE OF c`, [chargeId])
@@ -162,18 +174,73 @@ export function createServiceChargesService(database: Pool = db, paymentGuard?: 
         }
         if (row.charge_status !== 'Active') throw error(409, 'SERVICE_CHARGE_CANCELLED', 'This charge was cancelled and cannot receive payment.')
         await paymentGuard?.guard(q, chargeId)
+        if (paymentMethod === 'GCash' && gcashReference) {
+          await assertGcashReferenceUnused(q, gcashReference)
+        }
         const [totals] = await q.execute<RowDataPacket[]>(`SELECT ${serviceChargePaidSql()} paid FROM library_service_charges c WHERE c.charge_id=?`, [chargeId])
         const balance = centavos(row.amount_assessed) - storedMoney(totals[0].paid)
         if (amount > balance) throw error(409, 'SERVICE_CHARGE_OVERPAYMENT', 'Enter an amount within the remaining balance. Refresh if another staff member collected payment.')
         const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replaceAll('-', '')
-        const receiptNumber = `SR-${date}-${randomBytes(6).toString('hex').toUpperCase()}`
+        const receiptNumber = `${paymentMethod === 'GCash' ? 'SG' : 'SR'}-${date}-${randomBytes(6).toString('hex').toUpperCase()}`
         const verificationCode = randomBytes(8).toString('hex').toUpperCase()
-        const [saved] = await q.execute<ResultSetHeader>(`INSERT INTO library_service_cash_payments(charge_id,amount_paid,request_key,received_by_user_id,
-          receipt_number,verification_code,student_name_snapshot,school_id_snapshot,description_snapshot,received_by_name_snapshot,balance_before,balance_after)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`, [chargeId, money(amount), key, staff.user_id, receiptNumber, verificationCode, row.full_name, row.school_id,
-          row.description, staff.full_name, money(balance), money(balance - amount)])
+        const [saved] = await q.execute<ResultSetHeader>(
+          paymentMethod === 'GCash'
+            ? `INSERT INTO library_service_cash_payments(charge_id,amount_paid,request_key,received_by_user_id,
+                receipt_number,verification_code,student_name_snapshot,school_id_snapshot,description_snapshot,received_by_name_snapshot,balance_before,balance_after,payment_method,gcash_reference)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'GCash',?) RETURNING *`
+            : `INSERT INTO library_service_cash_payments(charge_id,amount_paid,request_key,received_by_user_id,
+                receipt_number,verification_code,student_name_snapshot,school_id_snapshot,description_snapshot,received_by_name_snapshot,balance_before,balance_after)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`,
+          paymentMethod === 'GCash'
+            ? [chargeId, money(amount), key, staff.user_id, receiptNumber, verificationCode, row.full_name, row.school_id, row.description, staff.full_name, money(balance), money(balance - amount), gcashReference]
+            : [chargeId, money(amount), key, staff.user_id, receiptNumber, verificationCode, row.full_name, row.school_id, row.description, staff.full_name, money(balance), money(balance - amount)],
+        )
         await q.execute('UPDATE library_service_charges SET version=version+1 WHERE charge_id=?', [chargeId])
         return mapReceipt(saved.rows[0])
+      }))
+    },
+    async reverseReceipt(actor: Actor, id: unknown, body: Record<string, unknown>) {
+      object(body, ['reason'])
+      const paymentId = positiveId(id)
+      const reason = text(body.reason, 'a reversal reason', 10, 1000)
+      return withPaymentLock(() => transaction(async q => {
+        const staff = await profile(q, actor, true, true)
+        const [rows] = await q.execute<RowDataPacket[]>(
+          `SELECT p.*, c.user_id AS owner_user_id, to_jsonb(p)->>'gcash_submission_id' AS gcash_submission_id
+           FROM library_service_cash_payments p
+           JOIN library_service_charges c ON c.charge_id = p.charge_id
+           WHERE p.service_payment_id = ? FOR UPDATE OF p`,
+          [paymentId],
+        )
+        const row = rows[0]
+        if (!row) throw error(404, 'SERVICE_CHARGE_RECEIPT_NOT_FOUND', 'The payment record was not found.')
+        if (row.receipt_status !== 'Issued') throw error(409, 'SERVICE_CHARGE_RECEIPT_ALREADY_REVERSED', 'This payment record has already been reversed.')
+        const [updated] = await q.execute<ResultSetHeader>(
+          `UPDATE library_service_cash_payments
+           SET receipt_status = 'Reversed', reversed_by_user_id = ?, reversed_at = NOW(), reversal_reason = ?
+           WHERE service_payment_id = ? RETURNING *`,
+          [staff.user_id, reason, paymentId],
+        )
+        await q.execute('UPDATE library_service_charges SET version = version + 1 WHERE charge_id = ?', [row.charge_id])
+        if (row.gcash_submission_id) {
+          await q.execute(
+            `INSERT INTO gcash_payment_events (submission_id, actor_account_id, event_type, details)
+             VALUES (?, ?, 'ReceiptReversed', ?::jsonb)`,
+            [row.gcash_submission_id, positiveId(actor.accountId), JSON.stringify({ servicePaymentId: paymentId, reason })],
+          )
+        }
+        await insertUserNotice(q, {
+          userId: Number(row.owner_user_id),
+          title: 'Service charge payment record reversed',
+          body: `Payment record ${String(row.receipt_number)} was reversed by the Librarian. Reason: ${reason}`,
+          triggerType: 'service_charge_receipt_reversed',
+          sourceType: 'Service Charge Receipt',
+          sourceId: paymentId,
+          actionPath: '/student/transactions',
+          priority: 'Important',
+          dedupeKey: `service-receipt:${paymentId}:reversed`,
+        })
+        return mapReceipt(updated.rows[0])
       }))
     },
     async cancel(actor: Actor, id: unknown, body: Record<string, unknown>) {

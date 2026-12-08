@@ -55,7 +55,7 @@ export function StudentFinesPage(){
                   <td className="px-4 py-3.5">
                     <p className="font-semibold text-[var(--sl-text-header)]">{item.title}</p>
                     <p className="mt-0.5 max-w-sm break-words text-xs text-[var(--sl-text-secondary)]">{item.reason}</p>
-                    {item.adjusted > 0 ? <p className="mt-1 text-xs text-[var(--sl-text-muted)]">Waived or reduced: {fineMoney(item.adjusted)}</p> : null}
+                    {item.adjusted > 0 ? <p className="mt-1 text-xs text-[var(--sl-text-muted)]">Voided / adjusted: {fineMoney(item.adjusted)}</p> : null}
                   </td>
                   <td className="px-4 py-3.5 text-xs text-[var(--sl-text-secondary)]">{item.typeLabel} · {fineDate(item.occurredAt)}</td>
                   <td className="px-4 py-3.5 text-right tabular-nums text-[var(--sl-text)]">{fineMoney(item.assessed)}</td>

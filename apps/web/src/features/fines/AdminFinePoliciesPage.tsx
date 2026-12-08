@@ -277,7 +277,14 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
               <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs leading-relaxed text-slate-600 dark:border-slate-700/60 dark:bg-slate-800/40 dark:text-slate-300">
                 <p className="font-bold text-slate-800 dark:text-slate-200">How overdue fines are calculated</p>
                 <p className="mt-1">
-                  On the due date, hours count only until closing and never cost more than one day&apos;s rate. A fine follows the rule in force on its loan&apos;s due date. Fines already paid, waived or settled never change. Lost books are charged at the book&apos;s price.
+                  On the due date, hours count only until closing and never cost more than one day&apos;s rate. A fine follows the rule in force on its loan&apos;s due date. Fines already paid, waived or settled never change. Lost books follow your{' '}
+                  <a
+                    href="/librarian/maintenance?tab=lost-book-rules"
+                    className="font-semibold text-[#0b5ea2] underline hover:text-[#084b82] dark:text-sky-300"
+                  >
+                    Lost-book rules
+                  </a>
+                  .
                 </p>
               </div>
             </div>

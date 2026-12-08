@@ -235,3 +235,92 @@ test('a lost book waiting for its replacement copy keeps the student from being 
   assert.equal(row.computedStatus, 'Not Cleared')
   assert.match(row.reason, /1 lost book waiting for a replacement copy/)
 })
+
+function lostDecisionWithSettings(
+  report: { title_price: string | null; current_quotation_id: number | null; current_quotation_amount: string | null },
+  settings: { allow_replace_copy: boolean; allow_pay_book_price: boolean; allow_supplier_quotation_fallback: boolean; replacement_deadline_days?: number | null },
+) {
+  const connection = {
+    async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
+    async execute(sql: string) {
+      if (sql.includes('SELECT user_id FROM accounts')) return [[{ user_id: 2 }]]
+      if (sql.includes('FROM lost_book_settings')) {
+        return [[{
+          allow_replace_copy: settings.allow_replace_copy,
+          allow_pay_book_price: settings.allow_pay_book_price,
+          require_same_title_edition: true,
+          replacement_deadline_days: settings.replacement_deadline_days ?? null,
+          allow_supplier_quotation_fallback: settings.allow_supplier_quotation_fallback,
+          borrower_instructions: null,
+          version: 2,
+          updated_at: '2026-12-08T01:00:00.000Z',
+          updated_by_name: 'Head Librarian',
+        }]]
+      }
+      if (sql.includes('FROM lost_book_reports l INNER JOIN borrow_transactions')) return [[{
+        lost_book_report_id: 3, transaction_id: 900, user_id: 7, report_status: 'Pending', material_id: 100, physical_copy_id: 50, title: 'Clean Code', ...report,
+      }]]
+      return [{ affectedRows: 1 }]
+    },
+  }
+  return { getConnection: async () => connection, execute: connection.execute.bind(connection) } as unknown as Pool
+}
+
+test('decideLost enforces lost_book_settings when Replace, Pay, or supplier quotation fallback is disabled', async () => {
+  const noReplace = lostDecisionWithSettings(
+    { title_price: '450.00', current_quotation_id: null, current_quotation_amount: null },
+    { allow_replace_copy: false, allow_pay_book_price: true, allow_supplier_quotation_fallback: true },
+  )
+  await assert.rejects(
+    createClearanceService(noReplace).decideLost({ role: 'Librarian', accountId: 20 }, 3, { status: 'Confirmed', resolution: 'Replace' }),
+    (error: { status?: number; code?: string }) => error.status === 422 && error.code === 'LOST_BOOK_REPLACE_DISABLED',
+  )
+
+  const noPay = lostDecisionWithSettings(
+    { title_price: '450.00', current_quotation_id: null, current_quotation_amount: null },
+    { allow_replace_copy: true, allow_pay_book_price: false, allow_supplier_quotation_fallback: true },
+  )
+  await assert.rejects(
+    createClearanceService(noPay).decideLost({ role: 'Librarian', accountId: 20 }, 3, { status: 'Confirmed', resolution: 'Pay', book_price: '450' }),
+    (error: { status?: number; code?: string }) => error.status === 422 && error.code === 'LOST_BOOK_PAY_DISABLED',
+  )
+
+  const noQuotation = lostDecisionWithSettings(
+    { title_price: null, current_quotation_id: 8, current_quotation_amount: '700.00' },
+    { allow_replace_copy: true, allow_pay_book_price: true, allow_supplier_quotation_fallback: false },
+  )
+  await assert.rejects(
+    createClearanceService(noQuotation).decideLost({ role: 'Librarian', accountId: 20 }, 3, { status: 'Confirmed', resolution: 'Pay' }),
+    (error: { status?: number; code?: string }) => error.status === 422 && error.code === 'LOST_BOOK_QUOTATION_DISABLED',
+  )
+})
+
+test('compute projects replacementDueAt for confirmed Awaiting Replacement lost books when replacementDeadlineDays is configured', async () => {
+  const database = {
+    async execute(sql: string) {
+      if (sql.includes('FROM users u WHERE u.user_id = ?')) return [[{ user_id: 7, school_id: 'STI-7', full_name: 'Borrower', account_status: 'Active' }]]
+      if (sql.includes('FROM lost_book_settings')) {
+        return [[{
+          allow_replace_copy: true,
+          allow_pay_book_price: true,
+          require_same_title_edition: true,
+          replacement_deadline_days: 14,
+          allow_supplier_quotation_fallback: true,
+          borrower_instructions: null,
+          version: 2,
+          updated_at: '2026-12-08T01:00:00.000Z',
+          updated_by_name: 'Head Librarian',
+        }]]
+      }
+      if (sql.includes('FROM lost_book_reports l INNER JOIN borrow_transactions')) return [[{
+        lost_book_report_id: 3, transaction_id: 900, report_status: 'Confirmed', replacement_charge: '0.00',
+        charge_resolution: 'Awaiting Replacement', payment_status: 'Unpaid', title: 'Clean Code',
+        reported_at: '2026-12-01T00:00:00.000Z', verified_at: '2026-12-02T00:00:00.000Z',
+      }]]
+      return [[]]
+    },
+  } as unknown as Pool
+  const result = await createClearanceService(database).compute(7, false)
+  assert.equal(result.lostBooks[0]?.replacementDeadlineDays, 14)
+  assert.equal(result.lostBooks[0]?.replacementDueAt, '2026-12-16T00:00:00.000Z')
+})

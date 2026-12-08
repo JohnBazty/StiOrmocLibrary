@@ -1,13 +1,294 @@
-import { useEffect, useState } from 'react'
-import { Button, SectionCard } from '../../components/ui'
-import { paymentRequest } from './payments-api'
+import { useEffect, useId, useRef, useState } from 'react'
+import { QrCode, Upload } from 'lucide-react'
+import { SelectedFilePreview } from '../../components/SelectedFilePreview'
+import { Button, NoticeBanner, SectionCard, cn } from '../../components/ui'
+import { gcashApi, type GcashAdminConfig } from './payments-api'
 
-type Setup={enabled:boolean;version:number}
-const path='admin/payments/configuration/gcash'
-export function GcashAvailabilitySetup(){
- const [saved,setSaved]=useState<Setup|null>(null),[enabled,setEnabled]=useState(false),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
- async function load(){setError('');try{const value=await paymentRequest<Setup>(path);setSaved(value);setEnabled(value.enabled)}catch(e){setError(e instanceof Error?e.message:'Unable to load payment settings.')}}
- useEffect(()=>{void load()},[])
- async function save(){if(!saved)return;setBusy(true);setError('');setMessage('');try{const value=await paymentRequest<Setup>(path,{enabled,version:saved.version,reason});setSaved(value);setReason('');setMessage(enabled?'GCash payments are available.':'New GCash payments are paused. Existing payments can still be checked.')}catch(e){setError(e instanceof Error?e.message:'Unable to save payment settings.')}finally{setBusy(false)}}
- return <SectionCard className="max-w-2xl p-5 sm:p-6"><h2 className="text-lg font-bold">GCash availability</h2><p className="mt-2 text-sm opacity-75">Control new online payments. Existing checkout status, payment records and refunds remain available.</p>{error&&<p role="alert" className="mt-4 rounded-xl bg-red-700 p-3 text-sm text-white">{error}</p>}{message&&<p role="status" data-tone="success" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}{saved?<><label className="mt-5 flex min-h-11 items-center gap-3 font-semibold"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)} disabled={busy}/>Allow GCash payments</label><label className="mt-4 block text-sm font-semibold">Reason for this change<textarea className="mt-2 min-h-24 w-full rounded-xl border bg-transparent p-3" maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p className="mt-2 text-sm opacity-75">{enabled?'New bills can be paid through GCash.':'Students can pay cash at the library. New GCash checkouts will be paused.'}</p><Button className="mt-5" disabled={busy||reason.trim().length<3||enabled===saved.enabled} onClick={()=>void save()}>{busy?'Saving…':'Save payment availability'}</Button></>:<Button className="mt-4" variant="secondary" onClick={()=>void load()}>Load payment settings</Button>}</SectionCard>
+const MAX_BYTES = 3 * 1024 * 1024
+
+export function GcashAvailabilitySetup() {
+  const [saved, setSaved] = useState<GcashAdminConfig | null>(null)
+  const [enabled, setEnabled] = useState(true)
+  const [accountName, setAccountName] = useState('STI College Ormoc Library')
+  const [mobileNumber, setMobileNumber] = useState('')
+  const [instructions, setInstructions] = useState('')
+  const [reason, setReason] = useState('')
+  const [qrFile, setQrFile] = useState<File | null>(null)
+  const [qrError, setQrError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [uploadingQr, setUploadingQr] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const nameId = useId()
+  const mobileId = useId()
+  const instructionsId = useId()
+  const reasonId = useId()
+  const qrId = useId()
+
+  async function load() {
+    setError('')
+    try {
+      const data = await gcashApi.getConfig()
+      setSaved(data)
+      setEnabled(data.enabled)
+      setAccountName(data.account_name || 'STI College Ormoc Library')
+      setMobileNumber(data.mobile_number ?? '')
+      setInstructions(data.instructions ?? '')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load GCash settings.')
+    }
+  }
+
+  useEffect(() => {
+    void load()
+  }, [])
+
+  const trimmedMobile = mobileNumber.trim()
+  const mobileInvalid = trimmedMobile.length > 0 && !/^09\d{9}$/.test(trimmedMobile)
+  const nameInvalid = accountName.trim().length < 1 || accountName.trim().length > 120
+
+  async function saveConfig(event: React.FormEvent) {
+    event.preventDefault()
+    if (!saved || busy || mobileInvalid || nameInvalid || reason.trim().length < 3) return
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const updated = await gcashApi.updateConfig({
+        enabled,
+        account_name: accountName.trim(),
+        mobile_number: trimmedMobile,
+        instructions: instructions.trim(),
+        version: saved.version,
+        reason: reason.trim(),
+      })
+      setSaved(updated)
+      setReason('')
+      setMessage(
+        updated.enabled
+          ? 'GCash receiver settings saved. Students and faculty can submit GCash payment records.'
+          : 'GCash receiver settings saved. New GCash submissions are paused; borrowers can pay at the library counter.',
+      )
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save GCash settings.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleQrPick(file: File | null) {
+    setQrError('')
+    if (!file) {
+      setQrFile(null)
+      return
+    }
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setQrError('Choose a PNG or JPEG image for the library GCash QR code.')
+      setQrFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
+    if (file.size > MAX_BYTES) {
+      setQrError('QR image must be 3 MB or smaller.')
+      setQrFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
+    setQrFile(file)
+  }
+
+  async function handleQrUpload() {
+    if (!qrFile || uploadingQr) return
+    setUploadingQr(true)
+    setQrError('')
+    setMessage('')
+    try {
+      const updated = await gcashApi.uploadQr(qrFile)
+      setSaved(updated)
+      setQrFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      setMessage('Library GCash QR image updated.')
+    } catch (cause) {
+      setQrError(cause instanceof Error ? cause.message : 'Unable to upload QR image.')
+    } finally {
+      setUploadingQr(false)
+    }
+  }
+
+  return (
+    <div className="grid max-w-4xl grid-cols-1 gap-5 lg:grid-cols-12">
+      <SectionCard className="p-5 sm:p-6 lg:col-span-7">
+        <h2 className="text-base font-semibold text-[var(--sl-text)]">GCash receiver &amp; availability</h2>
+        <p className="mt-1 text-sm text-[var(--sl-text-secondary)]">
+          Configure the official library GCash account shown to students and faculty on the Pay with GCash page.
+        </p>
+
+        {error ? (
+          <NoticeBanner tone="error" title="Could not save settings" className="mt-4">
+            <p>{error}</p>
+          </NoticeBanner>
+        ) : null}
+        {message ? (
+          <NoticeBanner tone="success" title="Settings updated" className="mt-4">
+            <p>{message}</p>
+          </NoticeBanner>
+        ) : null}
+
+        {saved ? (
+          <form onSubmit={event => void saveConfig(event)} className="mt-5 space-y-4">
+            <label className="flex min-h-[44px] items-center gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] px-3.5 py-2 text-sm font-semibold text-[var(--sl-text)]">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={e => setEnabled(e.target.checked)}
+                disabled={busy}
+                className="h-4 w-4 rounded accent-[#0b5ea2]"
+              />
+              Accept new GCash payment submissions
+            </label>
+
+            <div className="space-y-1.5">
+              <label htmlFor={nameId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                Library GCash account name
+              </label>
+              <input
+                id={nameId}
+                type="text"
+                maxLength={120}
+                value={accountName}
+                disabled={busy}
+                onChange={e => setAccountName(e.target.value)}
+                className={cn(
+                  'min-h-[40px] w-full rounded-[6px] border px-3 py-2 text-sm bg-[var(--sl-surface)] text-[var(--sl-text)] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/30',
+                  nameInvalid ? 'border-[#b42318]' : 'border-[var(--sl-border)] focus:border-[#0b5ea2]',
+                )}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={mobileId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                Library GCash mobile number
+              </label>
+              <input
+                id={mobileId}
+                type="tel"
+                inputMode="numeric"
+                maxLength={11}
+                placeholder="09171234567"
+                value={mobileNumber}
+                disabled={busy}
+                aria-invalid={mobileInvalid ? 'true' : 'false'}
+                onChange={e => setMobileNumber(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                className={cn(
+                  'min-h-[40px] w-full rounded-[6px] border px-3 py-2 font-mono text-sm tabular-nums bg-[var(--sl-surface)] text-[var(--sl-text)] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/30',
+                  mobileInvalid ? 'border-[#b42318]' : 'border-[var(--sl-border)] focus:border-[#0b5ea2]',
+                )}
+              />
+              {mobileInvalid ? (
+                <p role="alert" className="text-[13px] text-[#991b1b] dark:text-[#fca5a5]">
+                  Enter an 11-digit Philippine mobile number starting with 09.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={instructionsId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                Borrower payment instructions <span className="font-normal text-[var(--sl-text-secondary)]">(optional)</span>
+              </label>
+              <textarea
+                id={instructionsId}
+                rows={3}
+                maxLength={1000}
+                placeholder="Send the exact amount due, save your GCash receipt screenshot, and submit the 13-digit reference number."
+                value={instructions}
+                disabled={busy}
+                onChange={e => setInstructions(e.target.value)}
+                className="w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] p-3 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/30"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={reasonId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                Reason for this change <span className="text-[#b42318]" aria-hidden="true">*</span>
+              </label>
+              <input
+                id={reasonId}
+                type="text"
+                maxLength={1000}
+                placeholder="e.g., Updated official STI Library GCash number"
+                value={reason}
+                disabled={busy}
+                onChange={e => setReason(e.target.value)}
+                className="min-h-[40px] w-full rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] focus:border-[#0b5ea2] focus:outline-none focus:ring-2 focus:ring-[#0b5ea2]/30"
+              />
+            </div>
+
+            <Button type="submit" disabled={busy || mobileInvalid || nameInvalid || reason.trim().length < 3}>
+              {busy ? 'Saving…' : 'Save GCash settings'}
+            </Button>
+          </form>
+        ) : (
+          <Button className="mt-4" variant="secondary" onClick={() => void load()}>
+            Load GCash settings
+          </Button>
+        )}
+      </SectionCard>
+
+      <SectionCard className="space-y-4 p-5 sm:p-6 lg:col-span-5">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--sl-text)]">
+          <QrCode size={18} className="text-[#0b5ea2]" aria-hidden="true" />
+          Library GCash QR code
+        </h2>
+        <p className="text-sm text-[var(--sl-text-secondary)]">
+          Upload a clear PNG or JPEG of the library GCash QR code (up to 3 MB).
+        </p>
+
+        {saved?.has_qr_image ? (
+          <p className="rounded-[6px] bg-[#f0fdf4] px-3 py-2 text-xs font-semibold text-[#166534] dark:bg-[rgba(22,101,52,0.24)] dark:text-[#86efac]">
+            A library GCash QR image is currently active. Upload a new file below to replace it.
+          </p>
+        ) : (
+          <p className="rounded-[6px] bg-[var(--sl-surface-subtle)] px-3 py-2 text-xs text-[var(--sl-text-secondary)]">
+            No QR image uploaded yet.
+          </p>
+        )}
+
+        <div className="space-y-2">
+          <label htmlFor={qrId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
+            Select QR image
+          </label>
+          <input
+            ref={fileInputRef}
+            id={qrId}
+            type="file"
+            accept="image/png,image/jpeg"
+            disabled={uploadingQr}
+            onChange={e => handleQrPick(e.target.files?.[0] ?? null)}
+            className="block w-full cursor-pointer rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-2 text-sm text-[var(--sl-text)] file:mr-3 file:rounded-[6px] file:border-0 file:bg-[#0b5ea2]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0b5ea2]"
+          />
+          {qrError ? (
+            <p role="alert" className="text-[13px] text-[#991b1b] dark:text-[#fca5a5]">
+              {qrError}
+            </p>
+          ) : null}
+          <SelectedFilePreview
+            file={qrFile}
+            disabled={uploadingQr}
+            removeLabel="Remove selected QR image"
+            onRemove={() => {
+              setQrFile(null)
+              if (fileInputRef.current) fileInputRef.current.value = ''
+            }}
+          />
+        </div>
+
+        <Button type="button" variant="secondary" disabled={!qrFile || uploadingQr} onClick={() => void handleQrUpload()}>
+          <Upload size={15} aria-hidden="true" />
+          {uploadingQr ? 'Uploading QR…' : 'Upload QR image'}
+        </Button>
+      </SectionCard>
+    </div>
+  )
 }

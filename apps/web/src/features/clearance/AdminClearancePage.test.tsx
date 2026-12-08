@@ -6,7 +6,7 @@ import type { ClearanceRecord } from './types'
 
 const api = vi.hoisted(() => ({
   terms: vi.fn().mockResolvedValue([]), schedule: vi.fn(), saveSchedule: vi.fn(), list: vi.fn(), detail: vi.fn(), override: vi.fn(), revoke: vi.fn(),
-  decideLost: vi.fn(), settleLost: vi.fn(), resolveLost: vi.fn(), replaceLost: vi.fn(),
+  decideLost: vi.fn(), settleLost: vi.fn(), resolveLost: vi.fn(), replaceLost: vi.fn(), lostBookSettings: vi.fn(),
 }))
 vi.mock('./clearance-api', () => ({ clearanceApi: api }))
 
@@ -172,6 +172,34 @@ describe('AdminClearancePage simplified exceptions', () => {
     fireEvent.change(screen.getByLabelText('Reason for exception'), { target: { value: 'Temporary registrar approval' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm exception' }))
     expect(await screen.findAllByText('Override authorization failed.')).not.toHaveLength(0)
+  })
+
+  it('proactively disables turned-off lost-book options in ConfirmLossDialog and links to Lost-book rules', async () => {
+    const lost = {
+      lostBookReportId: 15, transactionId: 22, titleId: 5, title: 'Clean Architecture', quotationId: null, quotedAmount: null, titlePrice: 600,
+      reportedAt: '2026-12-01T01:00:00.000Z', verifiedAt: null, resolutionReason: null,
+    }
+    api.lostBookSettings.mockResolvedValue({
+      settings: {
+        allowReplaceCopy: false, allowPayBookPrice: true, requireSameTitleEdition: true,
+        replacementDeadlineDays: 14, allowSupplierQuotationFallback: true, borrowerInstructions: null,
+        version: 2, updatedAt: '2026-12-08T01:00:00.000Z', updatedByName: 'Head Librarian',
+      },
+      history: [],
+    })
+    api.list.mockResolvedValue(listWith(blocked))
+    api.detail.mockResolvedValue({
+      ...blocked,
+      lostBooks: [{ ...lost, status: 'Pending', chargeResolution: 'Awaiting Review', replacementCharge: 0, paymentStatus: 'Unpaid' }],
+    })
+    render(<MemoryRouter initialEntries={['/librarian/clearance']}><AdminClearancePage /></MemoryRouter>)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm loss' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm lost book' })
+    const replaceRadio = within(dialog).getByRole('radio', { name: /Replace copy/i }) as HTMLInputElement
+    expect(replaceRadio.disabled).toBe(true)
+    expect(within(dialog).getByRole('link', { name: /Open Library setup → Lost-book rules/i }).getAttribute('href')).toBe('/librarian/maintenance?tab=lost-book-rules')
   })
 })
 

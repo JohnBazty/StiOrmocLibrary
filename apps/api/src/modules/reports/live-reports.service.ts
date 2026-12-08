@@ -166,10 +166,22 @@ export function createLiveReportsService(database: Pool = db) {
         case 'clearance': rows = (await createClearanceService(pool).exportRows({accountId,role:'Librarian'})).map(r=>({school_id:r.student.schoolId,name:r.student.name,program:r.student.program,account_status:r.student.accountStatus,status:r.status,unreturned:r.summary.activeLoans,outstanding:r.summary.totalOutstanding,reason:r.reason})); break
         case 'supplies': rows = await collect(new PrintingRepository(pool).supplyReportRows(), f); break
         case 'payments': case 'printRevenue': {
-          const [installed]=await q.execute<RowDataPacket[]>("SELECT to_regclass('online_payment_settlements') IS NOT NULL AS installed")
+          const [installed]=await q.execute<RowDataPacket[]>("SELECT to_regclass('online_payment_settlements') IS NOT NULL AS installed, to_regclass('public.print_payment_refunds') IS NOT NULL AS refunds_installed")
           rows=await sqlRows(`SELECT records.* FROM (${paymentReportSql(f.kind,Boolean(installed[0]?.installed))}) records WHERE ${range('records.recorded_at')} ORDER BY records.recorded_at DESC,records.id`)
           rows=rows.map(({recorded_at,...record})=>record)
-          metrics=paymentReportMetrics(rows)
+          let completedRefunds = 0
+          if (f.kind === 'printRevenue' && installed[0]?.refunds_installed) {
+            const refundRangeValues: string[] = []
+            const refundWhere = from && to
+              ? (refundRangeValues.push(`${from} 00:00:00`, `${nextDate(to, 1)} 00:00:00`), "(completed_at AT TIME ZONE 'Asia/Manila')>=?::timestamp AND (completed_at AT TIME ZONE 'Asia/Manila')<?::timestamp")
+              : 'TRUE'
+            const [refundRows] = await q.execute<RowDataPacket[]>(`SELECT COALESCE(SUM(refund_amount_php),0) AS refunded FROM print_payment_refunds WHERE refund_status='Completed' AND ${refundWhere}`, refundRangeValues)
+            completedRefunds = Number(refundRows[0]?.refunded ?? 0)
+          }
+          metrics=paymentReportMetrics(rows, completedRefunds)
+          if (f.kind === 'printRevenue') {
+            metrics = { ...metrics, completed_refunds: completedRefunds, net_revenue: Number((Number(metrics.principal ?? 0) - completedRefunds).toFixed(2)) }
+          }
           break
         }
         case 'printing': rows = await sqlRows(`SELECT p.request_id id,u.full_name name,u.school_id,p.service_kind service,p.file_name,p.page_count,p.number_of_copies,p.print_type,p.paper_size,p.calculated_cost,p.payment_status,p.job_status status,
