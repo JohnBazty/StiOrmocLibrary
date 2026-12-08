@@ -10,6 +10,8 @@ import {
   BookMarked,
   BookOpen,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   ClipboardCheck,
   FileText,
@@ -20,8 +22,6 @@ import {
   Menu,
   Map,
   Megaphone,
-  PanelLeftClose,
-  PanelLeftOpen,
   Printer,
   QrCode,
   Search,
@@ -150,6 +150,7 @@ function Sidebar({
   isResizing,
   onClose,
   onResize,
+  onToggleDesktopCollapse,
   onCollapseDesktop,
   onResizingChange,
 }: {
@@ -160,6 +161,7 @@ function Sidebar({
   isResizing: boolean
   onClose: () => void
   onResize: (nextWidth: number) => void
+  onToggleDesktopCollapse: () => void
   onCollapseDesktop: () => void
   onResizingChange: (active: boolean) => void
 }) {
@@ -174,7 +176,14 @@ function Sidebar({
   const nav = navigation(role)
   const preview = useMockAuth()
   const claims = preview.identity ?? getCurrentIdentity()
-  const isInert = mobile ? !open : desktopCollapsed
+  const isCompactRail = !mobile && desktopCollapsed
+  const isInert = mobile ? !open : false
+  const initials = (claims?.fullName || claims?.schoolId || 'U')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(part => part[0]?.toUpperCase() ?? '')
+    .join('') || 'U'
   return (
     <>
       {open ? <button aria-label="Close navigation" onClick={onClose} className="fixed inset-0 z-40 bg-[#0b5ea2]/45 backdrop-blur-sm lg:hidden" /> : null}
@@ -184,19 +193,83 @@ function Sidebar({
         inert={isInert ? true : undefined}
         className={cn(
           'portal-sidebar fixed inset-y-0 left-0 z-50 flex w-64 max-w-[calc(100vw-2rem)] flex-col bg-[#0b5ea2] text-white lg:max-w-none',
-          isResizing ? 'transition-none' : 'transition-transform duration-300',
+          isResizing ? 'transition-none' : 'transition-[width,transform] duration-200 ease-out',
           open ? 'translate-x-0' : '-translate-x-full',
-          desktopCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0',
+          'lg:translate-x-0',
         )}
       >
-        <div className="flex h-20 items-center justify-between gap-2 border-b border-white/10 px-4"><Brand /><button onClick={onClose} aria-label="Close navigation menu" className="min-h-11 min-w-11 shrink-0 rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white lg:hidden"><X size={18} /></button></div>
-        <nav className="flex-1 overflow-y-auto px-3 py-5">
-          {role === 'librarian' ? <AdminSidebarNavigation onNavigate={onClose}/> : nav.map((item) => {
-            const Icon = item.icon
-            return <div key={item.to}>{item.section ? <h2 className="mb-1.5 mt-4 px-3 text-[11px] font-bold uppercase tracking-[0.1em] text-white/60">{item.section}</h2> : null}<NavLink onClick={onClose} to={item.to} className={({ isActive }) => cn('mb-1 flex min-h-[40px] items-center gap-3 rounded-[6px] px-3 py-2 text-sm font-medium transition-colors', isActive ? 'bg-white text-[#0b5ea2] font-semibold shadow-sm dark:bg-[#FFF200] dark:text-[#0b5ea2]' : 'text-white/75 hover:bg-white/10 hover:text-white')}><Icon size={17} className="shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{item.label}</span></NavLink></div>
-          })}
+        <button
+          type="button"
+          onClick={onToggleDesktopCollapse}
+          aria-label={desktopCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
+          aria-controls="portal-navigation"
+          aria-expanded={!desktopCollapsed}
+          title={desktopCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse to icon rail (Ctrl+B)'}
+          className="absolute -right-3.5 top-6 z-50 hidden h-7 w-7 items-center justify-center rounded-full border-2 border-[#0b5ea2]/30 bg-white text-[#0b5ea2] shadow-md transition-all duration-150 hover:scale-110 hover:border-[#0b5ea2] hover:bg-[#0b5ea2] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFF200] dark:border-[#FFF200]/60 dark:bg-[#132a3f] dark:text-[#FFF200] dark:hover:bg-[#FFF200] dark:hover:text-[#132a3f] lg:inline-flex"
+        >
+          {desktopCollapsed ? <ChevronRight size={15} strokeWidth={2.5} aria-hidden="true" /> : <ChevronLeft size={15} strokeWidth={2.5} aria-hidden="true" />}
+        </button>
+
+        <div className={cn('flex h-20 items-center border-b border-white/10', isCompactRail ? 'justify-center px-2' : 'justify-between gap-2 px-4')}>
+          <Brand compact={isCompactRail} />
+          <button onClick={onClose} aria-label="Close navigation menu" className="min-h-11 min-w-11 shrink-0 rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white lg:hidden"><X size={18} /></button>
+        </div>
+        <nav className={cn('flex-1 overflow-y-auto py-4', isCompactRail ? 'px-2' : 'px-3')}>
+          {isCompactRail ? (
+            <div className="flex flex-col items-center gap-1.5">
+              {nav.map((item) => {
+                const Icon = item.icon
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    title={item.label}
+                    aria-label={item.label}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex h-10 w-10 items-center justify-center rounded-[10px] transition-all duration-150',
+                        isActive
+                          ? 'bg-[#FFF200] text-[#132a3f] shadow-sm'
+                          : 'text-white/75 hover:bg-white/12 hover:text-white',
+                      )
+                    }
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                  </NavLink>
+                )
+              })}
+            </div>
+          ) : role === 'librarian' ? (
+            <AdminSidebarNavigation onNavigate={onClose} />
+          ) : (
+            nav.map((item) => {
+              const Icon = item.icon
+              return (
+                <div key={item.to}>
+                  {item.section ? <h2 className="mb-1.5 mt-4 px-3 text-[11px] font-bold uppercase tracking-[0.1em] text-white/60">{item.section}</h2> : null}
+                  <NavLink onClick={onClose} to={item.to} className={({ isActive }) => cn('mb-1 flex min-h-[40px] items-center gap-3 rounded-[6px] px-3 py-2 text-sm font-medium transition-colors', isActive ? 'bg-white text-[#0b5ea2] font-semibold shadow-sm dark:bg-[#FFF200] dark:text-[#0b5ea2]' : 'text-white/75 hover:bg-white/10 hover:text-white')}>
+                    <Icon size={17} className="shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  </NavLink>
+                </div>
+              )
+            })
+          )}
         </nav>
-        <div className="border-t border-white/10 p-3"><SidebarAccountCard key={`${claims?.source}:${claims?.userId}`} identity={claims} preview={preview.enabled} /></div>
+        <div className={cn('border-t border-white/10', isCompactRail ? 'flex justify-center p-2.5' : 'p-3')}>
+          {isCompactRail ? (
+            <button
+              type="button"
+              onClick={onToggleDesktopCollapse}
+              title={claims?.fullName ? `${claims.fullName} — Expand sidebar` : 'Expand sidebar'}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-xs font-bold text-white transition hover:bg-white/20"
+            >
+              {initials}
+            </button>
+          ) : (
+            <SidebarAccountCard key={`${claims?.source}:${claims?.userId}`} identity={claims} preview={preview.enabled} />
+          )}
+        </div>
         {!desktopCollapsed ? (
           <SidebarResizeHandle
             side="left"
@@ -332,8 +405,8 @@ export function PortalLayout({ role }: { role: Role }) {
   }
 
   const layoutStyle = {
-    '--portal-left-width': `${leftCollapsed ? 0 : leftWidth}px`,
-    '--portal-left-panel-width': `${leftWidth}px`,
+    '--portal-left-width': `${leftCollapsed ? 72 : leftWidth}px`,
+    '--portal-left-panel-width': `${leftCollapsed ? 72 : leftWidth}px`,
     '--portal-right-width': `${isStaffWorkspace && rightSidebarOpen ? rightWidth : 0}px`,
     '--portal-right-panel-width': `${rightWidth}px`,
   } as CSSProperties
@@ -353,6 +426,7 @@ export function PortalLayout({ role }: { role: Role }) {
         isResizing={isResizing}
         onClose={() => setSidebarOpen(false)}
         onResize={(nextWidth) => setLayoutPrefs((current) => ({ ...current, leftWidth: nextWidth }))}
+        onToggleDesktopCollapse={() => setLayoutPrefs((current) => ({ ...current, leftCollapsed: !current.leftCollapsed }))}
         onCollapseDesktop={() => setLayoutPrefs((current) => ({ ...current, leftCollapsed: true }))}
         onResizingChange={setIsResizing}
       />
@@ -370,50 +444,10 @@ export function PortalLayout({ role }: { role: Role }) {
             aria-label="Open navigation"
             aria-controls="portal-navigation"
             aria-expanded={sidebarOpen}
-            className="group relative mr-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#0b5ea2]/30 bg-gradient-to-br from-[#0b5ea2] to-[#084476] text-white shadow-[0_4px_14px_-2px_rgba(11,94,162,0.55)] transition-all duration-200 hover:scale-[1.04] hover:shadow-[0_6px_18px_-2px_rgba(11,94,162,0.7)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
+            className="mr-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#0b5ea2] text-white shadow-sm transition-colors hover:bg-[#094e87] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
           >
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <rect x="2.5" y="4.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
-              <rect x="2.5" y="9" width="11" height="2" rx="1" fill="currentColor" className="transition-all duration-200 group-hover:w-[15px]" />
-              <rect x="2.5" y="13.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
-            </svg>
-            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--sl-bg-elevated)] bg-[#FFF200]" aria-hidden="true" />
+            <Menu size={19} strokeWidth={2.2} aria-hidden="true" />
           </button>
-          <div className="group relative mr-3 hidden lg:inline-flex">
-            <button
-              type="button"
-              onClick={() => setLayoutPrefs((current) => ({ ...current, leftCollapsed: !current.leftCollapsed }))}
-              aria-label={leftCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
-              aria-controls="portal-navigation"
-              aria-expanded={!leftCollapsed}
-              className={cn(
-                'relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border transition-all duration-200 hover:scale-[1.04] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2]',
-                leftCollapsed
-                  ? 'border-[#0b5ea2]/40 bg-gradient-to-br from-[#0b5ea2] to-[#084476] text-white shadow-[0_4px_14px_-2px_rgba(11,94,162,0.55)] hover:shadow-[0_6px_18px_-2px_rgba(11,94,162,0.75)]'
-                  : 'border-[var(--sl-border-strong)] bg-[var(--sl-bg-subtle)]/80 text-[var(--sl-text-header)] backdrop-blur-sm hover:border-[#0b5ea2]/50 hover:bg-[#0b5ea2]/12 hover:text-[#0b5ea2] dark:bg-white/[0.06] dark:hover:bg-[#0b5ea2]/25 dark:hover:text-[#93c5fd]',
-              )}
-            >
-              {leftCollapsed ? (
-                <>
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                    <rect x="2.5" y="4.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
-                    <rect x="2.5" y="9" width="10.5" height="2" rx="1" fill="currentColor" className="transition-all duration-200 group-hover:translate-x-1" />
-                    <rect x="2.5" y="13.5" width="15" height="2" rx="1" fill="currentColor" className="transition-transform duration-200 group-hover:translate-x-0.5" />
-                  </svg>
-                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--sl-bg-elevated)] bg-[#FFF200]" aria-hidden="true" />
-                </>
-              ) : (
-                <PanelLeftClose size={17} strokeWidth={2} aria-hidden="true" className="transition-transform duration-200 group-hover:-translate-x-0.5" />
-              )}
-            </button>
-            <span
-              role="tooltip"
-              className="pointer-events-none absolute left-0 top-full z-40 mt-2 whitespace-nowrap rounded-[6px] border border-[var(--sl-border-strong)] bg-[#132a3f] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
-            >
-              {leftCollapsed ? 'Open sidebar' : 'Hide sidebar'}{' '}
-              <kbd className="ml-1 rounded bg-white/15 px-1 py-0.5 font-mono text-[10px]">Ctrl+B</kbd>
-            </span>
-          </div>
           <div className="hidden sm:block"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--sl-text-muted)]">{role === 'admin' ? 'Admin workspace' : role === 'librarian' ? 'Library Admin workspace' : role === 'staff' ? 'Staff workspace' : role === 'faculty' ? 'Faculty portal' : 'Student portal'}</p><p className="mt-0.5 font-display text-sm font-semibold text-[var(--sl-text-header)]">{current?.label ?? 'STI College Ormoc ILMS'}</p></div>
           <div className="ml-auto flex items-center gap-2">
             <button
