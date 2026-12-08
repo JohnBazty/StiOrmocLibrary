@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
+import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { catalogInput } from '../catalog/CatalogDetailsPanel'
 import { BASE_CONDITIONS, CopyConditionError, copyConditionsApi, type BaseCondition, type CopyCondition } from './copy-conditions-api'
@@ -88,7 +89,7 @@ export function CopyConditionsPanel() {
       ) : null}
 
       {!rows ? (!error ? <p role="status" className="text-sm">Loading book conditions…</p> : null) : (
-        <div className="overflow-x-auto">
+        <ResponsiveTable label="Book copy conditions">
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-[var(--sl-text-secondary)]">
               <tr><th className="py-2 pr-3">Condition</th><th className="py-2 pr-3">Behaves like</th><th className="py-2 pr-3">Copies</th><th className="py-2 pr-3">Status</th><th className="py-2 text-right">Actions</th></tr>
@@ -115,7 +116,7 @@ export function CopyConditionsPanel() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTable>
       )}
       {dialog}
     </SectionCard>

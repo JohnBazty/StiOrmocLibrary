@@ -400,11 +400,15 @@ export function TableShell({
   subtitle,
   controls,
   children,
+  paginate,
+  pageSize,
 }: {
   title: string
   subtitle?: string
   controls?: ReactNode
   children: ReactNode
+  paginate?: boolean
+  pageSize?: number
 }) {
   return (
     <SectionCard className="overflow-hidden">
@@ -420,7 +424,9 @@ export function TableShell({
         {controls ? <div className="flex flex-wrap items-center gap-2">{controls}</div> : null}
       </div>
       {isValidElement(children) && children.type === 'table' ? (
-        <ResponsiveTable label={title}>{children as ReactElement<{ children?: ReactNode }>}</ResponsiveTable>
+        <ResponsiveTable label={title} paginate={paginate} pageSize={pageSize}>
+          {children as ReactElement<{ children?: ReactNode }>}
+        </ResponsiveTable>
       ) : (
         <div className="min-w-0 overflow-x-auto">{children}</div>
       )}

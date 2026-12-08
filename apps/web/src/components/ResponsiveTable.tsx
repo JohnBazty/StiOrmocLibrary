@@ -1,4 +1,5 @@
-import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 type Element = ReactElement<{ children?: ReactNode; colSpan?: number; 'aria-hidden'?: boolean | 'true' | 'false' }>
 
@@ -38,18 +39,115 @@ function annotateRows(node: ReactNode, labels: string[]): ReactNode {
   })
 }
 
-/** A single semantic table; phone layouts retain all values and interactive cells. */
-export function ResponsiveTable({ children, label = 'Records', className = '' }: {
+function pageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 7) return Array.from({ length: total }, (_, idx) => idx + 1)
+  const items: Array<number | 'ellipsis'> = [1]
+  const start = Math.max(2, current - 1)
+  const end = Math.min(total - 1, current + 1)
+  if (start > 2) items.push('ellipsis')
+  for (let p = start; p <= end; p += 1) items.push(p)
+  if (end < total - 1) items.push('ellipsis')
+  items.push(total)
+  return items
+}
+
+/** A single semantic table; phone layouts retain all values and interactive cells, with built-in pagination when rows exceed pageSize. */
+export function ResponsiveTable({
+  children,
+  label = 'Records',
+  className = '',
+  pageSize = 10,
+  paginate = true,
+}: {
   children: ReactElement<{ children?: ReactNode }>
   label?: string
   className?: string
+  pageSize?: number
+  paginate?: boolean
 }) {
+  const [page, setPage] = useState(1)
+  const effectivePageSize = Math.max(1, pageSize)
+
   const sections = Children.toArray(children.props.children)
   const head = sections.find(section => isValidElement(section) && section.type === 'thead') as Element | undefined
+  const body = sections.find(section => isValidElement(section) && section.type === 'tbody') as Element | undefined
   const labels = headings(head?.props.children)
+
+  const bodyItems = body ? Children.toArray(body.props.children) : []
+  const totalRows = bodyItems.length
+  const totalPages = Math.max(1, Math.ceil(totalRows / effectivePageSize))
+  const safePage = Math.min(page, totalPages)
+  const shouldPaginate = paginate && totalRows > effectivePageSize
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
+
+  const startIndex = shouldPaginate ? (safePage - 1) * effectivePageSize : 0
+  const visibleItems = shouldPaginate ? bodyItems.slice(startIndex, startIndex + effectivePageSize) : bodyItems
+
   const table = cloneElement(children, {}, sections.map(section => {
     if (!isValidElement(section) || section.type !== 'tbody') return section
-    return cloneElement(section as Element, {}, annotateRows((section as Element).props.children, labels))
+    return cloneElement(section as Element, {}, annotateRows(visibleItems, labels))
   }))
-  return <div className={`responsive-table ${className}`} role="region" aria-label={label} tabIndex={0}>{table}</div>
+
+  const rangeStart = totalRows === 0 ? 0 : startIndex + 1
+  const rangeEnd = Math.min(totalRows, startIndex + visibleItems.length)
+
+  return (
+    <div className="min-w-0">
+      <div className={`responsive-table ${className}`} role="region" aria-label={label} tabIndex={0}>
+        {table}
+      </div>
+      {shouldPaginate ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-4 py-2.5 text-xs">
+          <span className="tabular-nums text-[var(--sl-text-secondary)]">
+            Showing <strong className="font-semibold text-[var(--sl-text-header)]">{rangeStart}–{rangeEnd}</strong> of{' '}
+            <strong className="font-semibold text-[var(--sl-text-header)]">{totalRows}</strong>
+          </span>
+          <nav aria-label={`${label} pagination`} className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage(p => Math.max(1, Math.min(p, totalPages) - 1))}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+              Previous
+            </button>
+            {pageNumbers(safePage, totalPages).map((entry, idx) =>
+              entry === 'ellipsis' ? (
+                <span key={`ellipsis-${idx}`} className="px-1.5 text-[var(--sl-text-muted)]" aria-hidden="true">
+                  …
+                </span>
+              ) : (
+                <button
+                  key={entry}
+                  type="button"
+                  aria-current={entry === safePage ? 'page' : undefined}
+                  onClick={() => setPage(entry)}
+                  className={
+                    entry === safePage
+                      ? 'inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[6px] bg-[#0b5ea2] px-2 font-semibold tabular-nums text-white'
+                      : 'inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2 font-medium tabular-nums text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)]'
+                  }
+                >
+                  {entry}
+                </button>
+              ),
+            )}
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(p => Math.min(totalPages, Math.min(p, totalPages) + 1))}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Next
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </nav>
+        </div>
+      ) : null}
+    </div>
+  )
 }

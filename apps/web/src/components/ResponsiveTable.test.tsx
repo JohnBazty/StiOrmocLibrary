@@ -25,4 +25,39 @@ describe('ResponsiveTable', () => {
     expect(container.querySelector('.responsive-cell-value .responsive-cell-value')).toBeNull()
     expect(container.querySelector('td[data-label="Name"]')?.textContent).toBe('Alex')
   })
+
+  it('automatically paginates tables with more than pageSize rows and clamps when filtered', () => {
+    const makeTable = (count: number) => (
+      <ResponsiveTable label="Items" pageSize={5}>
+        <table>
+          <thead><tr><th>Item</th></tr></thead>
+          <tbody>
+            {Array.from({ length: count }, (_, idx) => (
+              <tr key={idx + 1}><td>Row {idx + 1}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </ResponsiveTable>
+    )
+
+    const { rerender } = render(makeTable(12))
+    expect(screen.getByText('Row 1')).toBeTruthy()
+    expect(screen.getByText('Row 5')).toBeTruthy()
+    expect(screen.queryByText('Row 6')).toBeNull()
+    expect(screen.getByText(/1–5/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Row 6')).toBeTruthy()
+    expect(screen.getByText('Row 10')).toBeTruthy()
+    expect(screen.queryByText('Row 1')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '3' }))
+    expect(screen.getByText('Row 11')).toBeTruthy()
+    expect(screen.getByText('Row 12')).toBeTruthy()
+
+    // Filtering down to 3 rows clamps back to page 1 and hides pagination bar
+    rerender(makeTable(3))
+    expect(screen.getByText('Row 1')).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: 'Items pagination' })).toBeNull()
+  })
 })

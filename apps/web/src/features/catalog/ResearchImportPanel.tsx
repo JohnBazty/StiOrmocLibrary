@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
+import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { Button, NoticeBanner, SectionCard } from '../../components/ui'
 import { useManagedShelves } from '../shelves/useManagedShelves'
 import { catalogInput } from './CatalogDetailsPanel'
@@ -68,7 +69,8 @@ export function ResearchImportPanel() {
         ) : (
           <div className="space-y-3">
             <p className="text-sm">{`${ready.length} of ${preview.rows.length} rows are ready. Rows that need fixing are skipped; correct them in the file and import again.`}</p>
-            <div className="max-h-96 overflow-auto rounded-xl border border-[#0b5ea2]/15 dark:border-white/15">
+            <div className="overflow-hidden rounded-xl border border-[#0b5ea2]/15 dark:border-white/15">
+              <ResponsiveTable label="Research rows">
               <table aria-label="Research rows" className="w-full min-w-[640px] text-left text-sm">
                 <thead className="sticky top-0 bg-[var(--sl-bg-elevated)] text-xs uppercase tracking-wide opacity-75"><tr><th className="p-2">Line</th><th className="p-2">Title</th><th className="p-2">Code</th><th className="p-2">Shelf</th><th className="p-2">Status</th></tr></thead>
                 <tbody className="divide-y divide-[#0b5ea2]/10 dark:divide-white/10">
@@ -86,6 +88,7 @@ export function ResearchImportPanel() {
                   })}
                 </tbody>
               </table>
+              </ResponsiveTable>
             </div>
             {ready.length ? <Button disabled={busy} onClick={() => ask(`Add ${ready.length} research ${ready.length === 1 ? 'record' : 'records'} with one barcode label each.`, () => { void importReady() })}>{busy ? 'Adding…' : `Import ${ready.length} ready records`}</Button> : null}
           </div>
