@@ -4,7 +4,17 @@ import type { AuthenticatedIdentity } from '../features/auth/auth-storage'
 import { PROFILE_UPDATED_EVENT } from '../features/users/profile-events'
 import { usersApi, type OwnProfile } from '../features/users/users-api'
 
-export function SidebarAccountCard({ identity, preview = false }: { identity: AuthenticatedIdentity | null; preview?: boolean }) {
+export function SidebarAccountCard({
+  identity,
+  preview = false,
+  compact = false,
+  onExpand,
+}: {
+  identity: AuthenticatedIdentity | null
+  preview?: boolean
+  compact?: boolean
+  onExpand?: () => void
+}) {
   const location = useLocation()
   const [profile, setProfile] = useState<OwnProfile | null>(null)
   const [photo, setPhoto] = useState<string | null>(null)
@@ -45,6 +55,23 @@ export function SidebarAccountCard({ identity, preview = false }: { identity: Au
   const role = profile?.role || identity?.role || 'Account'
   const parts = name.trim().split(/\s+/)
   const initials = name === 'Library account' ? role.slice(0, 2).toUpperCase() : `${parts[0]?.[0] ?? ''}${parts.length > 1 ? parts.at(-1)?.[0] ?? '' : ''}`.toUpperCase()
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={onExpand}
+        title={`${name} (${role === 'Librarian' ? 'Librarian / Admin' : role}) — Expand sidebar`}
+        aria-label={`${name} — Expand sidebar`}
+        className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#FFF200] text-xs font-black text-[#0b5ea2] ring-2 ring-white/25 transition-transform duration-200 hover:scale-110 active:scale-95"
+      >
+        {photo && photo !== failedPhoto ? (
+          <img src={photo} alt={name} onError={() => setFailedPhoto(photo)} className="h-full w-full object-cover" />
+        ) : (
+          <span aria-label="Profile initials">{initials}</span>
+        )}
+      </button>
+    )
+  }
   return <section aria-label="Signed-in account" className="mt-2 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
     <div className="flex items-center gap-3">
       <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#FFF200] text-sm font-black text-[#0b5ea2] ring-2 ring-white/20">

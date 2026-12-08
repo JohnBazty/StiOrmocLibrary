@@ -182,12 +182,6 @@ function Sidebar({
   const claims = preview.identity ?? getCurrentIdentity()
   const isCompactRail = !mobile && desktopCollapsed
   const isInert = mobile ? !open : false
-  const initials = (claims?.fullName || claims?.schoolId || 'U')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(part => part[0]?.toUpperCase() ?? '')
-    .join('') || 'U'
   return (
     <>
       {open ? <button aria-label="Close navigation" onClick={onClose} className="fixed inset-0 z-40 bg-[#0b5ea2]/45 backdrop-blur-sm lg:hidden" /> : null}
@@ -271,18 +265,13 @@ function Sidebar({
           )}
         </nav>
         <div className={cn('border-t border-white/10', isCompactRail ? 'flex justify-center p-2.5' : 'p-3')}>
-          {isCompactRail ? (
-            <button
-              type="button"
-              onClick={onToggleDesktopCollapse}
-              title={claims?.fullName ? `${claims.fullName} — Expand sidebar` : 'Expand sidebar'}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-xs font-bold text-white transition hover:bg-white/20"
-            >
-              {initials}
-            </button>
-          ) : (
-            <SidebarAccountCard key={`${claims?.source}:${claims?.userId}`} identity={claims} preview={preview.enabled} />
-          )}
+          <SidebarAccountCard
+            key={`${claims?.source}:${claims?.userId}`}
+            identity={claims}
+            preview={preview.enabled}
+            compact={isCompactRail}
+            onExpand={onToggleDesktopCollapse}
+          />
         </div>
         {!desktopCollapsed ? (
           <SidebarResizeHandle
