@@ -48,7 +48,6 @@ export function GcashPaymentPage() {
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [selectedTab, setSelectedTab] = useState<'mock' | 'manual'>('mock')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const requestKeyRef = useRef<string>(crypto.randomUUID())
@@ -67,11 +66,6 @@ export function GcashPaymentPage() {
     try {
       const data = await gcashApi.options(kind, targetId)
       setOptions(data)
-      if (data.pendingMockCheckout || data.checkoutMode === 'MockWallet' || data.checkoutMode === 'Both') {
-        setSelectedTab('mock')
-      } else {
-        setSelectedTab('manual')
-      }
     } catch (error) {
       setOptions(null)
       setLoadError(error instanceof Error ? error.message : 'GCash payment details could not load. Please try again.')
@@ -199,7 +193,7 @@ export function GcashPaymentPage() {
       <PageHeader
         eyebrow="GCash payment"
         title="Pay with GCash"
-        description="Complete your payment directly with GCash Express Pay or upload a receipt screenshot from your GCash app."
+        description="Complete your payment with GCash Express Pay and download or send your receipt for verification."
       />
 
       {loading ? (
@@ -298,7 +292,7 @@ export function GcashPaymentPage() {
                   </dl>
                 </div>
 
-                {selectedTab === 'manual' || options.checkoutMode === 'ManualReceipt' || !options.checkoutMode ? (
+                {options.checkoutMode === 'ManualReceipt' || !options.checkoutMode ? (
                   <div className="space-y-3">
                     <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--sl-text)]">
                       <QrCode size={16} className="text-[#0b5ea2]" aria-hidden="true" />
@@ -386,47 +380,10 @@ export function GcashPaymentPage() {
                 )}
               </SectionCard>
 
-              {/* Right Column — Mock GCash Checkout or Record Your GCash Payment */}
+              {/* Right Column — GCash Express Pay (or Manual Receipt only when configured) */}
               <SectionCard className="p-5 sm:p-6 lg:col-span-7">
-                {options.checkoutMode === 'Both' ? (
-                  <div
-                    role="tablist"
-                    aria-label="GCash checkout method"
-                    className="mb-5 grid grid-cols-2 gap-1.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-1"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={selectedTab === 'mock'}
-                      onClick={() => setSelectedTab('mock')}
-                      className={cn(
-                        'min-h-[40px] whitespace-nowrap rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
-                        selectedTab === 'mock'
-                          ? 'bg-[#0b5ea2] text-white shadow-sm'
-                          : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
-                      )}
-                    >
-                      GCash Express Pay
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={selectedTab === 'manual'}
-                      onClick={() => setSelectedTab('manual')}
-                      className={cn(
-                        'min-h-[40px] whitespace-nowrap rounded-[6px] px-3 py-2 text-xs font-semibold transition sm:text-sm',
-                        selectedTab === 'manual'
-                          ? 'bg-[#0b5ea2] text-white shadow-sm'
-                          : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
-                      )}
-                    >
-                      Upload Receipt
-                    </button>
-                  </div>
-                ) : null}
-
                 {options.checkoutMode === 'MockWallet' ||
-                (options.checkoutMode === 'Both' && selectedTab === 'mock') ||
+                options.checkoutMode === 'Both' ||
                 (options.pendingMockCheckout && options.checkoutMode !== 'ManualReceipt') ? (
                   <MockGcashCheckoutCard options={options} backPath={backPath} />
                 ) : (
