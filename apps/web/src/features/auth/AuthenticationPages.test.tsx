@@ -18,7 +18,7 @@ describe('authentication pages', () => {
   it('shows school-ID login without public personnel links with a registration link', () => {
     render(<MemoryRouter><ThemeProvider><LoginPage /></ThemeProvider></MemoryRouter>)
     expect(screen.queryByLabelText('Login as')).toBeNull()
-    expect(screen.getByLabelText('Student ID / Faculty ID')).toBeTruthy()
+    expect(screen.getByLabelText('User ID')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Activate your account' }).getAttribute('href')).toBe('/register')
     expect(screen.queryByRole('link', { name: 'System Administrator Login' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Forgot Password?' }).getAttribute('href')).toBe('/forgot-password')
@@ -94,7 +94,7 @@ describe('authentication pages', () => {
     const remember = await screen.findByRole<HTMLInputElement>('checkbox', { name: /Remember this device/ })
     expect(remember.checked).toBe(false)
     fireEvent.click(remember)
-    fireEvent.change(screen.getByLabelText('Student ID / Faculty ID'), { target: { value: 'TEST-001' } })
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'TEST-001' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'test-only' } })
     fireEvent.click(screen.getByRole('button', { name: 'Log In' }))
     fireEvent.change(await screen.findByLabelText('Login code'), { target: { value: '123456' } })
