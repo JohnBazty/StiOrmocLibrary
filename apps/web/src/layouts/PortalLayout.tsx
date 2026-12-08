@@ -209,7 +209,7 @@ function Sidebar({
           aria-controls="portal-navigation"
           aria-expanded={!desktopCollapsed}
           title={desktopCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse to icon rail (Ctrl+B)'}
-          className="absolute -right-3.5 top-6 z-50 hidden h-7 w-7 items-center justify-center rounded-full border-2 border-[#0b5ea2]/30 bg-white text-[#0b5ea2] shadow-md transition-all duration-150 hover:scale-110 hover:border-[#0b5ea2] hover:bg-[#0b5ea2] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFF200] dark:border-[#FFF200]/60 dark:bg-[#132a3f] dark:text-[#FFF200] dark:hover:bg-[#FFF200] dark:hover:text-[#132a3f] lg:inline-flex"
+          className="absolute -right-3.5 top-1/2 z-50 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#0b5ea2]/30 bg-white text-[#0b5ea2] shadow-md transition-all duration-150 hover:scale-110 hover:border-[#0b5ea2] hover:bg-[#0b5ea2] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFF200] dark:border-[#FFF200]/60 dark:bg-[#132a3f] dark:text-[#FFF200] dark:hover:bg-[#FFF200] dark:hover:text-[#132a3f] lg:inline-flex"
         >
           {desktopCollapsed ? <ChevronRight size={15} strokeWidth={2.5} aria-hidden="true" /> : <ChevronLeft size={15} strokeWidth={2.5} aria-hidden="true" />}
         </button>
