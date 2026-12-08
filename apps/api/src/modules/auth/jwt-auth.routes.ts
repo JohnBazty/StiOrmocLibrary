@@ -17,7 +17,7 @@ import { db } from '../../config/db.js'
 import { env } from '../../config/env.js'
 import { HttpError } from '../../core/http-error.ts'
 import { activeEnrollmentSemester, enrollmentEnabled, rosterRegistrationRequired } from '../enrollment/enrollment-policy.ts'
-import { rosterRegistration, facultyRosterRegistration } from '../enrollment/roster-registration.service.ts'
+import { autoRosterRegistration, rosterRegistration, facultyRosterRegistration } from '../enrollment/roster-registration.service.ts'
 
 type Service = typeof jwtAuthService
 export function createJwtLoginController(service: Service = jwtAuthService) {
@@ -126,6 +126,14 @@ jwtAuthRouter.get('/faculty-roster-registration',async (_request,response,next)=
 for(const step of ['begin','verify','complete'] as const)jwtAuthRouter.post(`/faculty-roster-registration/${step}`,step==='begin'?rosterCodeLimiter:rosterStepLimiter,async(request,response,next)=>{
   response.set('Cache-Control','no-store')
   try{response.json({success:true,data:await facultyRosterRegistration[step](request.body)})}catch(e){next(e)}
+})
+jwtAuthRouter.get('/account-activation',async (_request,response,next)=>{
+  response.set('Cache-Control','no-store')
+  try{response.json({success:true,data:{enabled:enrollmentEnabled(),open:enrollmentEnabled()&&Boolean(await activeEnrollmentSemester(db))}})}catch(e){next(e)}
+})
+for(const step of ['begin','verify','complete'] as const)jwtAuthRouter.post(`/account-activation/${step}`,step==='begin'?rosterCodeLimiter:rosterStepLimiter,async(request,response,next)=>{
+  response.set('Cache-Control','no-store')
+  try{response.json({success:true,data:await autoRosterRegistration[step](request.body)})}catch(e){next(e)}
 })
 const ownershipSetupLimiter=rateLimit({windowMs:15*60_000,limit:30,standardHeaders:'draft-8',legacyHeaders:false})
 for(const action of ['setupPreview','complete'] as const)jwtAuthRouter.post(`/ownership-setup/${action==='setupPreview'?'preview':'complete'}`,ownershipSetupLimiter,async(request,response,next)=>{

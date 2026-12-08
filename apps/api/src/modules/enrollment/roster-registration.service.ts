@@ -122,3 +122,117 @@ export function createRosterRegistration(database:Pool=db,sendCode=sendSchoolVer
 }
 export const rosterRegistration=createRosterRegistration()
 export const facultyRosterRegistration=createRosterRegistration(db,sendSchoolVerificationCode,enrollmentEnabled,'Faculty')
+
+export function createAutoRosterRegistration(database:Pool=db,sendCode=sendSchoolVerificationCode,enabled=enrollmentEnabled) {
+  const notOpen=()=>new HttpError(409,'ROSTER_REGISTRATION_CLOSED','Account activation is paused until the next semester starts.')
+  async function run<T>(work:(q:PoolConnection)=>Promise<T>){
+    if(!enabled())throw notOpen()
+    const q=await database.getConnection()
+    try{await q.beginTransaction();const started=await lockEnrollment(q);if(!started)throw notOpen();const data=await work(q);await q.commit();return data}
+    catch(e){await q.rollback();throw e}finally{q.release()}
+  }
+  async function current(q:PoolConnection,challengeId:string) {
+    const [rows]=await q.execute<RowDataPacket[]>('SELECT * FROM enrollment_signup_challenges WHERE challenge_id=? FOR UPDATE',[challengeId])
+    const row=rows[0], term=await activeEnrollmentSemester(q)
+    const resolvedRole: RosterRole | null = row?.roster_role==='Student'?'Student':row?.roster_role==='Faculty'?'Faculty':null
+    if(!row||!resolvedRole||!term||Number(row.semester_id)!==Number(term.semester_id)||+new Date(row.expires_at)<=Date.now())throw invalid()
+    const student=await rosterStudent(q,Number(term.semester_id),String(row.school_id),resolvedRole)
+    if(!student||Number(student.roster_id)!==Number(row.roster_id)||student.school_email!==row.school_email)throw invalid()
+    return {row,student,resolvedRole}
+  }
+  return {
+    async begin(body:unknown){
+      const schoolId=normalizeSchoolId(object(body).school_id)
+      if(!/^[A-Z0-9][A-Z0-9._-]{2,49}$/.test(schoolId))throw new HttpError(422,'USER_ID_INVALID','Enter a valid User ID.')
+      const challengeId=randomUUID(),code=String(randomInt(0,1_000_000)).padStart(6,'0')
+      const target=await run(async q=>{
+        const term=await activeEnrollmentSemester(q)
+        if(!term)throw notOpen()
+        const [studentMatch,facultyMatch]=await Promise.all([
+          rosterStudent(q,Number(term.semester_id),schoolId,'Student'),
+          rosterStudent(q,Number(term.semester_id),schoolId,'Faculty'),
+        ])
+        if(studentMatch&&facultyMatch){
+          throw new HttpError(409,'ROSTER_ROLE_AMBIGUOUS','This User ID appears on both the Student and Faculty rosters. Please contact the library for assistance.')
+        }
+        const member=studentMatch??facultyMatch
+        if(!member)throw new HttpError(422,'ROSTER_NOT_FOUND','This User ID is not on the active Student or Faculty roster. Contact the library or registrar.')
+        const resolvedRole: RosterRole = studentMatch ? 'Student' : 'Faculty'
+        if(!member.school_email)throw new HttpError(422,'ROSTER_EMAIL_MISSING','No school email is listed for this User ID. Contact the library or registrar.')
+        const [existing]=await q.execute<RowDataPacket[]>(`SELECT 1 FROM accounts WHERE school_id=?
+          UNION ALL SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) OR school_id=? OR institutional_id=? LIMIT 1`,[schoolId,member.school_email,schoolId,schoolId])
+        if(existing.length)throw new HttpError(409,'ACCOUNT_ALREADY_EXISTS','An account already exists for this User ID or email. Sign in instead.')
+        const timestamp=new Date()
+        const [saved]=await q.execute<ResultSetHeader>(`INSERT INTO enrollment_signup_challenges
+          (challenge_id,semester_id,roster_id,school_id,school_email,code_hash,sent_at,expires_at,roster_role)
+          VALUES (?,?,?,?,?,?,?,?,?)
+          ON CONFLICT (school_id) DO UPDATE SET challenge_id=EXCLUDED.challenge_id,semester_id=EXCLUDED.semester_id,
+            roster_id=EXCLUDED.roster_id,roster_role=EXCLUDED.roster_role,school_email=EXCLUDED.school_email,code_hash=EXCLUDED.code_hash,
+            grant_hash=NULL,sent_at=EXCLUDED.sent_at,expires_at=EXCLUDED.expires_at,
+            attempts=CASE WHEN enrollment_signup_challenges.expires_at<=EXCLUDED.sent_at THEN 0 ELSE enrollment_signup_challenges.attempts END
+          WHERE enrollment_signup_challenges.sent_at<=EXCLUDED.sent_at-INTERVAL '1 minute'
+            AND (enrollment_signup_challenges.expires_at<=EXCLUDED.sent_at OR
+              (enrollment_signup_challenges.grant_hash IS NULL AND enrollment_signup_challenges.attempts<5))
+          RETURNING school_email`,[challengeId,term.semester_id,member.roster_id,schoolId,member.school_email,digest('code',challengeId,code),timestamp,new Date(+timestamp+codeTtl),resolvedRole])
+        return saved.affectedRows ? String(member.school_email) : null
+      })
+      if(target){
+        try{await sendCode(target,code)}
+        catch(err){
+          await database.execute('UPDATE enrollment_signup_challenges SET code_hash=NULL WHERE challenge_id=?',[challengeId])
+          throw err
+        }
+      }
+      return {challengeId}
+    },
+    async verify(body:unknown){
+      const input=object(body),challengeId=String(input.challenge_id??''),code=String(input.code??'')
+      if(!uuid.test(challengeId)||!/^\d{6}$/.test(code))throw invalid()
+      const grant=randomBytes(32).toString('hex')
+      const ok=await run(async q=>{
+        const {row}=await current(q,challengeId)
+        if(!row.code_hash||row.grant_hash||Number(row.attempts)>=5)return false
+        if(!equal(row.code_hash,digest('code',challengeId,code))){
+          await q.execute('UPDATE enrollment_signup_challenges SET attempts=attempts+1 WHERE challenge_id=?',[challengeId])
+          return false
+        }
+        await q.execute('UPDATE enrollment_signup_challenges SET code_hash=NULL,grant_hash=?,expires_at=? WHERE challenge_id=?',
+          [digest('grant',challengeId,grant),new Date(Date.now()+codeTtl),challengeId])
+        return true
+      })
+      if(!ok)throw invalid()
+      return {grant}
+    },
+    async complete(body:unknown){
+      const input=object(body),challengeId=String(input.challenge_id??''),grant=String(input.grant??'')
+      if(!uuid.test(challengeId)||! /^[a-f0-9]{64}$/.test(grant))throw invalid()
+      const password=typeof input.password==='string'?input.password:''
+      if(password.length<8||Buffer.byteLength(password)>72||password!==input.confirm_password)
+        throw new HttpError(422,'ROSTER_PASSWORD_INVALID','Use a password of at least 8 characters and enter it twice. The password must fit within 72 bytes.')
+      await run(async q=>{const {row}=await current(q,challengeId);if(!equal(row.grant_hash,digest('grant',challengeId,grant)))throw invalid()})
+      const passwordHash=await bcrypt.hash(password,12)
+      return run(async q=>{
+        const {row,student,resolvedRole}=await current(q,challengeId)
+        if(!equal(row.grant_hash,digest('grant',challengeId,grant)))throw invalid()
+        let accountId: number
+        try {
+          accountId=await createActiveAccount(q,{
+            school_id:student.school_id,email:student.school_email,first_name:student.first_name,last_name:student.last_name,
+            program_strand:student.program,year_grade_level:student.year_level,requested_role:resolvedRole,password_hash:passwordHash,
+          },student.student_name)
+        } catch (err) {
+          if ((err as { code?: string } | null)?.code === '23505') {
+            throw new HttpError(409, 'ACCOUNT_ALREADY_EXISTS', 'An account already exists for this User ID or email. Sign in instead.')
+          }
+          throw err
+        }
+        await linkSemesterMember(q,Number(row.semester_id),accountId,student.school_id,student.student_name)
+        if(resolvedRole==='Faculty'&&student.program)await q.execute('INSERT INTO faculty_department_assignments(account_id,department,updated_by)VALUES(?,?,?)',[accountId,student.program,student.roster_uploaded_by])
+        await q.execute("UPDATE registration_requests SET status='Completed',password_hash=NULL,code_hash=NULL,updated_at=NOW() WHERE school_id=? AND requested_role=? AND status IN ('PendingEmail','PendingApproval')",[student.school_id,resolvedRole])
+        await q.execute('DELETE FROM enrollment_signup_challenges WHERE challenge_id=?',[challengeId])
+        return {status:'Active',schoolId:String(student.school_id),role:resolvedRole}
+      })
+    },
+  }
+}
+export const autoRosterRegistration=createAutoRosterRegistration()

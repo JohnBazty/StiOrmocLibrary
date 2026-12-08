@@ -138,6 +138,20 @@ export async function rosterRegistrationRequest<T>(step = '', body?: object, sig
   return payload.data
 }
 
+export async function accountActivationRequest<T>(step = '', body?: object, signal?: AbortSignal): Promise<T> {
+  const response = await fetch('/api/v1/auth/account-activation' + step, {
+    method: body ? 'POST' : 'GET',
+    headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal,
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok || !payload?.data) {
+    throw new AuthenticationError(payload?.message ?? 'Account activation is temporarily unavailable. Try again.', payload?.code)
+  }
+  return payload.data
+}
+
 async function recoveryRequest<T>(action: string, body: Record<string, string>): Promise<T> {
   const response = await fetch(`/api/v1/auth/password-recovery/${action}`, {
     method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body),

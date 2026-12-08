@@ -27,18 +27,19 @@ describe('authentication pages', () => {
   it('pauses signup before the first semester starts and directs existing users to sign in', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { enabled: true, open: false } }) }))
     render(<MemoryRouter><RegistrationPage /></MemoryRouter>)
-    expect(await screen.findByText(/Student account activation opens when the library starts the semester/)).toBeTruthy()
+    expect(await screen.findByText(/Account activation opens when the library starts the semester/)).toBeTruthy()
+    expect(screen.queryByLabelText('Account type')).toBeNull()
     expect(screen.queryByLabelText('Register as')).toBeNull()
-    expect(screen.queryByLabelText('Student ID')).toBeNull()
+    expect(screen.queryByLabelText('User ID')).toBeNull()
     expect(screen.getByRole('link', { name: 'Sign In Here' })).toBeTruthy()
   })
 
-  it.each(['Student','Faculty'] as const)('%s verifies the roster email before accepting a password and continues to sign-in without approval', async role => {
+  it('auto-detects Student or Faculty by User ID without a role dropdown and continues to sign-in', async () => {
     const request = vi.fn(async (path: string, _options?: RequestInit) => ({
       ok: true,
       json: async () => ({ data: path.endsWith('/begin') ? { challengeId: 'test-challenge' }
         : path.endsWith('/verify') ? { grant: 'test-grant' }
-        : path.endsWith('/complete') ? { schoolId: '0001234' } : { enabled: true, open: true } }),
+        : path.endsWith('/complete') ? { schoolId: '0001234', role: 'Student' } : { enabled: true, open: true } }),
     }))
     vi.stubGlobal('fetch', request)
     function SignInDestination() {
@@ -49,15 +50,15 @@ describe('authentication pages', () => {
       <Route path="/register" element={<RegistrationPage popup />} />
       <Route path="/login" element={<SignInDestination />} />
     </Routes></MemoryRouter>)
-    if(role==='Faculty')fireEvent.change(screen.getByLabelText('Account type'),{target:{value:'Faculty'}})
-    fireEvent.change(await screen.findByLabelText(`${role} ID`), { target: { value: '0001234' } })
+    expect(screen.queryByLabelText('Account type')).toBeNull()
+    fireEvent.change(await screen.findByLabelText('User ID'), { target: { value: '0001234' } })
     expect(screen.queryByLabelText('School Email')).toBeNull()
     expect(screen.queryByLabelText('Password')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Send email code' }))
     fireEvent.change(await screen.findByLabelText('Email verification code'), { target: { value: '123456' } })
-    const begin=request.mock.calls.find(call=>call[0].endsWith('/begin'))
-    expect(begin?.[1]?.body).toBe(JSON.stringify({school_id:'0001234'}))
-    expect(begin?.[0]).toContain(role==='Faculty'?'/faculty-roster-registration/':'/roster-registration/')
+    const begin = request.mock.calls.find(call => call[0].endsWith('/begin'))
+    expect(begin?.[1]?.body).toBe(JSON.stringify({ school_id: '0001234' }))
+    expect(begin?.[0]).toBe('/api/v1/auth/account-activation/begin')
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'ExamplePass123' } })
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'ExamplePass123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))

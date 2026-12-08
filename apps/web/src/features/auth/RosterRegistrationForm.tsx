@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AuthMessage } from './AuthMessage'
 import { OtpCodeInput } from './OtpCodeInput'
-import { rosterRegistrationRequest } from './auth-api'
+import { accountActivationRequest, rosterRegistrationRequest } from './auth-api'
 
 type Props = {
   role?: 'Student'|'Faculty'
@@ -11,7 +11,7 @@ type Props = {
   onComplete: (schoolId: string) => void
 }
 
-export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, role='Student' }: Props) {
+export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, role }: Props) {
   const [schoolId, setSchoolId] = useState('')
   const [challengeId, setChallengeId] = useState('')
   const [code, setCode] = useState('')
@@ -25,6 +25,11 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
   const lastAutoCode = useRef('')
   const normalizedId = schoolId.trim().toUpperCase()
   const validId = /^[A-Z0-9][A-Z0-9._-]{2,49}$/.test(normalizedId)
+  const idLabel = role ? `${role} ID` : 'User ID'
+
+  function sendStep<T>(step: string, body: object) {
+    return role ? rosterRegistrationRequest<T>(step, body, undefined, role) : accountActivationRequest<T>(step, body)
+  }
 
   useEffect(() => {
     if (!retryAt) return
@@ -33,7 +38,7 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
   }, [retryAt])
 
   async function requestCode() {
-    const result = await rosterRegistrationRequest<{ challengeId: string }>('/begin', { school_id: normalizedId }, undefined, role)
+    const result = await sendStep<{ challengeId: string }>('/begin', { school_id: normalizedId })
     lastAutoCode.current = ''
     setChallengeId(result.challengeId)
     setCode('')
@@ -42,7 +47,7 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
   }
 
   async function verifyEmailCode(nextCode: string) {
-    const result = await rosterRegistrationRequest<{ grant: string }>('/verify', { challenge_id: challengeId, code: nextCode }, undefined, role)
+    const result = await sendStep<{ grant: string }>('/verify', { challenge_id: challengeId, code: nextCode })
     setGrant(result.grant)
     setCode('')
   }
@@ -77,9 +82,9 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
         setError('The passwords do not match.')
         return
       }
-      const result = await rosterRegistrationRequest<{ schoolId: string }>('/complete', {
+      const result = await sendStep<{ schoolId: string }>('/complete', {
         challenge_id: challengeId, grant, password, confirm_password: confirmation,
-      }, undefined, role)
+      })
       onComplete(result.schoolId)
     })
   }
@@ -97,14 +102,18 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
   return <form className="mt-5 space-y-4" onSubmit={submit}>
     {error && <AuthMessage error>{error}</AuthMessage>}
     {!challengeId ? <>
-      <p className="text-sm">Enter the {role} ID on your school record. We use the school email on the enrollment roster.</p>
-      <label className="block space-y-2 text-sm font-bold">{role} ID
-        <input required maxLength={50} autoComplete="username" className={fieldClass} value={schoolId} disabled={busy}
+      <p className="text-sm">
+        {role
+          ? `Enter the ${role} ID on your school record. We use the school email on the enrollment roster.`
+          : 'Enter your Student or Faculty ID from the school roster. We will detect your account type automatically and send a code to your school email.'}
+      </p>
+      <label className="block space-y-2 text-sm font-bold">{idLabel}
+        <input required maxLength={50} autoComplete="username" placeholder="e.g., 02000123456 or FAC-001" className={fieldClass} value={schoolId} disabled={busy}
           aria-invalid={schoolId.trim().length > 0 && !validId ? true : undefined}
           onChange={event => setSchoolId(event.target.value)} />
       </label>
       {schoolId.trim().length > 0 && !validId && (
-        <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-300">Enter a valid {role} ID (at least 3 letters, numbers, dots, underscores, or hyphens).</p>
+        <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-300">Enter a valid {idLabel} (at least 3 letters, numbers, dots, underscores, or hyphens).</p>
       )}
     </> : !grant ? <>
       <p role="status" className="text-sm">A 6-digit verification code was sent to your school email. Check your inbox and spam folder.</p>
