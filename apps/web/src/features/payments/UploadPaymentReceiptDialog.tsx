@@ -190,11 +190,11 @@ export function UploadPaymentReceiptDialog({ options, onClose, onSubmitted }: Pr
           />
         )}
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--sl-border)] pt-3">
-          <Button type="button" variant="secondary" disabled={submitting} onClick={onClose}>
+        <div className="flex flex-col-reverse gap-2 border-t border-[var(--sl-border)] pt-3 sm:flex-row sm:justify-end">
+          <Button type="button" variant="secondary" disabled={submitting} onClick={onClose} className="min-h-[44px] w-full sm:min-h-[38px] sm:w-auto">
             Cancel
           </Button>
-          <Button type="submit" disabled={!canSubmit}>
+          <Button type="submit" disabled={!canSubmit} className="min-h-[44px] w-full sm:min-h-[38px] sm:w-auto">
             <Upload size={15} aria-hidden="true" />
             {submitting ? 'Uploading…' : 'Upload receipt'}
           </Button>

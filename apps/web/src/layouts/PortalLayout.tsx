@@ -471,7 +471,7 @@ export function PortalLayout({ role }: { role: Role }) {
             aria-label="Open navigation"
             aria-controls="portal-navigation"
             aria-expanded={sidebarOpen}
-            className="mr-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#0b5ea2] text-white shadow-sm transition-colors hover:bg-[#094e87] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
+            className="mr-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[#0b5ea2] text-white shadow-sm transition-colors hover:bg-[#094e87] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b5ea2] lg:hidden"
           >
             <Menu size={19} strokeWidth={2.2} aria-hidden="true" />
           </button>

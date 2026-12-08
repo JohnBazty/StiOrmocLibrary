@@ -242,7 +242,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
             <div
               role="tablist"
               aria-label="GCash refund payout mode"
-              className="grid grid-cols-2 gap-1.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-1"
+              className="grid grid-cols-1 gap-1.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-1 sm:grid-cols-2"
             >
               <button
                 type="button"
@@ -251,7 +251,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                 disabled={busy}
                 onClick={() => setGcashMode('mock')}
                 className={cn(
-                  'min-h-[38px] whitespace-nowrap rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:text-sm',
+                  'min-h-[44px] rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:min-h-[38px] sm:text-sm',
                   gcashMode === 'mock'
                     ? 'bg-[#0b5ea2] text-white shadow-sm'
                     : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
@@ -270,7 +270,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                   setGcashMode('manual')
                 }}
                 className={cn(
-                  'min-h-[38px] whitespace-nowrap rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:text-sm',
+                  'min-h-[44px] rounded-[6px] px-3 py-1.5 text-xs font-semibold transition sm:min-h-[38px] sm:text-sm',
                   gcashMode === 'manual'
                     ? 'bg-[#0b5ea2] text-white shadow-sm'
                     : 'text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',

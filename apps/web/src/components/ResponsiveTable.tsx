@@ -101,17 +101,17 @@ export function ResponsiveTable({
         {table}
       </div>
       {shouldPaginate ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-4 py-2.5 text-xs">
+        <div className="flex flex-col gap-2.5 border-t border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-3 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-2.5">
           <span className="tabular-nums text-[var(--sl-text-secondary)]">
             Showing <strong className="font-semibold text-[var(--sl-text-header)]">{rangeStart}–{rangeEnd}</strong> of{' '}
             <strong className="font-semibold text-[var(--sl-text-header)]">{totalRows}</strong>
           </span>
-          <nav aria-label={`${label} pagination`} className="flex flex-wrap items-center gap-1">
+          <nav aria-label={`${label} pagination`} className="flex flex-wrap items-center gap-1.5 sm:gap-1">
             <button
               type="button"
               disabled={safePage <= 1}
               onClick={() => setPage(p => Math.max(1, Math.min(p, totalPages) - 1))}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-1 font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[34px] sm:px-2.5"
             >
               <ChevronLeft size={14} aria-hidden="true" />
               Previous
@@ -129,8 +129,8 @@ export function ResponsiveTable({
                   onClick={() => setPage(entry)}
                   className={
                     entry === safePage
-                      ? 'inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[6px] bg-[#0b5ea2] px-2 font-semibold tabular-nums text-white'
-                      : 'inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2 font-medium tabular-nums text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)]'
+                      ? 'inline-flex min-h-[44px] min-w-[40px] items-center justify-center rounded-[6px] bg-[#0b5ea2] px-2 font-semibold tabular-nums text-white sm:min-h-[34px] sm:min-w-[34px]'
+                      : 'inline-flex min-h-[44px] min-w-[40px] items-center justify-center rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2 font-medium tabular-nums text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] sm:min-h-[34px] sm:min-w-[34px]'
                   }
                 >
                   {entry}
@@ -141,7 +141,7 @@ export function ResponsiveTable({
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setPage(p => Math.min(totalPages, Math.min(p, totalPages) + 1))}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-1 font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-bg-hover)] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[34px] sm:px-2.5"
             >
               Next
               <ChevronRight size={14} aria-hidden="true" />

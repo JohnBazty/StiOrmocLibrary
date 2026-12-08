@@ -106,7 +106,7 @@ export function PaymentAction({ kind, targetId, onUpdated, allowNew = true, refr
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Link
         to={gcashUrl}
-        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] bg-[#0b5ea2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#094e87] sm:min-h-[36px]"
+        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] bg-[#0b5ea2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#094e87] sm:min-h-[36px]"
       >
         <Wallet size={15} aria-hidden="true" />
         Pay with GCash
@@ -114,7 +114,7 @@ export function PaymentAction({ kind, targetId, onUpdated, allowNew = true, refr
       <button
         type="button"
         onClick={() => setUploadOpen(true)}
-        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)] sm:min-h-[36px]"
+        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)] sm:min-h-[36px]"
       >
         <Upload size={14} aria-hidden="true" />
         Upload receipt
