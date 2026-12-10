@@ -40,12 +40,24 @@ export async function saveFoundation(kindValue:string,recordId:unknown,body:Reco
  const name=clean(body.name),code=clean(body.code).toUpperCase(),status=body.status==='Archived'?'Archived':'Active'
  if(!name||name.length>(kind==='programs'||kind==='courses'?150:100))throw fail('Enter a name within the allowed length.')
  if((kind==='programs'||kind==='courses')&&(!code||code.length>40))throw fail('Enter a code up to 40 characters.')
- const program=kind==='courses'?id(body.programId):null,recordKind=kind==='types'?body.recordKind:null
+ let program=kind==='courses'&&body.programId?id(body.programId):null
+ const recordKind=kind==='types'?body.recordKind:null
  if(kind==='types'&&!['Book','Research/Thesis'].includes(String(recordKind)))throw fail('Choose Book or Research / Thesis.')
  await transaction(actor,async c=>{
   await c.execute('SELECT pg_advisory_xact_lock(734032)')
   const old=record?(await rows(c,`SELECT * FROM ${spec.table} WHERE ${spec.id}=? FOR UPDATE`,[record]))[0]:null
   if(record&&(!old||Number(old.row_version)!==Number(body.version)))throw fail('This entry changed. Refresh and try again.',409)
+  if(kind==='courses'&&!program){
+   if(old?.program_id){program=Number(old.program_id)}
+   else{
+    const shs=(await rows(c,"SELECT program_id FROM catalog_programs WHERE UPPER(code)='SHS' AND lifecycle_status='Active' LIMIT 1"))[0]
+    if(shs){program=Number(shs.program_id)}
+    else{
+     const inserted=await rows(c,"INSERT INTO catalog_programs(code,name,lifecycle_status) VALUES('SHS','Senior High School','Active') ON CONFLICT(code) DO UPDATE SET lifecycle_status='Active' RETURNING program_id")
+     program=Number(inserted[0].program_id)
+    }
+   }
+  }
   if(program&&!(await rows(c,"SELECT program_id FROM catalog_programs WHERE program_id=? AND lifecycle_status='Active'",[program])).length)throw fail('Choose an active program.')
   if(old&&kind==='types'&&old.record_kind!==recordKind&&(await rows(c,'SELECT 1 FROM catalog_title_details WHERE type_id=? LIMIT 1',[record])).length)throw fail('The type is in use. Its book/research classification cannot change.')
   if((await rows(c,`SELECT 1 FROM ${spec.table} WHERE LOWER(name)=LOWER(?) AND ${spec.id}<>?${kind==='courses'?' AND program_id=?':''} LIMIT 1`,kind==='courses'?[name,record??0,program]:[name,record??0])).length)throw fail('An entry with this name already exists.')

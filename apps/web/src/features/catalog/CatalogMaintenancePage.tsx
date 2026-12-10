@@ -117,21 +117,6 @@ function FoundationEditor({ kind }: { kind: Kind }) {
               />
             </label>
           )}
-          {kind === 'courses' && (
-            <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Program<RequiredMark />
-              <select aria-required="true"
-                className={catalogInput}
-                value={edit.programId ?? ''}
-                onChange={(e) => setEdit({ ...edit, programId: Number(e.target.value) })}
-              >
-                <option value="">Choose program</option>
-                {options?.programs.filter((p) => p.status === 'Active').map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
           {kind === 'types' && (
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
               Classification<RequiredMark />
@@ -158,7 +143,7 @@ function FoundationEditor({ kind }: { kind: Kind }) {
           </label>
           <div className="flex flex-wrap gap-3 sm:col-span-2">
             <Button
-              disabled={busy || !edit.name?.trim() || (kind === 'courses' && !edit.programId)}
+              disabled={busy || !edit.name?.trim()}
               onClick={() => ask(`${edit.id ? 'Save changes to' : 'Add'} ${edit.name}.`, () => { void save() })}
             >
               {edit.id ? 'Save changes' : kind === 'programs' ? 'Add program' : 'Add strand'}

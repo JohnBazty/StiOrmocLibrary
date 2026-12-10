@@ -31,5 +31,6 @@ it('renders Programs & strands maintenance with Programs and Strands tabs',async
  expect(screen.getByRole('button',{name:'Add program'})).toBeTruthy()
  fireEvent.click(screen.getByRole('button',{name:'Strands'}))
  expect(await screen.findByRole('heading',{name:'Strands'})).toBeTruthy()
+ expect(screen.queryByText('Choose program')).toBeNull()
  expect(screen.getByRole('button',{name:'Add strand'})).toBeTruthy()
 })
