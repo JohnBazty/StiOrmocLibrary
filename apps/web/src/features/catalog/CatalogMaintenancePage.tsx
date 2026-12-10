@@ -52,7 +52,7 @@ const primarySetupSections = [
   { key: 'violation-rules', label: 'Violation rules', icon: ShieldAlert, hint: 'Warnings, fines & urgent alert rules' },
   { key: 'lost-book-rules', label: 'Lost-book rules', icon: BookX, hint: 'Copy replacement, book-price payment & deadline' },
   { key: 'conditions', label: 'Book conditions', icon: Wrench, hint: 'Your own conditions & how each behaves' },
-  { key: 'programs', label: 'Programs & departments', icon: GraduationCap, hint: 'Programs & departments for research' },
+  { key: 'programs', label: 'Programs & strands', icon: GraduationCap, hint: 'Programs & strands for research and catalog' },
   { key: 'printing', label: 'Printing settings', icon: Printer, hint: 'Paper rates & print service rules' },
   { key: 'schedule', label: 'Library hours', icon: Clock, hint: 'Operating schedule & closures' },
 ] as const
@@ -78,7 +78,7 @@ function FoundationEditor({ kind }: { kind: Kind }) {
     setNotice('')
     try {
       setOptions(await enhancedCatalog.saveFoundation(kind, edit.id ? Number(edit.id) : null, edit))
-      setNotice(`${edit.name} saved to ${kind === 'programs' ? 'Programs' : 'Departments'}.`)
+      setNotice(`${edit.name} saved to ${kind === 'programs' ? 'Programs' : 'Strands'}.`)
       setEdit({ name: '', code: '', recordKind: 'Book', status: 'Active' })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to save.')
@@ -90,7 +90,7 @@ function FoundationEditor({ kind }: { kind: Kind }) {
   return (
     <div className="space-y-4 text-slate-900 dark:text-slate-100">
       <SectionCard className="p-5">
-        <h2 className="font-display text-lg font-bold">{kind === 'programs' ? 'Programs' : 'Departments'}</h2>
+        <h2 className="font-display text-lg font-bold">{kind === 'programs' ? 'Programs' : 'Strands'}</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
           Archived entries remain linked to past catalog records. Choose active entries for new records.
         </p>
@@ -161,7 +161,7 @@ function FoundationEditor({ kind }: { kind: Kind }) {
               disabled={busy || !edit.name?.trim() || (kind === 'courses' && !edit.programId)}
               onClick={() => ask(`${edit.id ? 'Save changes to' : 'Add'} ${edit.name}.`, () => { void save() })}
             >
-              {edit.id ? 'Save changes' : kind === 'programs' ? 'Add program' : 'Add department'}
+              {edit.id ? 'Save changes' : kind === 'programs' ? 'Add program' : 'Add strand'}
             </Button>
             {edit.id && (
               <Button
@@ -329,7 +329,7 @@ export function CatalogMaintenancePage() {
             <div className="flex flex-wrap gap-2 border-t border-slate-200/80 pt-3 dark:border-slate-700/60" aria-label="Academic group settings">
               {([
                 ['programs', 'Programs'],
-                ['courses', 'Departments'],
+                ['courses', 'Strands'],
               ] as const).map(([key, label]) => (
                 <Button key={key} variant={tab === key ? 'primary' : 'secondary'} onClick={() => openTab(key)}>
                   {label}

@@ -23,3 +23,13 @@ it('keeps URL, panel and browser history together for legacy catalog links',asyn
  fireEvent.click(screen.getByRole('button',{name:'Browser back'}))
  await waitFor(()=>expect(screen.getByLabelText('Find a title')).toBeTruthy())
 })
+
+it('renders Programs & strands maintenance with Programs and Strands tabs',async()=>{
+ render(<MemoryRouter initialEntries={['/librarian/maintenance?tab=programs']}><CatalogMaintenancePage/></MemoryRouter>)
+ expect(screen.getByRole('button',{name:/Programs & strands/i})).toBeTruthy()
+ expect(screen.getByRole('heading',{name:'Programs'})).toBeTruthy()
+ expect(screen.getByRole('button',{name:'Add program'})).toBeTruthy()
+ fireEvent.click(screen.getByRole('button',{name:'Strands'}))
+ expect(await screen.findByRole('heading',{name:'Strands'})).toBeTruthy()
+ expect(screen.getByRole('button',{name:'Add strand'})).toBeTruthy()
+})
