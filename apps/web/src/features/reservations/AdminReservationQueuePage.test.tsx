@@ -108,3 +108,10 @@ it('shows upcoming schedules on a separate tab without offering early preparatio
  fireEvent.click(screen.getByRole('tab',{name:'Book requests'}));expect(await screen.findByText('Waiting title')).toBeTruthy()
  expect(api.adjustStatus).not.toHaveBeenCalled()
 })
+
+it('opens on cart handovers when the link asks for them, so a new phone borrow is visible',async()=>{
+ render(<MemoryRouter initialEntries={['/librarian/reservations?kind=CartHandover']}><AdminReservationQueuePage/></MemoryRouter>)
+ await waitFor(()=>expect(api.queue).toHaveBeenCalledWith(expect.objectContaining({kind:'CartHandover'}),1))
+ expect(api.queue).not.toHaveBeenCalledWith(expect.objectContaining({kind:'Reservation'}),1)
+ expect((screen.getByLabelText('Request kind') as HTMLSelectElement).value).toBe('CartHandover')
+})

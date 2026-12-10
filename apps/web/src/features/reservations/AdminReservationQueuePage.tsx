@@ -38,7 +38,7 @@ export function AdminReservationQueuePage() {
     setParams(next, { replace: true })
   }
 
-  const [filters, setFilters] = useState(initial)
+  const [filters, setFilters] = useState<ReservationFilters>(() => params.get('kind') === 'CartHandover' ? { ...initial, kind: 'CartHandover' } : initial)
   const [page, setPage] = useState(1)
   const query = useLiveQuery(`reservation-queue:${JSON.stringify(filters)}:${page}`, () => reservationApi.queue(filters, page))
   const items = query.data?.items ?? []

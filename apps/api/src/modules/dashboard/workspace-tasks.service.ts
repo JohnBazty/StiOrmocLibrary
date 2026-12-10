@@ -32,7 +32,7 @@ export function createWorkspaceTasksService(database: Pool = db) {
         { label: 'Active take-home loans', value: Number(r.loans), path: `${prefix}/circulation` },
         { label: 'Overdue returns', value: Number(r.overdue), path: `${prefix}/circulation` },
         { label: 'Overdue in-library handbacks', value: Number(r.handbacks), path: `${prefix}/circulation` },
-        { label: 'Carts awaiting handover', value: Number(r.cart_handovers), path: `${prefix}/circulation` },
+        { label: 'Carts awaiting handover', value: Number(r.cart_handovers), path: `${prefix}/reservations?kind=CartHandover` },
         { label: 'Books to prepare', value: Number(r.preparation), path: `${prefix}/reservations` },
         { label: 'Ready for pickup', value: Number(r.pickups), path: `${prefix}/reservations` },
         { label: 'Active print jobs', value: Number(r.printing), path: `${prefix}/printing` },
