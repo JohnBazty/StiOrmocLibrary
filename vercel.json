@@ -15,9 +15,9 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "{apps/api/{assets/fonts/**,dist/modules/printing/printing-page.worker.js},node_modules/{@sparticuz/chromium/bin/**,docx-preview/dist/*.js,jszip/dist/jszip.min.js,pdfjs-dist/**,@napi-rs/canvas*/**}}",
+      "includeFiles": "{apps/api/assets/fonts/**,apps/api/dist/modules/printing/printing-page.worker.js,apps/api/dist/modules/printing/printing-page-analyzer.js,node_modules/@sparticuz/chromium/bin/**,node_modules/docx-preview/dist/*.js,node_modules/jszip/dist/jszip.min.js,node_modules/pdfjs-dist/**,node_modules/@napi-rs/canvas*/**}",
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/pdfjs-dist/{build,web,types,legacy/web}/**,node_modules/pdfjs-dist/**/*.map}"
+      "excludeFiles": "{node_modules/pdfjs-dist/build/**,node_modules/pdfjs-dist/web/**,node_modules/pdfjs-dist/types/**,node_modules/pdfjs-dist/legacy/web/**,node_modules/pdfjs-dist/**/*.map}"
     }
   },
   "rewrites": [
