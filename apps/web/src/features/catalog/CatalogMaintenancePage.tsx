@@ -1,9 +1,8 @@
-import { BookOpen, BookX, CalendarClock, Clock, GraduationCap, MapPin, Printer, ShieldAlert, SlidersHorizontal, Tags, Wrench } from 'lucide-react'
+import { BookOpen, BookX, CalendarClock, Clock, MapPin, Printer, ShieldAlert, SlidersHorizontal, Tags, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { confirmLeave } from '../../components/UnsavedChanges'
-import { RequiredMark, Button, NoticeBanner, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { CategoryManagementPage } from '../categories/CategoryManagementPage'
 import { LostBookRulesPanel } from '../clearance/LostBookRulesPanel'
 import { AdminFinePoliciesPage } from '../fines/AdminFinePoliciesPage'
@@ -18,12 +17,11 @@ import { ShelfManagementPage } from '../shelves/ShelfManagement'
 import { BookCoversPage } from './BookCoversPage'
 import { CatalogDetailsPanel, catalogInput } from './CatalogDetailsPanel'
 import { CatalogManagementPage } from './CatalogManagementPage'
-import { enhancedCatalog, type CatalogRecord, type Option, type Options } from './enhanced-catalog-api'
+import { enhancedCatalog, type CatalogRecord } from './enhanced-catalog-api'
 import { FindBookDetailsPage } from './FindBookDetailsPage'
 import { HoldingsImportPage } from './HoldingsImportPage'
 import { ResearchImportPanel } from './ResearchImportPanel'
 
-type Kind = 'locations' | 'programs' | 'courses' | 'types'
 const maintenanceTabs = [
   'locations',
   'reservations',
@@ -39,8 +37,6 @@ const maintenanceTabs = [
   'imports',
   'find',
   'categories',
-  'programs',
-  'courses',
 ] as const
 type MaintenanceTab = (typeof maintenanceTabs)[number]
 
@@ -52,131 +48,9 @@ const primarySetupSections = [
   { key: 'violation-rules', label: 'Violation rules', icon: ShieldAlert, hint: 'Warnings, fines & urgent alert rules' },
   { key: 'lost-book-rules', label: 'Lost-book rules', icon: BookX, hint: 'Copy replacement, book-price payment & deadline' },
   { key: 'conditions', label: 'Book conditions', icon: Wrench, hint: 'Your own conditions & how each behaves' },
-  { key: 'programs', label: 'Programs & strands', icon: GraduationCap, hint: 'Programs & strands for research and catalog' },
   { key: 'printing', label: 'Printing settings', icon: Printer, hint: 'Paper rates & print service rules' },
   { key: 'schedule', label: 'Library hours', icon: Clock, hint: 'Operating schedule & closures' },
 ] as const
-
-function FoundationEditor({ kind }: { kind: Kind }) {
-  const [options, setOptions] = useState<Options | null>(null)
-  const [edit, setEdit] = useState<Partial<Option>>({ name: '', code: '', recordKind: 'Book', status: 'Active' })
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [busy, setBusy] = useState(false)
-  const { ask, dialog: confirmSave } = useConfirmSave()
-
-  useEffect(() => {
-    setEdit({ name: '', code: '', recordKind: 'Book', status: 'Active' })
-    setError('')
-    setNotice('')
-    enhancedCatalog.options(true).then(setOptions).catch((e) => setError(e.message))
-  }, [kind])
-
-  async function save() {
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      setOptions(await enhancedCatalog.saveFoundation(kind, edit.id ? Number(edit.id) : null, edit))
-      setNotice(`${edit.name} saved to ${kind === 'programs' ? 'Programs' : 'Strands'}.`)
-      setEdit({ name: '', code: '', recordKind: 'Book', status: 'Active' })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to save.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-4 text-slate-900 dark:text-slate-100">
-      <SectionCard className="p-5">
-        <h2 className="font-display text-lg font-bold">{kind === 'programs' ? 'Programs' : 'Strands'}</h2>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-          Archived entries remain linked to past catalog records. Choose active entries for new records.
-        </p>
-        {error ? <NoticeBanner tone="error" className="mt-3">{error}</NoticeBanner> : null}
-        {notice ? <NoticeBanner tone="success" className="mt-3">{notice}</NoticeBanner> : null}
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-            Name<RequiredMark />
-            <input aria-required="true"
-              className={catalogInput}
-              value={edit.name ?? ''}
-              maxLength={kind === 'programs' || kind === 'courses' ? 150 : 100}
-              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-            />
-          </label>
-          {(kind === 'programs' || kind === 'courses') && (
-            <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Code
-              <input
-                className={catalogInput}
-                value={edit.code ?? ''}
-                maxLength={40}
-                onChange={(e) => setEdit({ ...edit, code: e.target.value })}
-              />
-            </label>
-          )}
-          {kind === 'types' && (
-            <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Classification<RequiredMark />
-              <select aria-required="true"
-                className={catalogInput}
-                value={edit.recordKind}
-                onChange={(e) => setEdit({ ...edit, recordKind: e.target.value })}
-              >
-                <option>Book</option>
-                <option value="Research/Thesis">Research / Thesis</option>
-              </select>
-            </label>
-          )}
-          <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-            Status<RequiredMark />
-            <select aria-required="true"
-              className={catalogInput}
-              value={edit.status}
-              onChange={(e) => setEdit({ ...edit, status: e.target.value })}
-            >
-              <option>Active</option>
-              <option>Archived</option>
-            </select>
-          </label>
-          <div className="flex flex-wrap gap-3 sm:col-span-2">
-            <Button
-              disabled={busy || !edit.name?.trim()}
-              onClick={() => ask(`${edit.id ? 'Save changes to' : 'Add'} ${edit.name}.`, () => { void save() })}
-            >
-              {edit.id ? 'Save changes' : kind === 'programs' ? 'Add program' : 'Add strand'}
-            </Button>
-            {edit.id && (
-              <Button
-                variant="secondary"
-                onClick={() => setEdit({ name: '', code: '', recordKind: 'Book', status: 'Active' })}
-              >
-                Cancel edit
-              </Button>
-            )}
-          </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard className="divide-y divide-slate-200/70 dark:divide-slate-700/50">
-        {options?.[kind].map((entry) => (
-          <div key={entry.id} className="flex items-center justify-between gap-3 p-4">
-            <div>
-              <strong className="text-sm font-bold text-slate-900 dark:text-slate-100">{entry.name}</strong>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {entry.code} {entry.recordKind} · {entry.status}
-              </p>
-            </div>
-            <Button variant="secondary" onClick={() => setEdit(entry)}>Edit</Button>
-          </div>
-        ))}
-      </SectionCard>
-      {confirmSave}
-    </div>
-  )
-}
 
 function CatalogInformationEditor() {
   const [query, setQuery] = useState('')
@@ -201,7 +75,7 @@ function CatalogInformationEditor() {
         <input className={catalogInput} value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
       <label className="block text-sm font-semibold">
-        Title<RequiredMark />
+        Title<RequiredMark />
         <select aria-required="true" className={catalogInput} value={selected ?? ''} onChange={(e) => setSelected(Number(e.target.value) || null)}>
           <option value="">Choose title</option>
           {items.map((t) => <option key={t.id} value={t.id}>{t.title} · {t.kind}</option>)}
@@ -214,10 +88,8 @@ function CatalogInformationEditor() {
 
 export function CatalogMaintenancePage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  // Research groups were removed (revisions 2026-11-20); old links open Programs & courses.
   const rawRequested = searchParams.get('tab') ?? searchParams.get('section')
-  const requested = rawRequested === 'research-groups' ? 'programs' : rawRequested
-  const tab: MaintenanceTab = maintenanceTabs.includes(requested as MaintenanceTab) ? (requested as MaintenanceTab) : 'locations'
+  const tab: MaintenanceTab = maintenanceTabs.includes(rawRequested as MaintenanceTab) ? (rawRequested as MaintenanceTab) : 'locations'
 
   function openTab(next: MaintenanceTab) {
     confirmLeave(() => {
@@ -229,10 +101,7 @@ export function CatalogMaintenancePage() {
     })
   }
 
-  const isAcademicTab = (['programs', 'courses'] as string[]).includes(tab)
-  const activeSection = primarySetupSections.find(
-    (s) => s.key === tab || (s.key === 'programs' && isAcademicTab),
-  )
+  const activeSection = primarySetupSections.find((s) => s.key === tab)
 
   return (
     <div className="space-y-5 text-slate-900 dark:text-slate-100">
@@ -252,7 +121,7 @@ export function CatalogMaintenancePage() {
             Library maintenance
           </h1>
           <p className="mt-1 text-sm text-[var(--sl-text-secondary)]">
-            Configure shelves, categories, reservation expiry, waitlist &amp; renewal limits, fine rules, violation rules, academic groups, printing rates, and operating hours.
+            Configure shelves, categories, reservation expiry, waitlist &amp; renewal limits, fine rules, violation rules, printing rates, and operating hours.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
@@ -269,7 +138,7 @@ export function CatalogMaintenancePage() {
         <nav aria-label="Library maintenance sections" className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {primarySetupSections.map(({ key, label, icon: Icon, hint }) => {
-              const isActive = tab === key || (key === 'programs' && isAcademicTab)
+              const isActive = tab === key
               return (
                 <button
                   key={key}
@@ -309,19 +178,6 @@ export function CatalogMaintenancePage() {
               )
             })}
           </div>
-
-          {isAcademicTab && (
-            <div className="flex flex-wrap gap-2 border-t border-slate-200/80 pt-3 dark:border-slate-700/60" aria-label="Academic group settings">
-              {([
-                ['programs', 'Programs'],
-                ['courses', 'Strands'],
-              ] as const).map(([key, label]) => (
-                <Button key={key} variant={tab === key ? 'primary' : 'secondary'} onClick={() => openTab(key)}>
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
 
           {(['books', 'details', 'imports', 'find', 'covers'] as string[]).includes(tab) && (
             <details open className="border-t border-slate-200/80 pt-3 dark:border-slate-700/60">
@@ -384,10 +240,8 @@ export function CatalogMaintenancePage() {
         <FindBookDetailsPage />
       ) : tab === 'categories' ? (
         <CategoryManagementPage embedded />
-      ) : tab === 'locations' ? (
-        <ShelfManagementPage />
       ) : (
-        <FoundationEditor key={tab} kind={tab as Kind} />
+        <ShelfManagementPage />
       )}
     </div>
   )

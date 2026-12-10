@@ -24,13 +24,9 @@ it('keeps URL, panel and browser history together for legacy catalog links',asyn
  await waitFor(()=>expect(screen.getByLabelText('Find a title')).toBeTruthy())
 })
 
-it('renders Programs & strands maintenance with Programs and Strands tabs',async()=>{
+it('does not show Programs & strands maintenance in Library maintenance',()=>{
  render(<MemoryRouter initialEntries={['/librarian/maintenance?tab=programs']}><CatalogMaintenancePage/></MemoryRouter>)
- expect(screen.getByRole('button',{name:/Programs & strands/i})).toBeTruthy()
- expect(screen.getByRole('heading',{name:'Programs'})).toBeTruthy()
- expect(screen.getByRole('button',{name:'Add program'})).toBeTruthy()
- fireEvent.click(screen.getByRole('button',{name:'Strands'}))
- expect(await screen.findByRole('heading',{name:'Strands'})).toBeTruthy()
- expect(screen.queryByText('Choose program')).toBeNull()
- expect(screen.getByRole('button',{name:'Add strand'})).toBeTruthy()
+ expect(screen.queryByRole('button',{name:/Programs & strands/i})).toBeNull()
+ expect(screen.queryByRole('button',{name:/Programs & departments/i})).toBeNull()
+ expect(screen.getByRole('heading',{name:'Managed shelves'})).toBeTruthy()
 })
