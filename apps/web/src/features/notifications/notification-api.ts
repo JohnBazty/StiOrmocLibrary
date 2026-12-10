@@ -18,7 +18,7 @@ export const notificationApi = {
   pushConfiguration:()=>request<{publicKey:string}>('/api/v1/notifications/push'),
   enablePush:(endpoint:string)=>request('/api/v1/notifications/push',{method:'POST',body:JSON.stringify({endpoint})}),
   disablePush:(endpoint:string)=>request('/api/v1/notifications/push',{method:'DELETE',body:JSON.stringify({endpoint})}),
-  list: (signal?: AbortSignal, limit = 100) => request<NotificationList>(`/api/v1/notifications?limit=${limit}`, { signal }),
+  list: (signal?: AbortSignal, limit = 100, page = 1) => request<NotificationList>(`/api/v1/notifications?limit=${limit}&page=${page}`, { signal }),
   schedule: () => request<LibrarySchedule>('/api/v1/notifications/schedule'),
   markRead: (id: number) => request(`/api/v1/notifications/${id}/read`, { method: 'PATCH' }),
   markAllRead: () => request('/api/v1/notifications/read-all', { method: 'PATCH' }),

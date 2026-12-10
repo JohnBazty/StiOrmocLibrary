@@ -11,13 +11,20 @@ import type { NotificationItem } from './types'
 import { RefreshButton } from '../../components/RefreshButton'
 
 const days = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const PAGE_SIZE = 10
 
 export function NotificationCenterPage({ workspace }: { workspace?: 'admin' | 'librarian' | 'staff' } = {}) {
-  const inbox=useLiveQuery('notification-inbox',signal=>notificationApi.list(signal),{poll:false,events:[notificationsUpdated]})
+  const [page, setPage] = useState(1)
+  const inbox=useLiveQuery(`notification-inbox:${page}`,signal=>notificationApi.list(signal,PAGE_SIZE,page),{poll:false,events:[notificationsUpdated]})
   const hours=useLiveQuery('notification-schedule',()=>notificationApi.schedule(),{enabled:!workspace,poll:false})
   const data=inbox.data,schedule=hours.data
+  const total=data?.pagination?.total??data?.items.length??0
+  const totalPages=Math.max(1,data?.pagination?.totalPages??Math.ceil(total/PAGE_SIZE))
   const refreshInbox = inbox.refresh
   const refreshSchedule = hours.refresh
+  useEffect(() => {
+    if (data?.pagination && page > totalPages) setPage(totalPages)
+  }, [data?.pagination, page, totalPages])
   useEffect(() => {
     const timer = window.setInterval(() => { void refreshInbox(); if (!workspace) void refreshSchedule() }, 30_000)
     return () => window.clearInterval(timer)
@@ -46,7 +53,7 @@ export function NotificationCenterPage({ workspace }: { workspace?: 'admin' | 'l
   }
   async function removeAll() {
     setBusy(true); setError('')
-    try { await notificationApi.removeAll(); setShowDeleteAllConfirm(false); refreshAfterChange() }
+    try { await notificationApi.removeAll(); setShowDeleteAllConfirm(false); setPage(1); refreshAfterChange() }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'The notifications could not be deleted.') }
     finally { setBusy(false) }
   }
@@ -85,6 +92,24 @@ export function NotificationCenterPage({ workspace }: { workspace?: 'admin' | 'l
           </div>
         }) : <div className="p-12 text-center text-sm font-medium text-[var(--sl-text-muted)]">No notifications yet.</div>}
       </div>
+      {totalPages > 1 ? (
+        <nav aria-label="Notification pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] px-5 py-3 text-xs">
+          <span className="tabular-nums text-[var(--sl-text-secondary)]">
+            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total} notification{total === 1 ? '' : 's'}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" disabled={page <= 1 || inbox.loading} onClick={() => setPage(current => Math.max(1, current - 1))}>
+              Previous
+            </Button>
+            <span className="tabular-nums text-[var(--sl-text-secondary)]">
+              Page {page} of {totalPages}
+            </span>
+            <Button variant="secondary" size="sm" disabled={page >= totalPages || inbox.loading} onClick={() => setPage(current => Math.min(totalPages, current + 1))}>
+              Next
+            </Button>
+          </div>
+        </nav>
+      ) : null}
     </SectionCard>
     {showDeleteAllConfirm ? (
       <LumoDialog

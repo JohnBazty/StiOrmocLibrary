@@ -53,4 +53,31 @@ describe('notification center', () => {
     await waitFor(() => expect(api.removeAll).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('No notifications yet.')).toBeTruthy()
   })
+
+  it('paginates notifications for students and admins when there are multiple pages', async () => {
+    const page1Item = { ...notification, notificationId: 101, title: 'Page one alert' }
+    const page2Item = { ...notification, notificationId: 102, title: 'Page two alert' }
+    api.list.mockImplementation(async (_signal: AbortSignal, limit: number, page: number) => ({
+      items: page === 2 ? [page2Item] : [page1Item],
+      unreadCount: 2,
+      pagination: { page, limit, total: 12, totalPages: 2 },
+    }))
+
+    const { unmount } = render(<MemoryRouter><NotificationCenterPage /></MemoryRouter>)
+    expect(await screen.findByText('Page one alert')).toBeTruthy()
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Page two alert')).toBeTruthy()
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+    expect(api.list).toHaveBeenLastCalledWith(expect.any(AbortSignal), 10, 2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(await screen.findByText('Page one alert')).toBeTruthy()
+    unmount()
+
+    render(<MemoryRouter><NotificationCenterPage workspace="admin" /></MemoryRouter>)
+    expect(await screen.findByText('Page one alert')).toBeTruthy()
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+  })
 })
