@@ -14,8 +14,8 @@ import {
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { fineDate } from '../fines/fine-format'
 import { finesApi } from '../fines/fines-api'
-import { printingApi } from '../printing/printing-api'
-import { SendReceiptProofDialog } from './SendReceiptProofDialog'
+import { printingApi, printingRefundsApi, type PrintingRefund } from '../printing/printing-api'
+import { CompletePrintRefundDialog } from '../printing/CompletePrintRefundDialog'
 import { notifyPaymentUpdate, usePaymentUpdates } from './payment-updates'
 import {
   formatGcashReference,
@@ -66,8 +66,8 @@ export function AdminPaymentsPage() {
   const [notice, setNotice] = useState('')
 
   const [reviewing, setReviewing] = useState<GcashSubmission | null>(null)
-  const [sendingReceiptFor, setSendingReceiptFor] = useState<GcashSubmission | null>(null)
-  const [sentIds, setSentIds] = useState<Record<string, boolean>>({})
+  const [refundsByRequestId, setRefundsByRequestId] = useState<Record<number, PrintingRefund>>({})
+  const [payingRefund, setPayingRefund] = useState<PrintingRefund | null>(null)
   const [autoSendProof, setAutoSendProof] = useState(true)
   const [reviewMode, setReviewMode] = useState<'inspect' | 'reject' | 'reverse'>('inspect')
   const [verifyNote, setVerifyNote] = useState('')
@@ -83,16 +83,28 @@ export function AdminPaymentsPage() {
     setLoading(true)
     setError('')
     try {
-      const result = await gcashApi.listAdminQueue({
-        status: statusFilter || undefined,
-        kind: isStaff ? 'Printing' : kindFilter || undefined,
-        search: search.trim() || undefined,
-        page,
-      })
+      const [result, refundsResult] = await Promise.all([
+        gcashApi.listAdminQueue({
+          status: statusFilter || undefined,
+          kind: isStaff ? 'Printing' : kindFilter || undefined,
+          search: search.trim() || undefined,
+          page,
+        }),
+        isStaff
+          ? Promise.resolve({ items: [] as PrintingRefund[] })
+          : printingRefundsApi.adminList({ status: 'all' }).catch(() => ({ items: [] as PrintingRefund[] })),
+      ])
       if (seq !== requestSeq.current) return
       setRows(result.items)
       setTotal(result.pagination.total)
       setLimit(result.pagination.limit)
+      const activeRefunds: Record<number, PrintingRefund> = {}
+      for (const refund of refundsResult.items) {
+        if (refund.refundStatus === 'Requested' || refund.refundStatus === 'Approved') {
+          activeRefunds[refund.requestId] = refund
+        }
+      }
+      setRefundsByRequestId(activeRefunds)
     } catch (cause) {
       if (seq !== requestSeq.current) return
       setError(cause instanceof Error ? cause.message : 'GCash payment queue could not load.')
@@ -165,7 +177,6 @@ export function AdminPaymentsPage() {
           })
           .then(() => {
             delivered = true
-            setSentIds(prev => ({ ...prev, [updated.submissionId]: true }))
           })
           .catch(() => undefined)
       }
@@ -351,6 +362,8 @@ export function AdminPaymentsPage() {
                     <tbody className="divide-y divide-[var(--sl-border)]">
                       {rows.map(item => {
                         const badge = statusBadgeMeta(item.reviewStatus)
+                        const activeRefund =
+                          !isStaff && item.kind === 'Printing' ? refundsByRequestId[item.targetId] : undefined
                         return (
                           <tr key={item.submissionId} className="hover:bg-[var(--sl-surface-subtle)]/60">
                             <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[var(--sl-text-secondary)]">
@@ -388,10 +401,12 @@ export function AdminPaymentsPage() {
                                 )}
                                 {item.reviewStatus === 'Verified' && item.receiptId ? (
                                   <>
-                                    <Button size="sm" variant="secondary" onClick={() => setSendingReceiptFor(item)}>
-                                      <Send size={14} aria-hidden="true" />
-                                      {sentIds[item.submissionId] ? 'Resend receipt' : 'Send receipt'}
-                                    </Button>
+                                    {activeRefund ? (
+                                      <Button size="sm" onClick={() => setPayingRefund(activeRefund)}>
+                                        <Send size={14} aria-hidden="true" />
+                                        Pay refund
+                                      </Button>
+                                    ) : null}
                                     <Button size="sm" variant="secondary" onClick={() => void handleDownload(item)}>
                                       <Download size={14} aria-hidden="true" />
                                       Record
@@ -495,9 +510,23 @@ export function AdminPaymentsPage() {
                 </Button>
               </div>
             ) : (
-              <Button variant="secondary" onClick={() => setReviewing(null)}>
-                Close
-              </Button>
+              <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+                {!isStaff && reviewing.reviewStatus === 'Verified' && reviewing.kind === 'Printing' && refundsByRequestId[reviewing.targetId] ? (
+                  <Button
+                    onClick={() => {
+                      const targetRefund = refundsByRequestId[reviewing.targetId]
+                      setReviewing(null)
+                      setPayingRefund(targetRefund)
+                    }}
+                  >
+                    <Send size={15} aria-hidden="true" />
+                    Pay refund
+                  </Button>
+                ) : null}
+                <Button variant="secondary" onClick={() => setReviewing(null)}>
+                  Close
+                </Button>
+              </div>
             )
           }
         >
@@ -613,6 +642,16 @@ export function AdminPaymentsPage() {
               </div>
             ) : null}
 
+            {!isStaff && reviewing.reviewStatus === 'Verified' && reviewing.kind === 'Printing' && refundsByRequestId[reviewing.targetId] ? (
+              <NoticeBanner tone="info" title="Refund requested by borrower">
+                <p>
+                  {refundsByRequestId[reviewing.targetId].refundMethod} refund of{' '}
+                  <strong>₱{Number(refundsByRequestId[reviewing.targetId].refundAmountPhp).toFixed(2)}</strong> —{' '}
+                  {refundsByRequestId[reviewing.targetId].reason}
+                </p>
+              </NoticeBanner>
+            ) : null}
+
             {reviewing.reviewStatus !== 'Pending' && reviewing.reviewNote ? (
               <div className="rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] p-3 text-sm">
                 <p className="text-xs font-semibold text-[var(--sl-text-secondary)]">Review note</p>
@@ -623,19 +662,13 @@ export function AdminPaymentsPage() {
         </LumoDialog>
       ) : null}
 
-      {sendingReceiptFor && sendingReceiptFor.receiptId ? (
-        <SendReceiptProofDialog
-          receiptKind={deliveryKindOf(sendingReceiptFor.kind)}
-          receiptId={sendingReceiptFor.receiptId}
-          recipientName={sendingReceiptFor.payerName || 'Library user'}
-          recipientSchoolId={sendingReceiptFor.schoolId}
-          recordNumber={sendingReceiptFor.receiptNumber || formatGcashReference(sendingReceiptFor.gcashReference)}
-          amountCentavos={sendingReceiptFor.amountCentavos}
-          gcashReference={sendingReceiptFor.gcashReference}
-          onClose={() => setSendingReceiptFor(null)}
-          onSent={() => {
-            setSentIds(prev => ({ ...prev, [sendingReceiptFor.submissionId]: true }))
-            setNotice(`Proof receipt sent to ${sendingReceiptFor.payerName || 'borrower'}.`)
+      {payingRefund ? (
+        <CompletePrintRefundDialog
+          refund={payingRefund}
+          onClose={() => setPayingRefund(null)}
+          onCompleted={async () => {
+            setNotice(`Refund for print request #${payingRefund.requestId} completed and receipt sent to borrower.`)
+            await load()
           }}
         />
       ) : null}
