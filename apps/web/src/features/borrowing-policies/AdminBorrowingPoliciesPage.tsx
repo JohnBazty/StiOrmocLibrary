@@ -1,6 +1,6 @@
 import { TimeField12, formatTime12 } from '../../components/TimeField12'
 import { validateDateRange, validateTimeRange } from '../../lib/date-time-validation'
-import { AlertTriangle, CalendarClock, Plus, ScrollText, Shield } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Plus, ScrollText, Shield, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { RequiredMark, Button, FieldTooltip, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
@@ -259,94 +259,229 @@ export function AdminBorrowingPoliciesPage() {
 
       </> : null}
       {showForm ? (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#132a3f]/75 p-4 backdrop-blur-xs">
-          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="policy-form-title" onKeyDown={onDialogKeyDown} className="mx-auto my-8 max-w-3xl rounded-2xl bg-white shadow-2xl dark:bg-slate-900">
-            <header className="border-b border-slate-200 p-5 dark:border-slate-700">
-              <h2 id="policy-form-title" className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">Publish new borrowing policy</h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Published versions are permanent. Corrections require another version.</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132a3f]/65 p-3 backdrop-blur-xs sm:p-5">
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="policy-form-title"
+            onKeyDown={onDialogKeyDown}
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-[12px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] shadow-2xl"
+          >
+            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--sl-border)] border-t-[3px] border-t-[#0b5ea2] bg-[var(--sl-bg-subtle)]/55 px-5 py-4 sm:px-6">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-[#0b5ea2] dark:text-[#93c5fd]">
+                  Circulation policy
+                </p>
+                <h2 id="policy-form-title" className="mt-0.5 font-display text-xl font-bold text-[var(--sl-text-header)]">
+                  Publish new borrowing policy
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+                  Published versions are permanent. Corrections require another version.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={closeForm}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] text-[var(--sl-text-secondary)] transition hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
             </header>
-            <form onSubmit={publish} className="grid gap-4 p-5 sm:grid-cols-2">
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Effective on<RequiredMark /><FieldTooltip label="Effective on help" text="Date when this policy version takes effect for new checkouts." /><input required type="date" min={todayCampusDate()} value={draft.effectiveOn} onChange={(event) => editDraft({ ...draft, effectiveOn: event.target.value })} className={`${field} mt-1`} /></label>
-              <TimeField12 label="Due cutoff" value={draft.dueTimeCutoff.slice(0, 5)} onChange={(value) => editDraft({ ...draft, dueTimeCutoff: value || draft.dueTimeCutoff })} />
-              <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
-                <TimeField12 label="Borrowing opens" optional required={Boolean(draft.borrowClosesAt)} value={draft.borrowOpensAt ?? ''} onChange={(value) => editDraft({ ...draft, borrowOpensAt: value || null })} />
-                <TimeField12 label="Borrowing closes" optional required={Boolean(draft.borrowOpensAt)} value={draft.borrowClosesAt ?? ''} onChange={(value) => editDraft({ ...draft, borrowClosesAt: value || null })} />
-                <TimeField12 label="Returning opens" optional required={Boolean(draft.returnClosesAt)} value={draft.returnOpensAt ?? ''} onChange={(value) => editDraft({ ...draft, returnOpensAt: value || null })} />
-                <TimeField12 label="Returning closes" optional required={Boolean(draft.returnOpensAt)} value={draft.returnClosesAt ?? ''} onChange={(value) => editDraft({ ...draft, returnClosesAt: value || null })} />
-                {(() => {
-                  const borrowErr = validateTimeRange(draft.borrowOpensAt, draft.borrowClosesAt, { label: 'Borrowing hours', allowBothBlank: true })
-                  const returnErr = validateTimeRange(draft.returnOpensAt, draft.returnClosesAt, { label: 'Returning hours', allowBothBlank: true })
-                  const effectiveErr = validateDateRange(draft.effectiveOn, '', { fromLabel: 'Effective date', minDate: todayCampusDate() })
-                  const liveErr = borrowErr ?? returnErr ?? effectiveErr
-                  return liveErr ? (
-                    <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 sm:col-span-2 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
-                      {liveErr}
+
+            <form onSubmit={publish} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+                {/* Section 1: Schedule & Desk Hours */}
+                <section className="space-y-4 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/35 p-4">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#0b5ea2] dark:text-[#93c5fd]">
+                      1. Effective date &amp; desk hours
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+                      Desk hours are optional—leave a pair empty for no time restriction.
                     </p>
-                  ) : null
-                })()}
-                <p className="text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">Optional. The desk lends and takes back books only between these times. Leave a pair empty for no limit.</p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                      Effective on<RequiredMark />
+                      <FieldTooltip label="Effective on help" text="Date when this policy version takes effect for new checkouts." />
+                      <input
+                        required
+                        type="date"
+                        min={todayCampusDate()}
+                        value={draft.effectiveOn}
+                        onChange={(event) => editDraft({ ...draft, effectiveOn: event.target.value })}
+                        className={`${field} mt-1.5`}
+                      />
+                    </label>
+                    <TimeField12
+                      label="Due cutoff"
+                      value={draft.dueTimeCutoff.slice(0, 5)}
+                      onChange={(value) => editDraft({ ...draft, dueTimeCutoff: value || draft.dueTimeCutoff })}
+                    />
+                  </div>
+                  <div className="grid gap-4 border-t border-[var(--sl-border)]/70 pt-4 sm:grid-cols-2">
+                    <TimeField12 label="Borrowing opens" optional required={Boolean(draft.borrowClosesAt)} value={draft.borrowOpensAt ?? ''} onChange={(value) => editDraft({ ...draft, borrowOpensAt: value || null })} />
+                    <TimeField12 label="Borrowing closes" optional required={Boolean(draft.borrowOpensAt)} value={draft.borrowClosesAt ?? ''} onChange={(value) => editDraft({ ...draft, borrowClosesAt: value || null })} />
+                    <TimeField12 label="Returning opens" optional required={Boolean(draft.returnClosesAt)} value={draft.returnOpensAt ?? ''} onChange={(value) => editDraft({ ...draft, returnOpensAt: value || null })} />
+                    <TimeField12 label="Returning closes" optional required={Boolean(draft.returnOpensAt)} value={draft.returnClosesAt ?? ''} onChange={(value) => editDraft({ ...draft, returnClosesAt: value || null })} />
+                  </div>
+                  {(() => {
+                    const borrowErr = validateTimeRange(draft.borrowOpensAt, draft.borrowClosesAt, { label: 'Borrowing hours', allowBothBlank: true })
+                    const returnErr = validateTimeRange(draft.returnOpensAt, draft.returnClosesAt, { label: 'Returning hours', allowBothBlank: true })
+                    const effectiveErr = validateDateRange(draft.effectiveOn, '', { fromLabel: 'Effective date', minDate: todayCampusDate() })
+                    const liveErr = borrowErr ?? returnErr ?? effectiveErr
+                    return liveErr ? (
+                      <p role="alert" className="rounded-[8px] border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+                        {liveErr}
+                      </p>
+                    ) : null
+                  })()}
+                </section>
+
+                {/* Section 2: Loan Duration & Grace Periods */}
+                <section className="space-y-4 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/35 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#0b5ea2] dark:text-[#93c5fd]">
+                    2. Loan duration &amp; grace periods
+                  </h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                      Borrowing days<RequiredMark />
+                      <FieldTooltip label="Borrowing days help" text="Number of library operating days a borrower can keep a take-home book." />
+                      <input required type="number" min={1} max={60} value={draft.borrowingDays} onChange={(event) => editDraft({ ...draft, borrowingDays: Number(event.target.value) })} className={`${field} mt-1.5`} />
+                    </label>
+                    <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                      Long overdue after days<RequiredMark />
+                      <FieldTooltip label="Long overdue help" text="Days past due before a loan is escalated as a long-overdue case." />
+                      <input required type="number" min={1} max={365} value={draft.longOverdueAfterDays} onChange={(event) => editDraft({ ...draft, longOverdueAfterDays: Number(event.target.value) })} className={`${field} mt-1.5`} />
+                    </label>
+                    <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                      Borrow grace period (minutes)<RequiredMark />
+                      <FieldTooltip label="Borrow grace period help" text="Extra minutes allowed past the pickup window before a borrow request expires." />
+                      <input required type="number" min={0} max={1440} value={draft.borrowGracePeriodMinutes} onChange={(event) => editDraft({ ...draft, borrowGracePeriodMinutes: Number(event.target.value) })} className={`${field} mt-1.5`} />
+                    </label>
+                    <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                      Return grace period (minutes)<RequiredMark />
+                      <FieldTooltip label="Return grace period help" text="Extra minutes after due cutoff before overdue fines begin accruing." />
+                      <input required type="number" min={0} max={1440} value={draft.returnGracePeriodMinutes} onChange={(event) => editDraft({ ...draft, returnGracePeriodMinutes: Number(event.target.value) })} className={`${field} mt-1.5`} />
+                    </label>
+                  </div>
+                </section>
+
+                {/* Section 3: Borrower Quotas */}
+                <section className="space-y-4 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/35 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#0b5ea2] dark:text-[#93c5fd]">
+                      3. Borrower limits
+                    </h3>
+                    <div role="tablist" aria-label="Role policy limits" className="inline-flex gap-1 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-1">
+                      {(['Student', 'Faculty'] as const).map((role) => (
+                        <button
+                          key={role}
+                          type="button"
+                          role="tab"
+                          aria-selected={roleTab === role}
+                          onClick={() => setRoleTab(role)}
+                          className={`rounded-[6px] px-3.5 py-1.5 text-xs font-semibold transition ${roleTab === role ? 'bg-[#0b5ea2] text-white shadow-xs' : 'text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)]'}`}
+                        >
+                          {role}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {roleTab === 'Student' ? (
+                      <>
+                        <label className="text-sm font-semibold text-[var(--sl-text-header)]">Student max books<RequiredMark /><input required type="number" min={1} max={20} value={draft.studentMaxActiveBooks} onChange={(event) => editDraft({ ...draft, studentMaxActiveBooks: Number(event.target.value) })} className={`${field} mt-1.5`} /></label>
+                        <label className="text-sm font-semibold text-[var(--sl-text-header)]">Student max reservations<RequiredMark /><input required type="number" min={1} max={20} value={draft.studentMaxActiveReservations} onChange={(event) => editDraft({ ...draft, studentMaxActiveReservations: Number(event.target.value) })} className={`${field} mt-1.5`} /></label>
+                      </>
+                    ) : (
+                      <>
+                        <label className="text-sm font-semibold text-[var(--sl-text-header)]">Faculty max books (blank = unlimited)<input type="number" min={1} max={100} value={draft.facultyMaxActiveBooks ?? ''} onChange={(event) => editDraft({ ...draft, facultyMaxActiveBooks: event.target.value === '' ? null : Number(event.target.value) })} className={`${field} mt-1.5`} /></label>
+                        <label className="text-sm font-semibold text-[var(--sl-text-header)]">Faculty max reservations (blank = unlimited)<input type="number" min={1} max={100} value={draft.facultyMaxActiveReservations ?? ''} onChange={(event) => editDraft({ ...draft, facultyMaxActiveReservations: event.target.value === '' ? null : Number(event.target.value) })} className={`${field} mt-1.5`} /></label>
+                        <p className="rounded-[8px] border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-slate-700 sm:col-span-2 dark:border-sky-800 dark:bg-sky-950/30 dark:text-slate-200">
+                          Faculty accounts are exempt from overdue and violation fines. Warnings are still recorded.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </section>
+
+                {/* Section 4: Renewal & Material Rules */}
+                <section className="space-y-3 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/35 p-4">
+                  <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#0b5ea2] dark:text-[#93c5fd]">
+                    4. Renewal blocks &amp; borrowable materials
+                  </h3>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-2.5 text-sm font-medium text-[var(--sl-text-header)]">
+                      <input type="checkbox" className="h-4 w-4 accent-[#0b5ea2]" checked={draft.blockRenewalIfOverdue} onChange={(event) => editDraft({ ...draft, blockRenewalIfOverdue: event.target.checked })} />
+                      Block renewal if overdue
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-2.5 text-sm font-medium text-[var(--sl-text-header)]">
+                      <input type="checkbox" className="h-4 w-4 accent-[#0b5ea2]" checked={draft.blockRenewalIfUnpaidFines} onChange={(event) => editDraft({ ...draft, blockRenewalIfUnpaidFines: event.target.checked })} />
+                      Block renewal if unpaid fines
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-2.5 text-sm font-medium text-[var(--sl-text-header)] sm:col-span-2">
+                      <input type="checkbox" className="h-4 w-4 accent-[#0b5ea2]" checked={draft.blockRenewalIfReserved} onChange={(event) => editDraft({ ...draft, blockRenewalIfReserved: event.target.checked })} />
+                      Block renewal if another user has an active reservation
+                    </label>
+                  </div>
+                  <div className="grid gap-2.5 border-t border-[var(--sl-border)]/70 pt-3 sm:grid-cols-2">
+                    {draft.materialRules.map((rule, index) => (
+                      <label
+                        key={rule.materialType}
+                        className={`flex items-center gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-2.5 text-sm font-medium text-[var(--sl-text-header)] ${rule.materialType === 'Thesis/Manuscript' ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[#0b5ea2]"
+                          checked={rule.isBorrowable}
+                          disabled={rule.materialType === 'Thesis/Manuscript'}
+                          onChange={(event) => {
+                            const materialRules = [...draft.materialRules]
+                            materialRules[index] = { ...rule, isBorrowable: event.target.checked }
+                            editDraft({ ...draft, materialRules })
+                          }}
+                        />
+                        {rule.materialType} borrowable
+                      </label>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Section 5: Change Reason */}
+                <section className="space-y-2">
+                  <label className="block text-sm font-semibold text-[var(--sl-text-header)]">
+                    Change reason<RequiredMark />
+                    <textarea
+                      required
+                      minLength={10}
+                      maxLength={500}
+                      value={draft.changeReason}
+                      onChange={(event) => editDraft({ ...draft, changeReason: event.target.value })}
+                      className={`${field} mt-1.5 h-24 py-2.5`}
+                      placeholder="Explain why this policy version is being published"
+                    />
+                  </label>
+                </section>
+
+                {confirming ? (
+                  <div className="rounded-[10px] border border-[#0b5ea2]/25 bg-[#0b5ea2]/8 p-4 text-sm font-semibold text-[var(--sl-text-header)] dark:bg-sky-950/40">
+                    <p className="mb-2 text-[#0b5ea2] dark:text-sky-300">Confirm permanent publication. Changed fields:</p>
+                    <ul className="list-disc space-y-1 pl-5 text-xs font-medium">{changes.length ? changes.map((item) => <li key={item}>{item}</li>) : <li>No field differences from the active policy (same values, new version).</li>}</ul>
+                  </div>
+                ) : null}
+
+                {formError ? (
+                  <div role="alert" className="flex items-start gap-2 rounded-[8px] border border-red-300 bg-red-50 p-3.5 text-sm font-semibold text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+                    <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                ) : null}
               </div>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Borrowing days<RequiredMark /><FieldTooltip label="Borrowing days help" text="Number of library operating days a borrower can keep a take-home book." /><input required type="number" min={1} max={60} value={draft.borrowingDays} onChange={(event) => editDraft({ ...draft, borrowingDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Long overdue after days<RequiredMark /><FieldTooltip label="Long overdue help" text="Days past due before a loan is escalated as a long-overdue case." /><input required type="number" min={1} max={365} value={draft.longOverdueAfterDays} onChange={(event) => editDraft({ ...draft, longOverdueAfterDays: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Borrow grace period (minutes)<RequiredMark /><FieldTooltip label="Borrow grace period help" text="Extra minutes allowed past the pickup window before a borrow request expires." /><input required type="number" min={0} max={1440} value={draft.borrowGracePeriodMinutes} onChange={(event) => editDraft({ ...draft, borrowGracePeriodMinutes: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Return grace period (minutes)<RequiredMark /><FieldTooltip label="Return grace period help" text="Extra minutes after due cutoff before overdue fines begin accruing." /><input required type="number" min={0} max={1440} value={draft.returnGracePeriodMinutes} onChange={(event) => editDraft({ ...draft, returnGracePeriodMinutes: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-              <div className="sm:col-span-2">
-                <div role="tablist" aria-label="Role policy limits" className="inline-flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
-                  {(['Student', 'Faculty'] as const).map((role) => (
-                    <button
-                      key={role}
-                      type="button"
-                      role="tab"
-                      aria-selected={roleTab === role}
-                      onClick={() => setRoleTab(role)}
-                      className={`rounded-lg px-3.5 py-2 text-sm font-semibold transition ${roleTab === role ? 'bg-[#0b5ea2] text-white shadow-xs' : 'text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-700'}`}
-                    >
-                      {role}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {roleTab === 'Student' ? (
-                <>
-                  <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Student max books<RequiredMark /><input required type="number" min={1} max={20} value={draft.studentMaxActiveBooks} onChange={(event) => editDraft({ ...draft, studentMaxActiveBooks: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-                  <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Student max reservations<RequiredMark /><input required type="number" min={1} max={20} value={draft.studentMaxActiveReservations} onChange={(event) => editDraft({ ...draft, studentMaxActiveReservations: Number(event.target.value) })} className={`${field} mt-1`} /></label>
-                </>
-              ) : (
-                <>
-                  <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Faculty max books (blank = unlimited)<input type="number" min={1} max={100} value={draft.facultyMaxActiveBooks ?? ''} onChange={(event) => editDraft({ ...draft, facultyMaxActiveBooks: event.target.value === '' ? null : Number(event.target.value) })} className={`${field} mt-1`} /></label>
-                  <label className="text-sm font-bold text-slate-800 dark:text-slate-200">Faculty max reservations (blank = unlimited)<input type="number" min={1} max={100} value={draft.facultyMaxActiveReservations ?? ''} onChange={(event) => editDraft({ ...draft, facultyMaxActiveReservations: event.target.value === '' ? null : Number(event.target.value) })} className={`${field} mt-1`} /></label>
-                  <p className="rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-slate-700 sm:col-span-2 dark:border-sky-800 dark:bg-sky-950/30 dark:text-slate-200">
-                    Faculty accounts are exempt from overdue and violation fines. Warnings are still recorded.
-                  </p>
-                </>
-              )}
-              <label className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200"><input type="checkbox" checked={draft.blockRenewalIfOverdue} onChange={(event) => editDraft({ ...draft, blockRenewalIfOverdue: event.target.checked })} />Block renewal if overdue</label>
-              <label className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200"><input type="checkbox" checked={draft.blockRenewalIfUnpaidFines} onChange={(event) => editDraft({ ...draft, blockRenewalIfUnpaidFines: event.target.checked })} />Block renewal if unpaid fines</label>
-              <label className="flex items-center gap-2 text-sm font-bold text-slate-800 sm:col-span-2 dark:text-slate-200"><input type="checkbox" checked={draft.blockRenewalIfReserved} onChange={(event) => editDraft({ ...draft, blockRenewalIfReserved: event.target.checked })} />Block renewal if another user has an active reservation</label>
-              {draft.materialRules.map((rule, index) => (
-                <label key={rule.materialType} className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={rule.isBorrowable}
-                    disabled={rule.materialType === 'Thesis/Manuscript'}
-                    onChange={(event) => {
-                      const materialRules = [...draft.materialRules]
-                      materialRules[index] = { ...rule, isBorrowable: event.target.checked }
-                      editDraft({ ...draft, materialRules })
-                    }}
-                  />
-                  {rule.materialType} borrowable
-                </label>
-              ))}
-              <label className="text-sm font-bold text-slate-800 sm:col-span-2 dark:text-slate-200">Change reason<RequiredMark /><textarea required minLength={10} maxLength={500} value={draft.changeReason} onChange={(event) => editDraft({ ...draft, changeReason: event.target.value })} className={`${field} mt-1 h-28 py-3`} placeholder="Explain why this policy version is being published" /></label>
-              {confirming ? (
-                <div className="rounded-xl bg-[#0b5ea2]/10 p-4 text-sm font-semibold text-slate-900 sm:col-span-2 dark:bg-sky-950/40 dark:text-slate-100">
-                  <p className="mb-2 text-[#0b5ea2] dark:text-sky-300">Confirm permanent publication. Changed fields:</p>
-                  <ul className="list-disc space-y-1 pl-5">{changes.length ? changes.map((item) => <li key={item}>{item}</li>) : <li>No field differences from the active policy (same values, new version).</li>}</ul>
-                </div>
-              ) : null}
-              {formError ? <div role="alert" className="flex gap-2 rounded-xl bg-red-50 p-4 text-sm font-bold text-red-900 sm:col-span-2"><AlertTriangle size={18} />{formError}</div> : null}
-              <div className="flex flex-wrap gap-2 sm:col-span-2">
+
+              <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/70 px-5 py-3.5 sm:px-6">
                 <Button type="button" variant="secondary" onClick={closeForm}>Cancel</Button>
                 <Button
                   type="submit"
@@ -359,7 +494,7 @@ export function AdminBorrowingPoliciesPage() {
                 >
                   {confirming ? 'Confirm publish' : 'Review and continue'}
                 </Button>
-              </div>
+              </footer>
             </form>
           </div>
         </div>
