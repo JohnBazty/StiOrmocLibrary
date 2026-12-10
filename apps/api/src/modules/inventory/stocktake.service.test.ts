@@ -108,3 +108,15 @@ test('scope: shelf names match regardless of case or spaces, and a copy shelved 
  assert.equal(other.found&&other.inScope,false)
  }finally{await pg.close()}
 })
+
+test('locations includes all active managed shelves from catalog_locations and floor_plan_shelves even when empty',async()=>{
+ const {pg,service}=await fixture()
+ try{
+  await pg.exec(`CREATE TABLE catalog_locations(location_id bigint primary key,name text,lifecycle_status text);
+  CREATE TABLE floor_plan_shelves(shelf_id bigint primary key,label text);
+  INSERT INTO catalog_locations VALUES(1,'Shelf A','Active'),(2,'Shelf C','Active'),(3,'Shelf 10','Active'),(4,'Old Shelf','Archived');
+  INSERT INTO floor_plan_shelves VALUES(1,'Shelf 2'),(2,'Reference Desk');`)
+  const locs=await service.locations()
+  assert.deepEqual(locs,['Reference Desk','Shelf 2','Shelf 10','Shelf A','Shelf B','Shelf C'])
+ }finally{await pg.close()}
+})

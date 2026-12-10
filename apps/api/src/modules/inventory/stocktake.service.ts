@@ -69,7 +69,17 @@ export function createStocktakeService(database:Pool=db,deps:{applyCondition?:Co
  const detail=async(q:PoolConnection,s:Session)=>{const r=await report(q,s);return {session:s,report:r,reviewToken:reportToken(r),reviewNote:snapshot(s).reviewNote??null,legacy:snapshot(s).format!=='stocktake-v1'&&!snapshot(s).finalReport}}
  return {
   async list(){const [rows]=await database.execute<RowDataPacket[]>('SELECT stocktake_session_id AS id,session_name AS name,asset_kind AS kind,scope_label AS location,status,started_at AS started FROM stocktake_sessions ORDER BY stocktake_session_id DESC LIMIT 100');return rows},
-  async locations(){const items=await stocktakeItems(database,{active:true});return [...new Set(items.map(i=>i.shelf).filter(Boolean))].sort()},
+  async locations(){
+   const items=await stocktakeItems(database,{active:true})
+   const shelves=new Set<string>(items.map(i=>i.shelf).filter(Boolean))
+   for(const sql of ["SELECT name AS label FROM catalog_locations WHERE lifecycle_status='Active'",'SELECT label FROM floor_plan_shelves']){
+    try{
+     const [rows]=await database.execute<RowDataPacket[]>(sql)
+     for(const row of rows){const label=String(row.label??'').trim();if(label)shelves.add(label)}
+    }catch(error){if((error as {code?:string}).code!=='42P01')throw error}
+   }
+   return [...shelves].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'}))
+  },
   async get(id:number){return transaction(async q=>detail(q,await session(q,id)))},
   async start(body:Record<string,unknown>,actor:InventoryRequestActor){
    const name=text(body.name,'a count name',200),location=text(body.location??'','a location',100,true),kind=body.kind
