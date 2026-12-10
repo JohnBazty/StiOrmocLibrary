@@ -10,7 +10,7 @@ export function formatTime12(value: string | null | undefined) {
 }
 
 const HOURS = Array.from({ length: 12 }, (_, index) => String(index + 1))
-const MINUTES = [...Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, '0')), '59']
+const MINUTES = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'))
 const field = 'min-h-11 rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-2 text-sm text-[var(--sl-text)]'
 
 /**
