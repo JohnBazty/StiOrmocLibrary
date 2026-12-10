@@ -37,3 +37,18 @@ test('report CSV neutralizes formulas, seals content and PDF supports Unicode',a
   const csv=await bytes(exportLiveReport(data,'csv'));assert.equal(verifyIntegrityProtectedCsv(csv).valid,true);assert.match(csv.toString(),/'  =HYPERLINK/)
   const pdf=await bytes(exportLiveReport(data,'pdf'));assert.equal(pdf.subarray(0,5).toString(),'%PDF-');assert.throws(()=>exportLiveReport(data,'html'))
 })
+test('live reports endpoint paginates rows at 10 per page',async()=>{
+  const rows=Array.from({length:15},(_,index)=>({id:index+1,title:`Book ${index+1}`}))
+  const service={read:async(_accountId:number,filters:ReturnType<typeof parseReportFilters>)=>({generatedAt:'2026-10-12',title:'Take-home borrowing' as const,kind:'circulation' as const,label:'All dates',timezone:'Asia/Manila',filters,columns:['id','title'],rows,total:rows.length,metrics:{},terms:[],note:''})}
+  const app=express();app.use((_r,s,n)=>{s.locals.authenticatedUser={role:'Librarian',accountId:1};n()});app.use(createLiveReportsRouter(service))
+  const page1=await request(app).get('/?page=1')
+  assert.equal(page1.status,200)
+  assert.equal(page1.body.data.rows.length,10)
+  assert.equal(page1.body.data.rows[0].id,1)
+  assert.equal(page1.body.data.rows[9].id,10)
+  const page2=await request(app).get('/?page=2')
+  assert.equal(page2.status,200)
+  assert.equal(page2.body.data.rows.length,5)
+  assert.equal(page2.body.data.rows[0].id,11)
+  assert.equal(page2.body.data.rows[4].id,15)
+})

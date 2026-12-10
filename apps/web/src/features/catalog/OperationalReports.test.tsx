@@ -40,4 +40,11 @@ describe('operational reports',()=>{
     expect(await screen.findByText('No records match these filters.')).toBeTruthy()
     expect((screen.getByLabelText('Reporting period') as HTMLSelectElement).disabled).toBe(true)
   })
+  it('paginates operational report results at 10 rows per page',async()=>{
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({success:true,data:{...data,total:15}})}))
+    render(<MemoryRouter><OperationalReports/></MemoryRouter>)
+    expect(await screen.findByText('Page 1 of 2')).toBeTruthy()
+    expect((screen.getByRole('button',{name:'Previous'}) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button',{name:'Next'}) as HTMLButtonElement).disabled).toBe(false)
+  })
 })

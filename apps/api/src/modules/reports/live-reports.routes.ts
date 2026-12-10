@@ -4,6 +4,8 @@ import { liveReportsService, parseReportFilters, exportLiveReport } from './live
 import { readAuditLogs } from './audit-logs.service.ts'
 import { workspaceTasksService } from '../dashboard/workspace-tasks.service.ts'
 
+const REPORT_PAGE_SIZE = 10
+
 export function createLiveReportsRouter(service = liveReportsService, auditReader = readAuditLogs) {
   const router = Router()
   router.get('/audit-logs', requireLibraryPermission('accounts.manage'), async (r, s, n) => {
@@ -15,7 +17,7 @@ export function createLiveReportsRouter(service = liveReportsService, auditReade
     }
   })
   router.use(requireLibraryPermission('library.manage'))
-  router.get('/',async(r,s,n)=>{try{const data=await service.read(s.locals.authenticatedUser.accountId,parseReportFilters(r.query));s.set('Cache-Control','private, no-store').json({success:true,data:{...data,rows:data.rows.slice((data.filters.page-1)*20,data.filters.page*20)}})}catch(e){n(e)}})
+  router.get('/',async(r,s,n)=>{try{const data=await service.read(s.locals.authenticatedUser.accountId,parseReportFilters(r.query));s.set('Cache-Control','private, no-store').json({success:true,data:{...data,rows:data.rows.slice((data.filters.page-1)*REPORT_PAGE_SIZE,data.filters.page*REPORT_PAGE_SIZE)}})}catch(e){n(e)}})
   router.get('/export',async(r,s,n)=>{try{const format=String(r.query.format??'csv'),data=await service.read(s.locals.authenticatedUser.accountId,parseReportFilters(r.query));const stream=exportLiveReport(data,format);s.set({'Content-Type':format==='pdf'?'application/pdf':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="sti-${data.kind}.${format}"`,'Cache-Control':'private, no-store'});stream.on('error',e=>s.destroy(e)).pipe(s)}catch(e){n(e)}})
   return router
 }
