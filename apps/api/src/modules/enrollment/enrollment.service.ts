@@ -5,7 +5,7 @@ import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
 import { requireLibraryActor } from '../../core/library-permissions.ts'
 import { enrollmentEnabled, lockEnrollment, rosterSql, type RosterRole } from './enrollment-policy.ts'
-import { parseEnrollmentFile, parseLateEnrollmentForm, type EnrollmentData, type EnrollmentRosterFile } from './enrollment-parser.ts'
+import { applyRosterRowOverrides, parseEnrollmentFile, parseLateEnrollmentForm, parseRowOverrides, type EnrollmentData, type EnrollmentRosterFile } from './enrollment-parser.ts'
 import QRCode from 'qrcode'
 import { libraryQrImageOptions } from '../attendance/attendance-qr-image.ts'
 import { existingAttendancePayload, issueAttendanceCredential } from '../attendance/attendance-credential.service.ts'
@@ -294,6 +294,7 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
       if (term.ended_at) throw fail('An ended semester is read-only.')
       const roster = await parseEnrollmentFile(file, { academicYear: term.academic_year, termName: term.term_name, listedEnrolled: true, includeSource: true, role })
       const input = object(body)
+      applyRosterRowOverrides(roster, parseRowOverrides(input.rowOverrides), role)
       const preview = rosterPreview(roster)
       if (role !== 'Student' || input.scope !== 'Complete' || !text(input.sourceDate) || roster.errors || !term.started_at) {
         return checkedPreview({ ...preview, replacement: undefined })
@@ -310,6 +311,7 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
       if (!['Complete','Partial'].includes(scope)) throw fail('Choose complete or partial roster.')
       const initial=await run(actor,false,q=>semester(q,semesterId))
       const roster=await parseEnrollmentFile(file,{academicYear:initial.academic_year,termName:initial.term_name,listedEnrolled:true,role})
+      applyRosterRowOverrides(roster, parseRowOverrides(input.rowOverrides), role)
       const excluded = new Set<string>()
       if (typeof input.excludedRows === 'string' && input.excludedRows.trim()) {
         let parsedExcluded: unknown

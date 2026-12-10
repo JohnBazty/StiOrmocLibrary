@@ -9,12 +9,24 @@ export type Semester = {
 }
 export type RosterRow = {school_id:string; student_name:string; program:string|null; year_level:string|null; closed_status:string|null; deactivated_at_end:boolean; account_id:number|null; email_mismatch:boolean}
 export type RowIssue = {sheet:string;row:number;errors:string[]}
+export type RosterRowOverride = { schoolId?: string; name?: string; program?: string; yearLevel?: string; email?: string }
 export type RosterPreview = {
   replacement?: {omittedStudentIds:string[];reviewToken:string}
   studentCount: number
   errorCount: number
   warningCount: number
-  sheets: { name: string; headings: string[]; rows: { row: number; cells: string[]; status?: string; errors: string[]; warnings: string[] }[] }[]
+  sheets: {
+    name: string
+    headings: string[]
+    rows: {
+      row: number
+      cells: string[]
+      status?: string
+      errors: string[]
+      warnings: string[]
+      data?: { schoolId: string; name: string; program: string; yearLevel: string; email: string }
+    }[]
+  }[]
 }
 export type LateReview = RosterPreview & {added:number;alreadyListed:number;missingEmail:number;reviewToken:string}
 export type LateResult = {added:number;alreadyListed:number;missingEmail:number;missingEmailStudentIds:string[]}
@@ -43,10 +55,13 @@ return {
   save:(body:unknown)=>call<{semesterId:number}>('/semesters',body),
   start:(id:number)=>call(`/semesters/${id}/start`,{}),
   end:(id:number)=>call(`/semesters/${id}/end`,{}),
-  preview:(id:number,file:File,signal:AbortSignal, options?:{sourceDate:string;scope:string})=>{
+  preview:(id:number,file:File,signal:AbortSignal, options?:{sourceDate:string;scope:string;rowOverrides?:Record<string,RosterRowOverride>})=>{
     const body = new FormData()
     body.set('roster', file)
     if(role==='Student'&&options){body.set('sourceDate',options.sourceDate);body.set('scope',options.scope)}
+    if(options?.rowOverrides && Object.keys(options.rowOverrides).length > 0){
+      body.set('rowOverrides', JSON.stringify(options.rowOverrides))
+    }
     return call<RosterPreview>(`/semesters/${id}/roster/preview`, body, signal)
   },
   lateReview:(id:number,body:unknown)=>call<LateReview>(`/semesters/${id}/late-enrollment/review`,body),

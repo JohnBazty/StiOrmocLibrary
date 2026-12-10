@@ -5,6 +5,7 @@ import { HttpError } from '../../core/http-error.ts'
 import { validateXlsxArchive } from '../catalog/holdings-parser.ts'
 
 export type EnrollmentData = { schoolId:string; name:string; firstName:string; lastName:string; program:string; yearLevel:string; section:string; email:string; status:'Enrolled'|'Not Enrolled'|'' }
+export type RosterRowOverride = { schoolId?: string; name?: string; program?: string; yearLevel?: string; email?: string }
 export type EnrollmentImportRow = { sheet:string; row:number; data:EnrollmentData; errors:string[]; warnings:string[]; source?:string[] }
 export type EnrollmentFile = { fingerprint:string; rows:EnrollmentImportRow[]; errors:number; warnings:number; sheets:string[]; headings:Record<string,string[]> }
 export type EnrollmentRosterFile = { buffer: Buffer; originalname: string }
@@ -145,4 +146,106 @@ export async function parseEnrollmentFile(file:EnrollmentRosterFile,options:{lis
  for(const row of rows){const group=byId.get(row.data.schoolId)??[];group.push(row);byId.set(row.data.schoolId,group)}
  for(const group of byId.values())if(group.length>1)for(const row of group)row.errors.push('Duplicate School ID in this file. Keep one authoritative row.')
  return {fingerprint:createHash('sha256').update(file.buffer).digest('hex'),rows,errors:rows.filter(r=>r.errors.length).length,warnings:rows.filter(r=>r.warnings.length).length,sheets,headings}
+}
+
+export function parseRowOverrides(raw: unknown): Record<string, RosterRowOverride> {
+  if (typeof raw !== 'string' || !raw.trim()) return {}
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { throw bad('Invalid row edits payload.') }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw bad('Invalid row edits payload.')
+  const entries = Object.entries(parsed as Record<string, unknown>)
+  if (entries.length > 5000) throw bad('Too many row edits in one upload.')
+  const result: Record<string, RosterRowOverride> = {}
+  for (const [key, value] of entries) {
+    if (!key || key.length > 200 || !value || typeof value !== 'object' || Array.isArray(value)) continue
+    const item = value as Record<string, unknown>
+    const cleanField = (v: unknown) => typeof v === 'string' ? text(v).slice(0, 200) : undefined
+    const override: RosterRowOverride = {}
+    if (typeof item.schoolId === 'string') override.schoolId = cleanField(item.schoolId)
+    if (typeof item.name === 'string') override.name = cleanField(item.name)
+    if (typeof item.program === 'string') override.program = cleanField(item.program)
+    if (typeof item.yearLevel === 'string') override.yearLevel = cleanField(item.yearLevel)
+    if (typeof item.email === 'string') override.email = cleanField(item.email)
+    if (Object.keys(override).length > 0) result[key] = override
+  }
+  return result
+}
+
+export function applyRosterRowOverrides(
+  roster: EnrollmentFile,
+  overrides: Record<string, RosterRowOverride>,
+  role: 'Student' | 'Faculty' = 'Student',
+): EnrollmentFile {
+  const keys = Object.keys(overrides)
+  if (!keys.length) return roster
+  const seenIds = new Map<string, number>()
+  const seenEmails = new Map<string, string>()
+
+  for (const row of roster.rows) {
+    const key = `${row.sheet}:${row.row}`
+    const override = overrides[key]
+    if (override) {
+      const nextName = override.name !== undefined ? override.name : row.data.name
+      let nextFirst = row.data.firstName
+      let nextLast = row.data.lastName
+      if (override.name !== undefined && nextName !== row.data.name) {
+        const parts = nextName.split(' ').filter(Boolean)
+        nextFirst = parts.length > 1 ? parts.slice(0, -1).join(' ') : nextName
+        nextLast = parts.length > 1 ? parts[parts.length - 1] : ''
+      }
+      const validated = validateStudent(
+        {
+          schoolId: override.schoolId !== undefined ? override.schoolId : row.data.schoolId,
+          name: nextName,
+          firstName: nextFirst,
+          lastName: nextLast,
+          program: override.program !== undefined ? override.program : row.data.program,
+          yearLevel: override.yearLevel !== undefined ? override.yearLevel : row.data.yearLevel,
+          section: row.data.section,
+          email: override.email !== undefined ? override.email : row.data.email,
+        },
+        row.data.status,
+        role,
+      )
+      row.data = validated.data
+      row.errors = validated.errors
+      row.warnings = validated.warnings
+      if (row.source && roster.headings[row.sheet]) {
+        const headings = roster.headings[row.sheet]
+        headings.forEach((heading, index) => {
+          const normalized = header(heading)
+          if (override.schoolId !== undefined && aliases.schoolId.includes(normalized)) row.source![index] = row.data.schoolId
+          else if (override.name !== undefined && aliases.name.includes(normalized)) row.source![index] = row.data.name
+          else if (override.program !== undefined && aliases.program.includes(normalized)) row.source![index] = row.data.program
+          else if (override.yearLevel !== undefined && aliases.yearLevel.includes(normalized)) row.source![index] = row.data.yearLevel
+          else if (override.email !== undefined && aliases.email.includes(normalized)) row.source![index] = row.data.email
+        })
+      }
+    }
+  }
+
+  for (const row of roster.rows) {
+    if (row.data.schoolId) {
+      const previous = seenIds.get(row.data.schoolId)
+      if (previous !== undefined) {
+        row.errors = [...row.errors.filter(e => !e.includes('appears more than once')), `${role === 'Faculty' ? 'Faculty' : 'Student'} ID appears more than once in this file (first on row ${previous}).`]
+      } else {
+        seenIds.set(row.data.schoolId, row.row)
+      }
+    }
+    if (row.data.email) {
+      const owner = seenEmails.get(row.data.email)
+      if (owner && owner !== row.data.schoolId) {
+        row.errors = [...row.errors.filter(e => !e.includes('shared by another')), 'This campus email is shared by another person in the file.']
+      } else {
+        seenEmails.set(row.data.email, row.data.schoolId)
+      }
+    }
+  }
+
+  roster.errors = roster.rows.filter(r => r.errors.length > 0).length
+  roster.warnings = roster.rows.filter(r => r.warnings.length > 0).length
+  const canonicalOverrides = keys.sort().map(k => [k, overrides[k]])
+  roster.fingerprint = createHash('sha256').update(`${roster.fingerprint}|overrides:${JSON.stringify(canonicalOverrides)}`).digest('hex')
+  return roster
 }

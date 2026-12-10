@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type FormEvent 
 import { Link } from 'react-router-dom'
 import { RequiredMark, Button, FieldTooltip, PageHeader, SectionCard } from '../../components/ui'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { enrollmentApi as studentEnrollmentApi, facultyEnrollmentApi, EnrollmentError, type RosterPreview, type RowIssue, type Semester } from './enrollment-api'
+import { enrollmentApi as studentEnrollmentApi, facultyEnrollmentApi, EnrollmentError, type RosterPreview, type RosterRowOverride, type RowIssue, type Semester } from './enrollment-api'
 import { RosterPreviewTable, rosterRowKey } from './RosterPreviewTable'
 import { usersApi, type UserDetail } from './users-api'
 import { LateEnrollment } from './LateEnrollment'
@@ -144,6 +144,7 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
   const [preview, setPreview] = useState<RosterPreview | null>(null)
   const [previewError, setPreviewError] = useState('')
   const [excludedRows, setExcludedRows] = useState<Set<string>>(() => new Set())
+  const [rowOverrides, setRowOverrides] = useState<Record<string, RosterRowOverride>>({})
   const [replacementConfirmed,setReplacementConfirmed]=useState(false)
   const [retry, setRetry] = useState(0)
   const { ask, dialog: confirmSave } = useConfirmSave()
@@ -151,9 +152,18 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
     setPreview(null)
     setPreviewError('')
     setExcludedRows(new Set())
+    setRowOverrides({})
     setError('')
     setIssues([])
     setFile(next)
+  }
+  function saveRowOverride(key: string, next: RosterRowOverride | null) {
+    setRowOverrides(prev => {
+      const updated = { ...prev }
+      if (next === null) delete updated[key]
+      else updated[key] = next
+      return updated
+    })
   }
   function toggleExcludeRow(key: string) {
     setExcludedRows(prev => {
@@ -173,12 +183,12 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
   useEffect(() => {
     if (!file) return
     const controller = new AbortController()
-    setPreview(null);setPreviewError('');setExcludedRows(new Set());setReplacementConfirmed(false)
-    enrollmentApi.preview(term.semester_id, file, controller.signal, {sourceDate,scope})
+    setPreviewError('');setReplacementConfirmed(false)
+    enrollmentApi.preview(term.semester_id, file, controller.signal, {sourceDate,scope,rowOverrides})
       .then(result => { if (!controller.signal.aborted) setPreview(result) })
       .catch(error => { if (!controller.signal.aborted) setPreviewError(errorText(error)) })
     return () => controller.abort()
-  }, [file, term.semester_id, retry,sourceDate,scope])
+  }, [file, term.semester_id, retry, sourceDate, scope, rowOverrides])
   function upload(e:FormEvent){
     e.preventDefault();if(!file || !preview || activeErrorCount > 0 || activeRowCount === 0 || busy || (preview.replacement?.omittedStudentIds.length&&!replacementConfirmed))return
     ask(`Import this ${scope.toLowerCase()} roster dated ${sourceDate}.`, () => { void sendRoster() })
@@ -189,6 +199,7 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
     try{
       const body=new FormData();body.set('roster',file);body.set('sourceDate',sourceDate);body.set('scope',scope)
       if(excludedRows.size>0)body.set('excludedRows',JSON.stringify([...excludedRows]))
+      if(Object.keys(rowOverrides).length>0)body.set('rowOverrides',JSON.stringify(rowOverrides))
       if(preview.replacement)body.set('replacementToken',preview.replacement.reviewToken)
       const result=await enrollmentApi.upload(term.semester_id,body)
       onSaved(role==='Student'&&result.alreadyUploaded?'Roster refreshed. New QR codes are ready; old codes no longer work.':result.alreadyUploaded?'This roster was already uploaded.':`Roster uploaded. ${result.students} ${role} records accepted.${role==='Student'?' New QR codes are ready; old codes no longer work.':''}${result.missingEmail?` ${result.missingEmail} need a school email before registration.`:''}`)
@@ -211,7 +222,7 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
     {previewError && <div role="alert" className="space-y-2 text-sm text-red-700 dark:text-red-300">
       <p>{previewError}</p><Button type="button" variant="secondary" onClick={() => { setPreviewError(''); setRetry(value => value + 1) }}>Retry preview</Button>
     </div>}
-    {preview && <RosterPreviewTable preview={preview} role={role} excludedRows={excludedRows} onToggleExcludeRow={toggleExcludeRow}/>}
+    {preview && <RosterPreviewTable preview={preview} role={role} excludedRows={excludedRows} onToggleExcludeRow={toggleExcludeRow} rowOverrides={rowOverrides} onSaveRowOverride={saveRowOverride}/>}
     {!!preview?.replacement?.omittedStudentIds.length&&<div className="space-y-2 rounded-xl border border-current/30 p-3">
       <p>This complete roster would remove these late students from the effective enrollment list.</p>
       <p className="break-words">{preview.replacement.omittedStudentIds.join(', ')}</p>

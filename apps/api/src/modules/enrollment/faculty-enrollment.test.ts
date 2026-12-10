@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseEnrollmentFile } from './enrollment-parser.ts'
+import { applyRosterRowOverrides, parseEnrollmentFile, parseRowOverrides } from './enrollment-parser.ts'
 import { currentRosterSql, enrollmentDecision } from './enrollment-policy.ts'
 import { runMigrationInPglite } from '../../test-utils/pglite-migration.ts'
 
@@ -78,4 +78,27 @@ test('Faculty XLSX form ignores timestamp cells and rejects numeric IDs that cou
  sheet.addRow([new Date('2026-11-12T01:01:00Z'),'personal-two@example.test',12345,'Synthetic Second','GE','fixture-two@ormoc.sti.edu.ph'])
  const parsed=await parseEnrollmentFile({originalname:'faculty.xlsx',buffer:Buffer.from(await workbook.xlsx.writeBuffer())},{role:'Faculty',listedEnrolled:true,academicYear:'2026-2027',termName:'1st Semester'})
  assert.equal(parsed.rows[0].errors.length,0);assert.ok(parsed.rows[1].errors.some(error=>/stored as a number/.test(error)));assert.equal(parsed.rows[0].data.schoolId,'OMC0010F')
+})
+
+test('inline roster row overrides re-validate Faculty ID (OMC) and @ormoc.sti email', async () => {
+  const file = {
+    originalname: 'faculty.csv',
+    buffer: Buffer.from('Faculty ID,Name,Department,School email\nBAD-001,Synthetic Faculty,GE,wrong@gmail.com'),
+  }
+  const parsed = await parseEnrollmentFile(file, {
+    listedEnrolled: true,
+    academicYear: '2026-2027',
+    termName: '1st Semester',
+    includeSource: true,
+    role: 'Faculty',
+  })
+  assert.equal(parsed.errors, 1)
+  const key = `${parsed.rows[0].sheet}:${parsed.rows[0].row}`
+  const overrides = parseRowOverrides(JSON.stringify({
+    [key]: { schoolId: 'OMC0219F', email: 'faculty@ormoc.sti.edu.ph' },
+  }))
+  applyRosterRowOverrides(parsed, overrides, 'Faculty')
+  assert.equal(parsed.errors, 0)
+  assert.equal(parsed.rows[0].data.schoolId, 'OMC0219F')
+  assert.equal(parsed.rows[0].data.email, 'faculty@ormoc.sti.edu.ph')
 })

@@ -57,11 +57,25 @@ export function rosterPreview(roster: EnrollmentFile, rows: EnrollmentImportRow[
   const sheets = new Map(roster.sheets.map(name => [name, {
     name, headings: roster.headings[name], rows: [] as {
       row: number; cells: string[]; errors: string[]; warnings: string[]; status?: string
+      data: { schoolId: string; name: string; program: string; yearLevel: string; email: string }
     }[],
   }]))
   for (const row of rows) {
     const status = 'disposition' in row && row.disposition === 'alreadyListed' && !row.errors.length ? 'Already on roster' : undefined
-    sheets.get(row.sheet)?.rows.push({ row: row.row, cells: row.source ?? [], errors: row.errors, warnings: row.warnings, status })
+    sheets.get(row.sheet)?.rows.push({
+      row: row.row,
+      cells: row.source ?? [],
+      errors: row.errors,
+      warnings: row.warnings,
+      status,
+      data: {
+        schoolId: row.data.schoolId,
+        name: row.data.name,
+        program: row.data.program,
+        yearLevel: row.data.yearLevel,
+        email: row.data.email,
+      },
+    })
   }
   return {
     studentCount: new Set(rows.map(row => row.data.schoolId).filter(Boolean)).size,
