@@ -219,7 +219,7 @@ export function AdminPaymentsPage() {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Payment verification"
-        title="GCash payments"
+        title="Payments record"
         description={
           isStaff
             ? 'Review student and faculty Printing GCash screenshots and issue official payment records.'

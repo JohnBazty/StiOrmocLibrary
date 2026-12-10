@@ -26,7 +26,7 @@ export const adminNavigation: AdminNavItem[] = [
     link('Printing queue','printing',Printer),
     {id:'payments',label:'Payments',icon:CircleDollarSign,children:[
       link('Fines','fines',CircleDollarSign),
-      link('GCash payments','payments',CircleDollarSign),
+      link('Payments record','payments',CircleDollarSign),
     ]},
     link('Attendance','attendance',QrCode),
     link('Clearance','clearance',ClipboardCheck),

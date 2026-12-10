@@ -43,7 +43,7 @@ it('opens only the active payment branch and highlights the current page',()=>{
  expect(group('Payments',transaction).open).toBe(true)
  expect(group('Books',section('File maintenance')).open).toBe(false)
  expect(screen.getByRole('link',{name:'Borrow & return'}).closest('details')).toBeNull()
- expect(screen.getByRole('link',{name:'GCash payments'}).getAttribute('aria-current')).toBe('page')
+ expect(screen.getByRole('link',{name:'Payments record'}).getAttribute('aria-current')).toBe('page')
  expect(screen.queryByRole('link',{name:'Library funds'})).toBeNull()
 })
 
@@ -74,7 +74,7 @@ it('keeps a manually closed group closed on rerender, then opens the destination
 it('hides archived Collection review while preserving payment transaction links',()=>{
  render(<MemoryRouter><AdminSidebarNavigation onNavigate={()=>{}}/></MemoryRouter>)
  expect(screen.queryByRole('link',{name:'Collection review'})).toBeNull()
- fireEvent.click(screen.getByText('Payments',{selector:'summary span'}));expect(screen.getByRole('link',{name:'GCash payments'})).toBeTruthy()
+ fireEvent.click(screen.getByText('Payments',{selector:'summary span'}));expect(screen.getByRole('link',{name:'Payments record'})).toBeTruthy()
 })
 
 it('adds policy tools to File maintenance without replacing the existing grouped sidebar',()=>{
