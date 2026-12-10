@@ -62,6 +62,7 @@ export function AdminPaymentsPage() {
   const [total, setTotal] = useState(0)
   const [limit, setLimit] = useState(25)
   const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -78,10 +79,13 @@ export function AdminPaymentsPage() {
 
   const requestSeq = useRef(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { silent?: boolean }) => {
     const seq = ++requestSeq.current
-    setLoading(true)
-    setError('')
+    const silent = options?.silent ?? false
+    if (!silent) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const [result, refundsResult] = await Promise.all([
         gcashApi.listAdminQueue({
@@ -105,11 +109,15 @@ export function AdminPaymentsPage() {
         }
       }
       setRefundsByRequestId(activeRefunds)
+      setError('')
     } catch (cause) {
       if (seq !== requestSeq.current) return
       setError(cause instanceof Error ? cause.message : 'GCash payment queue could not load.')
     } finally {
-      if (seq === requestSeq.current) setLoading(false)
+      if (seq === requestSeq.current) {
+        setHasLoaded(true)
+        setLoading(false)
+      }
     }
   }, [statusFilter, kindFilter, search, page, isStaff])
 
@@ -118,7 +126,7 @@ export function AdminPaymentsPage() {
     return () => clearTimeout(timer)
   }, [load, search])
 
-  usePaymentUpdates(load, 15000)
+  usePaymentUpdates(() => (submitting ? undefined : load({ silent: true })), 15000)
 
   function openReview(item: GcashSubmission, initialMode: 'inspect' | 'reverse' = 'inspect') {
     setReviewing(item)
@@ -236,7 +244,7 @@ export function AdminPaymentsPage() {
             ? 'Review student and faculty Printing GCash screenshots and issue official payment records.'
             : 'Verify submitted GCash receipts across Printing, Fines, and Lost Books.'
         }
-        action={<RefreshButton onRefresh={load} variant="secondary" disabled={loading || submitting} />}
+        action={<RefreshButton onRefresh={() => load()} variant="secondary" disabled={loading || submitting} />}
       />
 
       {notice ? (
@@ -318,7 +326,7 @@ export function AdminPaymentsPage() {
               </label>
             </div>
 
-            {loading ? (
+            {loading && !hasLoaded ? (
               <div role="status" className="p-6 text-sm text-[var(--sl-text-secondary)]">
                 Loading GCash submissions…
               </div>

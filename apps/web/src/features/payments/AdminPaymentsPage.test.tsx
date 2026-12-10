@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as authStorage from '../auth/auth-storage'
 import { printingRefundsApi, type PrintingRefund } from '../printing/printing-api'
 import { AdminPaymentsPage } from './AdminPaymentsPage'
+import { PAYMENT_UPDATE_EVENT } from './payment-updates'
 import { gcashApi } from './payments-api'
 
 afterEach(() => {
@@ -164,5 +165,55 @@ describe('AdminPaymentsPage', () => {
     fireEvent.click(payRefundButtons[0])
     expect(await screen.findByText(/Complete printing refund/i)).toBeTruthy()
     expect(screen.getByRole('tab', { name: /GCash Express Refund/i })).toBeTruthy()
+  })
+
+  it('keeps existing rows visible without flickering during background refreshes', async () => {
+    vi.spyOn(authStorage, 'getCurrentIdentity').mockReturnValue({
+      id: 20,
+      accountId: 20,
+      role: 'Librarian',
+      schoolId: 'LIB-001',
+      fullName: 'Head Librarian',
+    } as never)
+
+    let resolveSecondLoad!: (value: { items: typeof pendingItem[]; pagination: { page: number; limit: number; total: number } }) => void
+    const secondLoadPromise = new Promise<{ items: typeof pendingItem[]; pagination: { page: number; limit: number; total: number } }>(
+      resolve => {
+        resolveSecondLoad = resolve
+      },
+    )
+
+    const listSpy = vi
+      .spyOn(gcashApi, 'listAdminQueue')
+      .mockResolvedValueOnce({
+        items: [pendingItem],
+        pagination: { page: 1, limit: 25, total: 1 },
+      })
+      .mockReturnValueOnce(secondLoadPromise)
+
+    vi.spyOn(printingRefundsApi, 'adminList').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+    })
+
+    render(
+      <MemoryRouter>
+        <AdminPaymentsPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Juan Dela Cruz')).toBeTruthy()
+
+    window.dispatchEvent(new Event(PAYMENT_UPDATE_EVENT))
+    await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2))
+
+    expect(screen.getByText('Juan Dela Cruz')).toBeTruthy()
+    expect(screen.queryByText(/Loading GCash submissions/i)).toBeNull()
+
+    resolveSecondLoad({
+      items: [pendingItem],
+      pagination: { page: 1, limit: 25, total: 1 },
+    })
+    await waitFor(() => expect(screen.getByText('Juan Dela Cruz')).toBeTruthy())
   })
 })
