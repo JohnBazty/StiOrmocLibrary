@@ -696,7 +696,7 @@ export function AdminFinesPage() {
                         : 'border-[var(--sl-border)] bg-[var(--sl-surface)] text-[var(--sl-text)]'
                     }`}
                   >
-                    {opt === 'Cash' ? 'Cash' : 'GCash (Walk-in)'}
+                    {opt === 'Cash' ? 'Cash' : 'GCash'}
                   </button>
                 ))}
               </div>

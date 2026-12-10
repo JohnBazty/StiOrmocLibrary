@@ -90,7 +90,7 @@ export function PrintCounterPaymentDialog({
                     : 'border-[var(--sl-border)] bg-[var(--sl-surface)] text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)]',
                 )}
               >
-                {option === 'Cash' ? 'Cash' : 'GCash (Walk-in)'}
+                {option === 'Cash' ? 'Cash' : 'GCash'}
               </button>
             ))}
           </div>
@@ -129,7 +129,7 @@ export function PrintCounterPaymentDialog({
           <dl className="space-y-2.5 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-[var(--sl-text-secondary)]">Method</dt>
-              <dd className="font-semibold text-[var(--sl-text)]">{method === 'GCash' ? 'GCash (Walk-in)' : 'Cash'}</dd>
+              <dd className="font-semibold text-[var(--sl-text)]">{method === 'GCash' ? 'GCash' : 'Cash'}</dd>
             </div>
             {method === 'GCash' ? (
               <div className="flex justify-between gap-3">
