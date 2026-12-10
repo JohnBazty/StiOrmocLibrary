@@ -156,7 +156,17 @@ export function createLoginSecurityService(database: Pool = db,
           const lock = count >= ACCOUNT_LOCK_THRESHOLD
           await c.execute('UPDATE login_attempt_windows SET failed_count=?,locked_until=? WHERE identifier_hash=?', [count, lock ? new Date(timestamp + ACCOUNT_LOCK_MS) : null, identifier])
           const remaining = Math.max(0, ACCOUNT_LOCK_THRESHOLD - count)
-          return { error: new HttpError(lock ? 429 : 401, lock ? 'LOGIN_PAUSED' : 'INVALID_CREDENTIALS', lock ? `Too many wrong attempts. Try again in ${LOCK_MINUTES} minutes.` : 'Incorrect Username and/or password' + (remaining <= 3 ? `. ${remaining} attempts remaining.` : '')) }
+          const baseMessage = error.message || 'Incorrect Username and/or password'
+          const separator = baseMessage.endsWith('.') ? ' ' : '. '
+          return {
+            error: new HttpError(
+              lock ? 429 : 401,
+              lock ? 'LOGIN_PAUSED' : 'INVALID_CREDENTIALS',
+              lock
+                ? `Too many wrong attempts. Try again in ${LOCK_MINUTES} minutes.`
+                : remaining <= 3 ? `${baseMessage}${separator}${remaining} attempts remaining.` : baseMessage,
+            ),
+          }
         }
         await c.execute('UPDATE login_attempt_windows SET failed_count=0,locked_until=NULL WHERE identifier_hash=?', [identifier])
         if (!['Student', 'Faculty'].includes(verified.role)) return { data: await complete(c, verified, null, { browserToken }) }

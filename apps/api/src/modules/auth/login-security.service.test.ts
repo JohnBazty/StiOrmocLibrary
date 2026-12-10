@@ -74,3 +74,16 @@ test('the counting window is 15 minutes', async () => {
   assert.equal((await attempt(service))?.code, 'INVALID_CREDENTIALS')
   assert.equal(rows.get(accountLockIdentifier(7))!.failed_count, 1)
 })
+
+test('preserves personnel invalid credentials message without duplicating periods', async () => {
+  clock = Date.UTC(2026, 10, 11, 3, 0, 0)
+  const { database } = lockoutDatabase()
+  const wrongPersonnelPassword = async () => {
+    throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid personnel ID or password.')
+  }
+  const service = createLoginSecurityService(database, wrongPersonnelPassword, async () => {}, () => clock)
+  const first = await service.login({ portal: 'staff', school_id: 'ADMIN-PORTAL-001', password: 'wrong' }).then(() => null, (error: HttpError) => error)
+  const second = await service.login({ portal: 'staff', school_id: 'ADMIN-PORTAL-001', password: 'wrong' }).then(() => null, (error: HttpError) => error)
+  assert.equal(first?.message, 'Invalid personnel ID or password.')
+  assert.equal(second?.message, 'Invalid personnel ID or password. 3 attempts remaining.')
+})

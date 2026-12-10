@@ -69,9 +69,29 @@ describe('authentication pages', () => {
   it('provides a shared personnel login without a selectable role', () => {
     render(<MemoryRouter><ThemeProvider><AdminLoginPage /></ThemeProvider></MemoryRouter>)
     expect(screen.getByRole('heading', { name: 'Library Personnel Login' })).toBeTruthy()
-    expect(screen.getByLabelText('Personnel ID or Ormoc email')).toBeTruthy()
+    expect(screen.getByLabelText('Personnel ID')).toBeTruthy()
     expect(screen.queryByLabelText('Login as')).toBeNull()
     expect(screen.getByRole('button', { name: 'Log In' })).toBeTruthy()
+  })
+
+  it('validates Personnel ID format and displays the personnel invalid credentials message', async () => {
+    const request = vi.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({ code: 'INVALID_CREDENTIALS', message: 'Invalid personnel ID or password.' }),
+    })
+    vi.stubGlobal('fetch', request)
+    render(<MemoryRouter><ThemeProvider><AdminLoginPage /></ThemeProvider></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Log In' }))
+    expect(screen.getByText('Personnel ID is required.')).toBeTruthy()
+    const personnelInput = screen.getByPlaceholderText('Enter your Personnel ID')
+    const passwordInput = screen.getByPlaceholderText('Enter your password')
+    fireEvent.change(personnelInput, { target: { value: 'staff@ormoc.sti.edu.ph' } })
+    fireEvent.change(passwordInput, { target: { value: 'wrong-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log In' }))
+    expect(screen.getByText('Enter a valid Personnel ID.')).toBeTruthy()
+    fireEvent.change(personnelInput, { target: { value: 'ADMIN-PORTAL-001' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log In' }))
+    expect(await screen.findByText('Invalid personnel ID or password.')).toBeTruthy()
   })
 
   it('uses one keyboard-operable password visibility control for personnel', () => {

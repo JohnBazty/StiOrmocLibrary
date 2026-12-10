@@ -14,6 +14,7 @@ const JWT_ROLES = new Set<JwtRole>(['Admin', 'Librarian', 'Student', 'Faculty', 
 const USER_PORTAL_ROLES = new Set<JwtRole>(['Student', 'Faculty'])
 const STAFF_PORTAL_ROLES = new Set<JwtRole>(['Admin', 'Librarian', 'Staff'])
 const INVALID_CREDENTIALS_MESSAGE = 'Incorrect Username and/or password'
+const INVALID_PERSONNEL_CREDENTIALS_MESSAGE = 'Invalid personnel ID or password.'
 
 export function dashboardForJwtRole(role: JwtRole) {
   return ({ Admin: '/admin/dashboard', Librarian: '/librarian/dashboard', Faculty: '/faculty/dashboard', Student: '/student/dashboard', Staff: '/staff/dashboard' })[role]
@@ -71,7 +72,7 @@ export function createJwtAuthService(database: Pool = db, passwordHasher = bcryp
 
       const validation = validateRoleLogin(body)
       if (!validation.isValid) throw new HttpError(422, 'AUTH_VALIDATION_FAILED', 'Please correct the highlighted fields.', { errors: validation.errors })
-      const emailLookup=validation.portal==='staff'&&validation.schoolId.includes('@')
+      const invalidCredentialsMessage = validation.portal === 'staff' ? INVALID_PERSONNEL_CREDENTIALS_MESSAGE : INVALID_CREDENTIALS_MESSAGE
       const [rows] = await database.execute<RowDataPacket[]>(
         `SELECT a.account_id, a.user_id, a.school_id, a.password_hash, a.role, a.account_status, a.auth_version,
                 u.account_status AS linked_status, u.email,
@@ -79,19 +80,19 @@ export function createJwtAuthService(database: Pool = db, passwordHasher = bcryp
            FROM accounts AS a
            LEFT JOIN users AS u ON u.user_id = a.user_id
            LEFT JOIN student_profiles AS sp ON sp.account_id = a.account_id
-          WHERE ${emailLookup?'LOWER(u.email)':'a.school_id'} = ?
+          WHERE a.school_id = ?
           LIMIT 1`,
-        [emailLookup?validation.schoolId.toLowerCase():validation.schoolId],
+        [validation.schoolId],
       )
       const account = rows[0]
       const matches = await passwordHasher.compare(validation.password, account?.password_hash ?? DUMMY_BCRYPT_HASH)
-      if (!account || !matches) throw new HttpError(401, 'INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
+      if (!account || !matches) throw new HttpError(401, 'INVALID_CREDENTIALS', invalidCredentialsMessage)
       if (!JWT_ROLES.has(account.role)) throw new HttpError(403, 'ROLE_NOT_AUTHORIZED', 'Your assigned role is not authorized.')
 
       const accountId = Number(account.account_id)
       const role = account.role as JwtRole
       const portalRoles = validation.portal === 'user' ? USER_PORTAL_ROLES : STAFF_PORTAL_ROLES
-      if (validation.portal && !portalRoles.has(role)) throw new HttpError(401, 'INVALID_CREDENTIALS', INVALID_CREDENTIALS_MESSAGE)
+      if (validation.portal && !portalRoles.has(role)) throw new HttpError(401, 'INVALID_CREDENTIALS', invalidCredentialsMessage)
       if (account.account_status !== 'Active' || (account.linked_status && account.linked_status !== 'Active')) {
         if (!(verifyOnly && (role==='Student'||role==='Faculty') && await restorationEvidence(database,accountId,String(account.school_id),String(account.email??''))))
           throw new HttpError(403, 'ACCOUNT_DEACTIVATED', 'Your account is currently deactivated. Please coordinate with the campus librarian.')

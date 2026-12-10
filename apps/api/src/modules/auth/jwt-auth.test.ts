@@ -134,6 +134,27 @@ test('user portal rejects staff credentials without revealing the stored role', 
   )
 })
 
+test('staff portal requires Personnel ID and returns personnel invalid credentials message', async () => {
+  const database = { execute: async () => [[]] } as never
+  const service = createJwtAuthService(database, { compare: async () => false } as never, jwt)
+
+  await assert.rejects(
+    service.login({ portal: 'staff', school_id: 'staff@ormoc.sti.edu.ph', password: 'WrongPassword1' }),
+    (error: unknown) => error instanceof HttpError
+      && error.status === 422
+      && error.code === 'AUTH_VALIDATION_FAILED'
+      && (error.details as { errors?: Record<string, string> } | undefined)?.errors?.school_id === 'Enter a valid Personnel ID.',
+  )
+
+  await assert.rejects(
+    service.login({ portal: 'staff', school_id: 'ADMIN-PORTAL-001', password: 'WrongPassword1' }),
+    (error: unknown) => error instanceof HttpError
+      && error.status === 401
+      && error.code === 'INVALID_CREDENTIALS'
+      && error.message === 'Invalid personnel ID or password.',
+  )
+})
+
 test('blocks a Student bearer token from the Admin dashboard data endpoint', async () => {
   const token = jwt.sign(
     { userId: 77, schoolId: 'STI-2026-0077', role: 'Student' }, env.jwt.secret,
