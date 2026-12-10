@@ -14,13 +14,11 @@ import {
 } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { moneyOutApi } from '../payments/money-out-api'
-import { PaymentProofPanel } from '../payments/PaymentProofPanel'
 import { DocumentPreview } from './DocumentPreview'
 import { DocumentRetentionPanel } from './DocumentRetentionPanel'
 import { AdminPrintRefundsPanel } from './AdminPrintRefundsPanel'
 import { PrintCounterPaymentDialog } from './PrintCounterPaymentDialog'
 import { PrintGcashReviewDialog } from './PrintGcashReviewDialog'
-import { PrintingDialog } from './PrintingDialog'
 import { PrintingInvoice } from './PrintingInvoice'
 import { PrintingReceiptModal } from './PrintingReceiptModal'
 import { PrintPriceReview } from './PrintPriceReview'
@@ -41,7 +39,6 @@ function totalSheets(row: PrintRequest): number {
 
 export function AdminPrintingQueuePage() {
   const [counterRow, setCounterRow] = useState<PrintRequest | null>(null)
-  const [proofId, setProofId] = useState<string | null>(null)
   const [reviewRow, setReviewRow] = useState<PrintRequest | null>(null)
   const [cancelTarget, setCancelTarget] = useState<PrintRequest | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -665,15 +662,6 @@ export function AdminPrintingQueuePage() {
                                     Receive cash / pay later
                                   </Button>
                                 ) : null}
-                                {r.proof_payment_id || r.localPaymentId ? (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => setProofId(r.proof_payment_id ?? r.localPaymentId!)}
-                                  >
-                                    View proof
-                                  </Button>
-                                ) : null}
                                 {r.print_receipt_id ? (
                                   <Button
                                     size="sm"
@@ -772,11 +760,6 @@ export function AdminPrintingQueuePage() {
           onClose={() => setGcashReviewRow(null)}
           onUpdated={load}
         />
-      ) : null}
-      {proofId ? (
-        <PrintingDialog title="Payment proof" onClose={() => setProofId(null)}>
-          <PaymentProofPanel paymentId={proofId} admin onUpdated={load} />
-        </PrintingDialog>
       ) : null}
       <DocumentPreview url={preview} admin onClose={() => setPreview(null)} />
       {reviewRow ? <PrintPriceReview row={reviewRow} onClose={() => setReviewRow(null)} onSaved={load} /> : null}
