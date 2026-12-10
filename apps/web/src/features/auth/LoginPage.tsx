@@ -6,8 +6,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ThemeToggle } from '../theme/ThemeToggle'
 import { AuthMessage } from './AuthMessage'
 import { login, AuthenticationError, LoginCodeRequired, DeviceSwitchRequired, confirmDeviceSwitch, deviceLoginAvailable, rememberedDeviceExpired, resumeDeviceSession, saveLogin, verifyLoginCode, resendLoginCode, type LoginChallenge, type LoginResult } from './auth-api'
-import { getCurrentClaims, type AuthRole } from './auth-storage'
-import { catalogAuthLink, catalogLoginDestination } from '../catalog/catalog-login-continuation'
+import { dashboardForRole, getCurrentClaims, type AuthRole } from './auth-storage'
+import { catalogAuthLink } from '../catalog/catalog-login-continuation'
 import { useAuthPopupBusy } from './PublicAuthLayout'
 import { DeviceSwitchPrompt } from './DeviceSwitchPrompt'
 import { OtpCodeInput } from './OtpCodeInput'
@@ -15,11 +15,8 @@ import { OtpCodeInput } from './OtpCodeInput'
 const SCHOOL_ID = /^[A-Z0-9][A-Z0-9._-]{2,49}$/
 type LoginLocationState = { deniedPath?: string; registrationSuccess?: boolean; registrationSchoolId?: string; sessionExpired?: boolean; rememberedExpired?: boolean; passwordChanged?: string }
 
-function loginDestination(search: string, role: AuthRole, state: LoginLocationState | null) {
-  const path = state?.deniedPath
-  if(path==='/inbox')return path
-  if (path && new RegExp(`^/${role.toLowerCase()}(?:[/?#]|$)`).test(path)) return path
-  return catalogLoginDestination(search, role)
+function loginDestination(role: AuthRole) {
+  return dashboardForRole(role)
 }
 
 export function LoginPage({ popup = false }: { popup?: boolean }) {
@@ -56,7 +53,7 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
   useEffect(() => {
     const claims = getCurrentClaims()
     const state = location.state as LoginLocationState | null
-    if (claims) navigate(loginDestination(location.search, claims.role, state), { replace: true })
+    if (claims) navigate(loginDestination(claims.role), { replace: true })
     else if (state?.registrationSuccess || new URLSearchParams(location.search).has('registered')) {
       if (state?.registrationSchoolId) setSchoolId(state.registrationSchoolId)
       setMessageError(false)
@@ -72,7 +69,7 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
     const deadlinePassed = rememberedDeviceExpired()
     void resumeDeviceSession().then(identity => {
       if (!active) return
-      if (identity) navigate(loginDestination(location.search, identity.role, state), { replace: true })
+      if (identity) navigate(loginDestination(identity.role), { replace: true })
       else if (deadlinePassed) setMessage('Your remembered sign-in has expired. Sign in again to continue.')
     }).catch(() => {
       if (active) setMessage('Your device could not reconnect. Check your connection and try again.')
@@ -82,7 +79,7 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
 
   function finish(result: LoginResult) {
     saveLogin(result)
-    navigate(loginDestination(location.search, result.user.role, location.state as LoginLocationState | null), { replace: true })
+    navigate(loginDestination(result.user.role), { replace: true })
   }
 
   function handleSignInError(error: unknown, fallback: string) {

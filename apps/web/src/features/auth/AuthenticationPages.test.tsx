@@ -126,6 +126,38 @@ describe('authentication pages', () => {
     expect(screen.getByRole('button', { name: 'Log In' })).toBeTruthy()
     expect(request.mock.calls.some(([path]) => path.endsWith('/device/switch'))).toBe(false)
   })
+
+  it('redirects personnel directly to their dashboard after login even with a prior deniedPath', async () => {
+    const request = vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({
+        data: path.endsWith('/login')
+          ? {
+              session: { userId: 1, schoolId: 'ADMIN-PORTAL-001', role: 'Librarian', exp: Math.floor(Date.now() / 1000) + 3600 },
+              csrfToken: 'a'.repeat(64),
+              user: { id: 1, schoolId: 'ADMIN-PORTAL-001', role: 'Librarian' },
+            }
+          : null,
+      }),
+    }))
+    vi.stubGlobal('fetch', request)
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/admin/login', state: { deniedPath: '/librarian/payments' } }]}>
+        <ThemeProvider>
+          <Routes>
+            <Route path="/admin/login" element={<AdminLoginPage />} />
+            <Route path="/librarian/dashboard" element={<p>Librarian dashboard landed</p>} />
+            <Route path="/librarian/payments" element={<p>Payments page</p>} />
+          </Routes>
+        </ThemeProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.change(screen.getByPlaceholderText('Enter your Personnel ID'), { target: { value: 'ADMIN-PORTAL-001' } })
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'secret123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log In' }))
+    expect(await screen.findByText('Librarian dashboard landed')).toBeTruthy()
+    sessionStorage.clear()
+  })
 })
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })

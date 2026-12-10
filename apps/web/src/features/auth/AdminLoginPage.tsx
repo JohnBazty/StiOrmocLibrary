@@ -12,14 +12,13 @@ import { DeviceSwitchPrompt } from './DeviceSwitchPrompt'
 const SCHOOL_ID = /^[A-Z0-9][A-Z0-9._-]{2,49}$/
 const STAFF_ROLES: AuthRole[] = ['Admin', 'Librarian', 'Staff']
 
-function staffDestination(role: AuthRole, path?: string) {
-  return path && new RegExp(`^/${role.toLowerCase()}(?:[/?#]|$)`).test(path) ? path : dashboardForRole(role)
+function staffDestination(role: AuthRole) {
+  return dashboardForRole(role)
 }
 
 export function AdminLoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const deniedPath = (location.state as { deniedPath?: string } | null)?.deniedPath
   const [schoolId, setSchoolId] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -30,20 +29,20 @@ export function AdminLoginPage() {
 
   useEffect(() => {
     const claims = getCurrentClaims()
-    if (claims) { navigate(staffDestination(claims.role, deniedPath), { replace: true }); return }
+    if (claims) { navigate(staffDestination(claims.role), { replace: true }); return }
     let active = true
     void resumeDeviceSession().then(identity => {
-      if (active && identity) navigate(staffDestination(identity.role, deniedPath), { replace: true })
+      if (active && identity) navigate(staffDestination(identity.role), { replace: true })
     }).catch(() => {
       if (active) setMessage('Your device could not reconnect. Check your connection and try again.')
     })
     return () => { active = false }
-  }, [navigate, deniedPath])
+  }, [navigate])
 
   function finish(result: LoginResult) {
     if (!STAFF_ROLES.includes(result.user.role)) throw new AuthenticationError('This account cannot access the Staff Portal.', 'STAFF_ROLE_REQUIRED')
     saveLogin(result)
-    navigate(staffDestination(result.user.role, deniedPath), { replace: true })
+    navigate(staffDestination(result.user.role), { replace: true })
   }
 
   async function switchDevice() {
