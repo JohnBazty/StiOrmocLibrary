@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, XCircle } from 'lucide-react'
-import { Button, LumoDialog, NoticeBanner } from '../../components/ui'
+import { RequiredMark, Button, LumoDialog, NoticeBanner } from '../../components/ui'
 import { notifyPaymentUpdate } from '../payments/payment-updates'
 import {
   formatGcashReference,
@@ -177,10 +177,10 @@ export function PrintGcashReviewDialog({ submissionId, request, onClose, onUpdat
         {mode === 'inspect' ? (
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
+              <label htmlFor="print-gcash-verification-note" className="block text-[13px] font-semibold text-[var(--sl-text)]">
                 Verification note <span className="font-normal text-[var(--sl-text-secondary)]">(optional)</span>
               </label>
-              <input
+              <input id="print-gcash-verification-note"
                 type="text"
                 maxLength={500}
                 placeholder="e.g., Matched in library GCash app"
@@ -203,10 +203,10 @@ export function PrintGcashReviewDialog({ submissionId, request, onClose, onUpdat
           </div>
         ) : (
           <div className="space-y-1.5">
-            <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
-              Reason for returning <span className="text-[#b42318]" aria-hidden="true">*</span>
+            <label htmlFor="print-gcash-return-reason" className="block text-[13px] font-semibold text-[var(--sl-text)]">
+              Reason for returning<RequiredMark />
             </label>
-            <textarea
+            <textarea id="print-gcash-return-reason" aria-required="true"
               rows={3}
               maxLength={1000}
               placeholder="Explain what needs to be fixed (at least 10 characters)."

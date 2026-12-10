@@ -26,7 +26,6 @@ const StaffAttendancePage = lazy(() => import('./features/attendance/StaffAttend
 const AdminUsersPage = lazy(() => import('./features/users/AdminUsersPage').then(m => ({ default: m.AdminUsersPage })))
 const EnrollmentPage = lazy(() => import('./features/users/EnrollmentPage').then(m => ({ default: m.EnrollmentPage })))
 const CatalogManagementPage = lazy(() => import('./features/catalog/CatalogManagementPage').then(m => ({ default: m.CatalogManagementPage })))
-const CategoryManagementPage = lazy(() => import('./features/categories/CategoryManagementPage').then(m => ({ default: m.CategoryManagementPage })))
 const AdminReservationQueuePage = lazy(() => import('./features/reservations/AdminReservationQueuePage').then(m => ({ default: m.AdminReservationQueuePage })))
 const AuthenticatedInbox=lazy(()=>import('./features/auth/ProtectedRoute').then(m=>({default:m.AuthenticatedInbox})))
 const AuthenticatedHome = lazy(() => import('./features/auth/ProtectedRoute').then(m => ({ default: m.AuthenticatedHome })))
@@ -43,7 +42,6 @@ const InventoryDashboard = lazy(() => import('./features/inventory/InventoryDash
 const StocktakePage = lazy(() => import('./features/inventory/StocktakePage').then(m => ({ default: m.StocktakePage })))
 const BookCatalog = lazy(() => import('./features/catalog/BookCatalog').then(m => ({ default: m.BookCatalog })))
 const LegacyCatalogRedirect = lazy(() => import('./features/catalog/LegacyCatalogRedirect').then(m => ({ default: m.LegacyCatalogRedirect })))
-const ResearchCatalog = lazy(() => import('./features/catalog/ResearchCatalog').then(m => ({ default: m.ResearchCatalog })))
 const BorrowingHistory = lazy(() => import('./features/circulation/BorrowingHistory').then(m => ({ default: m.BorrowingHistory })))
 const AdminCirculationMonitor = lazy(() => import('./features/circulation/AdminCirculationMonitor').then(m => ({ default: m.AdminCirculationMonitor })))
 const StudentReservations = lazy(() => import('./features/reservations/StudentReservations').then(m => ({ default: m.StudentReservations })))
@@ -109,7 +107,7 @@ export default function App() {
           <Route path="/student/library" element={<AppLayout><BookCatalog /></AppLayout>} />
           <Route path="/student/floor-plan" element={<AppLayout><FloorPlanImagePage /></AppLayout>} />
           <Route path="/student/cart" element={<AppLayout><BookCart /></AppLayout>} />
-          <Route path="/student/research" element={<AppLayout><ResearchCatalog /></AppLayout>} />
+          <Route path="/student/research" element={<Navigate to="/student/library?kind=Research%2FThesis" replace />} />
           <Route path="/student/borrowing" element={<AppLayout><BorrowingHistory /></AppLayout>} />
           <Route path="/student/my-books" element={<Navigate to="/student/borrowing" replace />} />
           <Route path="/student/reservations" element={<AppLayout><StudentReservations /></AppLayout>} />
@@ -161,7 +159,7 @@ export default function App() {
           <Route path="/librarian/collection-review" element={<Navigate to="/librarian/maintenance" replace />} />
           <Route path="/librarian/book-register" element={<Navigate to="/librarian/catalog" replace />} />
           <Route path="/librarian/book-archive" element={<AppLayout><BookArchivePage /></AppLayout>} />
-          <Route path="/librarian/categories" element={<AppLayout><CategoryManagementPage /></AppLayout>} />
+          <Route path="/librarian/categories" element={<Navigate to="/librarian/maintenance?tab=categories" replace />} />
           <Route path="/librarian/circulation" element={<AppLayout><AdminCirculationMonitor /></AppLayout>} />
           <Route path="/librarian/reservations" element={<AppLayout><AdminReservationQueuePage /></AppLayout>} />
           <Route path="/librarian/fine-policies" element={<Navigate to="/librarian/maintenance?tab=fine-rules" replace />} />
@@ -199,7 +197,7 @@ export default function App() {
           <Route path="/faculty/library" element={<AppLayout><BookCatalog /></AppLayout>} />
           <Route path="/faculty/floor-plan" element={<AppLayout><FloorPlanImagePage /></AppLayout>} />
           <Route path="/faculty/cart" element={<AppLayout><BookCart /></AppLayout>} />
-          <Route path="/faculty/research" element={<AppLayout><ResearchCatalog /></AppLayout>} />
+          <Route path="/faculty/research" element={<Navigate to="/faculty/library?kind=Research%2FThesis" replace />} />
           <Route path="/faculty/borrowing" element={<AppLayout><BorrowingHistory /></AppLayout>} />
           <Route path="/faculty/my-books" element={<Navigate to="/faculty/borrowing" replace />} />
           <Route path="/faculty/reservations" element={<AppLayout><StudentReservations /></AppLayout>} />

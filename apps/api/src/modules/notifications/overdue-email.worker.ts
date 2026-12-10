@@ -3,7 +3,7 @@ import { db, type Pool, type RowDataPacket } from '../../config/db.js'
 import { requireVerificationSender, sendSchoolEmail } from '../auth/school-email.sender.ts'
 import { SYSTEM_SHORT_NAME } from '../../config/branding.ts'
 
-export const schoolEmail = (address: string) => /^[^\s@]+@(ormoc\.sti\.edu\.ph|sti\.edu)$/i.test(address) && address.length <= 191
+export const schoolEmail = (address: string) => /^[^\s@]+@(ormoc\.sti\.edu(?:\.ph)?|sti\.edu)$/i.test(address) && address.length <= 191
 export const loanDueInstantSql = "(bt.due_at AT TIME ZONE 'Asia/Manila')"
 export const eligibleEmailLoanSql = `bt.transaction_status IN ('Borrowed','Overdue') AND bt.lost_confirmed_at IS NULL
   AND ${loanDueInstantSql}<NOW() AND u.account_status='Active' AND a.account_status='Active' AND a.role IN ('Student','Faculty')`

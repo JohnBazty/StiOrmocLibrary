@@ -1,11 +1,12 @@
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
 import { notificationApi } from './notification-api'
 import type { ManagedLibrarySchedule } from './types'
 import { RefreshButton } from '../../components/RefreshButton'
+import { todayManilaIsoDate, validateDateRange, validateTimeRange } from '../../lib/date-time-validation'
 
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const calendarDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -198,6 +199,32 @@ export function formatManilaTime12(hhmm: string | null | undefined): string {
   const period = hours24 >= 12 ? 'PM' : 'AM'
   const hours12 = hours24 % 12 || 12
   return `${hours12}:${match[2]} ${period}`
+}
+
+const WEEKLY_PRESETS = [
+  { label: 'Mon–Sat · 8:00 AM – 5:00 PM', openDays: [1, 2, 3, 4, 5, 6], opensAt: '08:00', closesAt: '17:00' },
+  { label: 'Mon–Sat · 8:00 AM – 8:00 PM', openDays: [1, 2, 3, 4, 5, 6], opensAt: '08:00', closesAt: '20:00' },
+  { label: 'Mon–Fri · 8:00 AM – 5:00 PM', openDays: [1, 2, 3, 4, 5], opensAt: '08:00', closesAt: '17:00' },
+] as const
+
+const CLOSURE_REASON_PRESETS = [
+  'Campus holiday',
+  'Library maintenance',
+  'Annual inventory',
+  'Staff seminar / meeting',
+] as const
+
+function formatDuration(opensAt: string | null, closesAt: string | null): string | null {
+  if (!opensAt || !closesAt) return null
+  const [oh, om] = opensAt.split(':').map(Number)
+  const [ch, cm] = closesAt.split(':').map(Number)
+  if ([oh, om, ch, cm].some((n) => Number.isNaN(n))) return null
+  const mins = ch * 60 + cm - (oh * 60 + om)
+  if (mins <= 0) return null
+  const hrs = Math.floor(mins / 60)
+  const rem = mins % 60
+  if (rem === 0) return `${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`
+  return `${hrs}h ${rem}m`
 }
 
 function ScheduleDetails({ data }: { data: ManagedLibrarySchedule }) {
@@ -563,222 +590,332 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
               </>
             ) : (
               <>
-                <fieldset disabled={busy} className="space-y-2.5">
-                  <legend className="mb-2 text-base font-semibold text-[var(--sl-text-header)]">
-                    Weekly opening hours (Manila time)
-                  </legend>
-                  {draft.weekly.map((day, index) => (
-                    <div
-                      key={day.dayOfWeek}
-                      className="grid items-end gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 p-3 sm:grid-cols-3"
-                    >
-                      <label className="flex min-h-[38px] items-center gap-2 text-sm font-semibold text-[var(--sl-text-header)]">
-                        <input
-                          type="checkbox"
-                          checked={day.isOpen}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              weekly: draft.weekly.map((value, position) =>
-                                position === index
-                                  ? {
-                                      ...value,
-                                      isOpen: event.target.checked,
-                                      opensAt: value.opensAt ?? '08:00',
-                                      closesAt: value.closesAt ?? '17:00',
-                                    }
-                                  : value,
-                              ),
-                            })
-                          }
-                        />
-                        {weekdays[day.dayOfWeek - 1]} open
-                      </label>
-                      <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                        {weekdays[day.dayOfWeek - 1]} opens
-                        <input
-                          className={field}
-                          type="time"
-                          disabled={!day.isOpen}
-                          value={day.opensAt ?? ''}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              weekly: draft.weekly.map((value, position) =>
-                                position === index ? { ...value, opensAt: event.target.value } : value,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                        {weekdays[day.dayOfWeek - 1]} closes
-                        <input
-                          className={field}
-                          type="time"
-                          disabled={!day.isOpen}
-                          value={day.closesAt ?? ''}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              weekly: draft.weekly.map((value, position) =>
-                                position === index ? { ...value, closesAt: event.target.value } : value,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                      {day.dayOfWeek <= 6 ? (
-                        <div className="sm:col-span-3">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Apply ${weekdays[day.dayOfWeek - 1]} hours to Monday–Saturday`}
-                            onClick={() =>
-                              setDraft({
-                                ...draft,
-                                // Sunday is never part of this shortcut; set it on its own row.
-                                weekly: draft.weekly.map((value) =>
-                                  value.dayOfWeek <= 6
-                                    ? { ...value, isOpen: day.isOpen, opensAt: day.opensAt, closesAt: day.closesAt }
-                                    : value,
-                                ),
-                              })
-                            }
-                          >
-                            Apply these hours to Monday–Saturday
-                          </Button>
-                        </div>
-                      ) : null}
+                <fieldset disabled={busy} className="space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <legend className="text-base font-bold text-[var(--sl-text-header)]">
+                        Weekly opening hours (Manila time)
+                      </legend>
+                      <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+                        Check the days the library is open and set opening and closing times, or pick a quick preset below.
+                      </p>
                     </div>
-                  ))}
-                </fieldset>
+                  </div>
 
-                <fieldset disabled={busy} className="space-y-3 border-t border-[var(--sl-border)] pt-4">
-                  <legend className="mb-1 text-base font-semibold text-[var(--sl-text-header)]">
-                    Dated closures &amp; closure time windows
-                  </legend>
-                  <p className="text-xs text-[var(--sl-text-muted)]">
-                    Schedule either an all-day closure or a specific closure time window (e.g., 1:00 PM – 5:00 PM Manila time).
-                  </p>
-
-                  {draft.upcomingClosures.map((closure) => {
-                    const isAllDay = !closure.startsAt && !closure.endsAt
-                    return (
-                      <div
-                        key={closure.date}
-                        className="space-y-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 p-3"
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-3.5 py-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sl-text-secondary)]">
+                      <Sparkles size={13} aria-hidden="true" className="text-[#0b5ea2] dark:text-[#93c5fd]" />
+                      Quick schedule:
+                    </span>
+                    {WEEKLY_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            weekly: draft.weekly.map((value) => {
+                              const isOpen = (preset.openDays as readonly number[]).includes(value.dayOfWeek)
+                              return {
+                                ...value,
+                                isOpen,
+                                opensAt: isOpen ? preset.opensAt : null,
+                                closesAt: isOpen ? preset.closesAt : null,
+                              }
+                            }),
+                          })
+                        }
+                        className="rounded-lg border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--sl-text)] transition hover:border-[#0b5ea2]/50 hover:bg-[var(--sl-bg-hover)]"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-[var(--sl-text-header)]">
-                            {formatPhDate(closure.date)}
-                          </span>
-                          <div className="flex items-center gap-3">
-                            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sl-text-secondary)]">
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="divide-y divide-[var(--sl-border)] overflow-hidden rounded-xl border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/35">
+                    {draft.weekly.map((day, index) => {
+                      const dayName = weekdays[day.dayOfWeek - 1]
+                      const invalidRange = Boolean(day.isOpen && day.opensAt && day.closesAt && day.closesAt <= day.opensAt)
+                      const duration = day.isOpen ? formatDuration(day.opensAt, day.closesAt) : null
+                      return (
+                        <div
+                          key={day.dayOfWeek}
+                          className={`p-3.5 transition-colors ${
+                            !day.isOpen ? 'bg-[var(--sl-bg-subtle)]/70 opacity-80' : ''
+                          }`}
+                        >
+                          <div className="grid items-center gap-3 sm:grid-cols-[170px_1fr_1fr_auto]">
+                            <div className="flex min-h-[38px] items-center gap-2.5 text-sm font-semibold text-[var(--sl-text-header)]">
                               <input
+                                id={`schedule-day-open-${day.dayOfWeek}`}
                                 type="checkbox"
-                                checked={isAllDay}
+                                aria-label={`${dayName} open`}
+                                className="h-4 w-4 cursor-pointer accent-[#0b5ea2]"
+                                checked={day.isOpen}
                                 onChange={(event) =>
                                   setDraft({
                                     ...draft,
-                                    upcomingClosures: draft.upcomingClosures.map((value) =>
-                                      value.date === closure.date
-                                        ? event.target.checked
-                                          ? { date: value.date, reason: value.reason }
-                                          : { ...value, startsAt: '08:00', endsAt: '17:00' }
+                                    weekly: draft.weekly.map((value, position) =>
+                                      position === index
+                                        ? {
+                                            ...value,
+                                            isOpen: event.target.checked,
+                                            opensAt: value.opensAt ?? '08:00',
+                                            closesAt: value.closesAt ?? '17:00',
+                                          }
                                         : value,
                                     ),
                                   })
                                 }
                               />
-                              All day
-                            </label>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() =>
-                                setDraft({
-                                  ...draft,
-                                  upcomingClosures: draft.upcomingClosures.filter(
-                                    (value) => value.date !== closure.date,
-                                  ),
-                                })
-                              }
-                            >
-                              Remove {formatPhDate(closure.date, 'medium')}
-                            </Button>
-                          </div>
-                        </div>
+                              <label htmlFor={`schedule-day-open-${day.dayOfWeek}`} className="flex cursor-pointer items-center gap-2">
+                                <span>{dayName}</span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    day.isOpen
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {day.isOpen ? (duration ?? 'Open') : 'Closed'}
+                                </span>
+                              </label>
+                            </div>
 
-                        <div className="grid gap-3 sm:grid-cols-4">
-                          <label className="text-xs font-semibold text-[var(--sl-text-secondary)] sm:col-span-2">
-                            Reason for {formatPhDate(closure.date)}
-                            <input
-                              className={field}
-                              value={closure.reason}
-                              maxLength={170}
-                              onChange={(event) =>
-                                setDraft({
-                                  ...draft,
-                                  upcomingClosures: draft.upcomingClosures.map((value) =>
-                                    value.date === closure.date ? { ...value, reason: event.target.value } : value,
-                                  ),
-                                })
-                              }
-                            />
-                          </label>
-                          {!isAllDay ? (
-                            <>
-                              <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                                Closure starts
-                                <input
-                                  type="time"
-                                  className={field}
-                                  value={closure.startsAt ?? '08:00'}
-                                  onChange={(event) =>
+                            <div className="block text-xs font-medium text-[var(--sl-text-secondary)]">
+                              <span className="block text-[11px] text-[var(--sl-text-muted)]">Opens{day.isOpen ? <RequiredMark /> : null}</span>
+                              <input
+                                aria-required={day.isOpen}
+                                aria-label={`${dayName} opens`}
+                                className={`${field} ${invalidRange ? 'border-red-500 focus:border-red-500' : ''}`}
+                                type="time"
+                                disabled={!day.isOpen}
+                                value={day.opensAt ?? ''}
+                                onChange={(event) =>
+                                  setDraft({
+                                    ...draft,
+                                    weekly: draft.weekly.map((value, position) =>
+                                      position === index ? { ...value, opensAt: event.target.value } : value,
+                                    ),
+                                  })
+                                }
+                              />
+                            </div>
+
+                            <div className="block text-xs font-medium text-[var(--sl-text-secondary)]">
+                              <span className="block text-[11px] text-[var(--sl-text-muted)]">Closes{day.isOpen ? <RequiredMark /> : null}</span>
+                              <input
+                                aria-required={day.isOpen}
+                                aria-label={`${dayName} closes`}
+                                aria-invalid={invalidRange}
+                                className={`${field} ${invalidRange ? 'border-red-500 focus:border-red-500' : ''}`}
+                                type="time"
+                                disabled={!day.isOpen}
+                                value={day.closesAt ?? ''}
+                                onChange={(event) =>
+                                  setDraft({
+                                    ...draft,
+                                    weekly: draft.weekly.map((value, position) =>
+                                      position === index ? { ...value, closesAt: event.target.value } : value,
+                                    ),
+                                  })
+                                }
+                              />
+                            </div>
+
+                            <div className="flex items-end justify-end sm:pt-4">
+                              {invalidRange ? (
+                                <span role="alert" className="mr-auto text-[11px] font-semibold text-red-700 dark:text-red-300">
+                                  Closing time must be after opening time.
+                                </span>
+                              ) : null}
+                              {day.dayOfWeek <= 6 ? (
+                                <button
+                                  type="button"
+                                  title={`Copy ${dayName}'s hours to Monday–Saturday`}
+                                  aria-label={`Apply ${dayName} hours to Monday–Saturday`}
+                                  onClick={() =>
                                     setDraft({
                                       ...draft,
-                                      upcomingClosures: draft.upcomingClosures.map((value) =>
-                                        value.date === closure.date
-                                          ? { ...value, startsAt: event.target.value }
+                                      // Sunday is never part of this shortcut; set it on its own row.
+                                      weekly: draft.weekly.map((value) =>
+                                        value.dayOfWeek <= 6
+                                          ? { ...value, isOpen: day.isOpen, opensAt: day.opensAt, closesAt: day.closesAt }
                                           : value,
                                       ),
                                     })
                                   }
-                                />
-                              </label>
-                              <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                                Closure ends
-                                <input
-                                  type="time"
-                                  className={field}
-                                  value={closure.endsAt ?? '17:00'}
-                                  onChange={(event) =>
-                                    setDraft({
-                                      ...draft,
-                                      upcomingClosures: draft.upcomingClosures.map((value) =>
-                                        value.date === closure.date
-                                          ? { ...value, endsAt: event.target.value }
-                                          : value,
-                                      ),
-                                    })
-                                  }
-                                />
-                              </label>
-                            </>
+                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--sl-text-secondary)] transition hover:border-[#0b5ea2]/45 hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]"
+                                >
+                                  <Copy size={13} aria-hidden="true" />
+                                  Copy Mon–Sat
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-[var(--sl-text-muted)]">Weekend</span>
+                              )}
+                            </div>
+                          </div>
+                          {invalidRange ? (
+                            <p className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">
+                              Closing time must be later than opening time on {dayName}.
+                            </p>
                           ) : null}
                         </div>
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
+                </fieldset>
+
+                <fieldset disabled={busy} className="space-y-4 border-t border-[var(--sl-border)] pt-5">
+                  <div>
+                    <legend className="text-base font-bold text-[var(--sl-text-header)]">
+                      Special closures &amp; holidays
+                    </legend>
+                    <p className="mt-0.5 text-xs text-[var(--sl-text-secondary)]">
+                      Mark holidays, inventory days, or half-day closures (e.g., 1:00 PM – 5:00 PM). These override regular weekly hours.
+                    </p>
+                  </div>
+
+                  {draft.upcomingClosures.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {draft.upcomingClosures.map((closure) => {
+                        const isAllDay = !closure.startsAt && !closure.endsAt
+                        return (
+                          <div
+                            key={closure.date}
+                            className="space-y-2.5 rounded-xl border border-red-500/20 bg-red-500/5 p-3.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-bold text-[var(--sl-text-header)]">
+                                  {formatPhDate(closure.date)}
+                                </span>
+                                <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 dark:text-red-300">
+                                  {isAllDay
+                                    ? 'All day'
+                                    : `${formatManilaTime12(closure.startsAt)} – ${formatManilaTime12(closure.endsAt)}`}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--sl-text-secondary)]">
+                                  <input
+                                    type="checkbox"
+                                    className="h-4 w-4 accent-[#0b5ea2]"
+                                    checked={isAllDay}
+                                    onChange={(event) =>
+                                      setDraft({
+                                        ...draft,
+                                        upcomingClosures: draft.upcomingClosures.map((value) =>
+                                          value.date === closure.date
+                                            ? event.target.checked
+                                              ? { date: value.date, reason: value.reason }
+                                              : { ...value, startsAt: '08:00', endsAt: '17:00' }
+                                            : value,
+                                        ),
+                                      })
+                                    }
+                                  />
+                                  All day
+                                </label>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() =>
+                                    setDraft({
+                                      ...draft,
+                                      upcomingClosures: draft.upcomingClosures.filter(
+                                        (value) => value.date !== closure.date,
+                                      ),
+                                    })
+                                  }
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                  Remove {formatPhDate(closure.date, 'medium')}
+                                </Button>
+                              </div>
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-4">
+                              <label className="text-xs font-semibold text-[var(--sl-text-secondary)] sm:col-span-2">
+                                Reason for {formatPhDate(closure.date)}<RequiredMark />
+                                <input aria-required="true"
+                                  className={field}
+                                  value={closure.reason}
+                                  maxLength={170}
+                                  onChange={(event) =>
+                                    setDraft({
+                                      ...draft,
+                                      upcomingClosures: draft.upcomingClosures.map((value) =>
+                                        value.date === closure.date ? { ...value, reason: event.target.value } : value,
+                                      ),
+                                    })
+                                  }
+                                />
+                              </label>
+                              {!isAllDay ? (
+                                <>
+                                  <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
+                                    Closure starts<RequiredMark />
+                                    <input aria-required="true"
+                                      type="time"
+                                      className={field}
+                                      value={closure.startsAt ?? '08:00'}
+                                      onChange={(event) =>
+                                        setDraft({
+                                          ...draft,
+                                          upcomingClosures: draft.upcomingClosures.map((value) =>
+                                            value.date === closure.date
+                                              ? { ...value, startsAt: event.target.value }
+                                              : value,
+                                          ),
+                                        })
+                                      }
+                                    />
+                                  </label>
+                                  <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
+                                    Closure ends<RequiredMark />
+                                    <input aria-required="true"
+                                      type="time"
+                                      className={field}
+                                      value={closure.endsAt ?? '17:00'}
+                                      onChange={(event) =>
+                                        setDraft({
+                                          ...draft,
+                                          upcomingClosures: draft.upcomingClosures.map((value) =>
+                                            value.date === closure.date
+                                              ? { ...value, endsAt: event.target.value }
+                                              : value,
+                                          ),
+                                        })
+                                      }
+                                    />
+                                  </label>
+                                </>
+                              ) : null}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-4 py-3 text-xs text-[var(--sl-text-secondary)]">
+                      No upcoming closures scheduled yet. Use the form below to add a holiday or maintenance day.
+                    </p>
+                  )}
 
                   {/* Add new closure form */}
-                  <div className="space-y-3 rounded-[8px] border border-dashed border-[var(--sl-border-strong)] p-3.5">
+                  <div className="space-y-4 rounded-xl border border-dashed border-[var(--sl-border-strong)] bg-[var(--sl-bg-subtle)]/40 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[var(--sl-text-header)]">Add a new closure (single day or multiple days)</p>
-                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sl-text-secondary)]">
+                      <div>
+                        <p className="text-sm font-bold text-[var(--sl-text-header)]">Add a closure</p>
+                        <p className="text-xs text-[var(--sl-text-secondary)]">
+                          Click dates on the calendar, or type a start and end date on the right.
+                        </p>
+                      </div>
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--sl-text-header)]">
                         <input
                           type="checkbox"
+                          className="h-4 w-4 accent-[#0b5ea2]"
                           checked={closureAllDay}
                           onChange={(event) => setClosureAllDay(event.target.checked)}
                         />
@@ -792,9 +929,9 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
                         minDate={today()}
                         onToggleDate={toggleCalendarDate}
                       />
-                      <div className="space-y-3">
+                      <div className="space-y-3.5">
                         {selectedDates.length > 0 ? (
-                          <div className="rounded-[8px] border border-[#0b5ea2]/25 bg-[#f0f7ff] p-2.5 text-xs text-[var(--sl-text-header)] dark:bg-[#0b5ea2]/15">
+                          <div className="rounded-xl border border-[#0b5ea2]/25 bg-[#f0f7ff] p-3 text-xs text-[var(--sl-text-header)] dark:bg-[#0b5ea2]/15">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <strong>{selectedDates.length} {selectedDates.length === 1 ? 'day' : 'days'} selected:</strong>
                               <button
@@ -812,8 +949,8 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
                         ) : (
                           <div className="grid gap-3 sm:grid-cols-2">
                             <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                              Closure date
-                              <input
+                              Closure date{selectedDates.length === 0 ? <RequiredMark /> : null}
+                              <input aria-required={selectedDates.length === 0}
                                 type="date"
                                 min={today()}
                                 className={field}
@@ -836,8 +973,8 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
                         {!closureAllDay ? (
                           <div className="grid gap-3 sm:grid-cols-2">
                             <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                              Closure starts
-                              <input
+                              Closure starts<RequiredMark />
+                              <input aria-required="true"
                                 type="time"
                                 className={field}
                                 value={closureStart}
@@ -845,8 +982,8 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
                               />
                             </label>
                             <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                              Closure ends
-                              <input
+                              Closure ends<RequiredMark />
+                              <input aria-required="true"
                                 type="time"
                                 className={field}
                                 value={closureEnd}
@@ -855,18 +992,39 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
                             </label>
                           </div>
                         ) : null}
-                        <label className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-                          Closure reason
-                          <input
-                            className={field}
-                            maxLength={170}
-                            placeholder="e.g., Campus holiday, library maintenance, inventory"
-                            value={closureReason}
-                            onChange={(event) => setClosureReason(event.target.value)}
-                          />
-                        </label>
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-[var(--sl-text-muted)]">Quick reason:</span>
+                            {CLOSURE_REASON_PRESETS.map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setClosureReason(preset)}
+                                className="rounded-md border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--sl-text-secondary)] transition hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]"
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                          <label className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
+                            Closure reason<RequiredMark />
+                            <input aria-required="true"
+                              className={field}
+                              maxLength={170}
+                              placeholder="e.g., Campus holiday, library maintenance, inventory"
+                              value={closureReason}
+                              onChange={(event) => setClosureReason(event.target.value)}
+                            />
+                          </label>
+                        </div>
                         <div>
-                          <Button variant="secondary" onClick={addClosure}>
+                        {((selectedDates.length === 0 ? validateDateRange(closureDate, closureEndDate, { fromLabel: 'Closure date', toLabel: 'End date', minDate: todayManilaIsoDate() }) : null) ?? (!closureAllDay ? validateTimeRange(closureStart, closureEnd, { label: 'Closure' }) : null)) ? (
+                          <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+                            {(selectedDates.length === 0 ? validateDateRange(closureDate, closureEndDate, { fromLabel: 'Closure date', toLabel: 'End date', minDate: todayManilaIsoDate() }) : null) ?? (!closureAllDay ? validateTimeRange(closureStart, closureEnd, { label: 'Closure' }) : null)}
+                          </p>
+                        ) : null}
+                        <Button variant="secondary" disabled={Boolean((selectedDates.length === 0 ? validateDateRange(closureDate, closureEndDate, { fromLabel: 'Closure date', toLabel: 'End date', minDate: todayManilaIsoDate() }) : null) ?? (!closureAllDay ? validateTimeRange(closureStart, closureEnd, { label: 'Closure' }) : null))} onClick={addClosure}>
+                            <Plus size={14} aria-hidden="true" />
                             {effectiveNewClosureDates().length > 1
                               ? `Add ${effectiveNewClosureDates().length}-day closure`
                               : 'Add closure'}
@@ -877,26 +1035,40 @@ export function LibrarySchedulePage({ manage = false, embedded = false }: { mana
                   </div>
                 </fieldset>
 
-                <div className="flex flex-wrap gap-2.5 border-t border-[var(--sl-border)] pt-4">
-                  <Button onClick={reviewChanges}>Review schedule changes</Button>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setDraft(null)
-                      setReview(false)
-                      setClosureDate('')
-                      setClosureEndDate('')
-                      setSelectedDates([])
-                      setClosureAllDay(true)
-                      setClosureStart('08:00')
-                      setClosureEnd('17:00')
-                      setClosureReason('')
-                      setError('')
-                    }}
-                  >
-                    Cancel changes
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] pt-4">
+                  <p className="text-xs text-[var(--sl-text-secondary)]">
+                    {draft.weekly.filter((d) => d.isOpen).length} open {draft.weekly.filter((d) => d.isOpen).length === 1 ? 'day' : 'days'} per week · {draft.upcomingClosures.length} scheduled {draft.upcomingClosures.length === 1 ? 'closure' : 'closures'}
+                  </p>
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        setDraft(null)
+                        setReview(false)
+                        setClosureDate('')
+                        setClosureEndDate('')
+                        setSelectedDates([])
+                        setClosureAllDay(true)
+                        setClosureStart('08:00')
+                        setClosureEnd('17:00')
+                        setClosureReason('')
+                        setError('')
+                      }}
+                    >
+                      Cancel changes
+                    </Button>
+                    <Button
+                      disabled={
+                        busy ||
+                        draft.weekly.some((d) => d.isOpen && Boolean(validateTimeRange(d.opensAt, d.closesAt, { label: 'Library hours' }))) ||
+                        draft.upcomingClosures.some((c) => Boolean((c.startsAt || c.endsAt) && validateTimeRange(c.startsAt, c.endsAt, { label: 'Closure' })))
+                      }
+                      onClick={reviewChanges}
+                    >
+                      Review schedule changes
+                    </Button>
+                  </div>
                 </div>
               </>
             )}

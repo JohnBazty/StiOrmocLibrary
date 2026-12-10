@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button } from '../../components/ui'
+import { RequiredMark, Button } from '../../components/ui'
 import { usersApi } from './users-api'
 
 type Action = 'unlock' | 'temporary'
@@ -47,7 +47,7 @@ export function SignInAccessPanel({ accountId, onChanged }: { accountId: number;
     </div>
     {action && <div className="mt-4 rounded-xl border border-[#0b5ea2]/20 p-4">
       <p className="font-bold">{action === 'unlock' ? 'Confirm unlock' : 'Confirm temporary password'}</p>
-      <label className="mt-2 block text-xs font-bold">Audit reason<input className={field} value={reason} onChange={event => setReason(event.target.value)} maxLength={500} placeholder="Why is this needed?" /></label>
+      <label className="mt-2 block text-xs font-bold">Audit reason<RequiredMark /><input aria-required="true" className={field} value={reason} onChange={event => setReason(event.target.value)} maxLength={500} placeholder="Why is this needed?" /></label>
       <div className="mt-3 flex gap-2"><Button disabled={busy || reason.trim().length < 3} onClick={() => void confirm()}>Confirm</Button><Button variant="secondary" onClick={() => setAction(null)}>Cancel</Button></div>
     </div>}
   </div>

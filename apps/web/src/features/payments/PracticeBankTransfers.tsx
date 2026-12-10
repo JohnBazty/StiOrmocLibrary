@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Building2, Download, Wallet } from 'lucide-react'
-import { Button } from '../../components/ui'
+import { RequiredMark, Button } from '../../components/ui'
 import { moneyOutApi, type Destination, type FundsCollections, type PracticeTransfer } from './money-out-api'
 import { MoneyOutDialog } from './RefundReview'
 import { paymentMoney } from './payments-api'
@@ -150,12 +150,12 @@ export function PracticeTransferDialog({ direction, selected, available, fee, le
         {row.events.length ? <ol className="refund-timeline">{row.events.map((event, index) => <li key={index}><strong>{stateLabel(event.state)}</strong><p className="payment-muted text-sm">{dateLabel(event.at)}</p></li>)}</ol> : null}
       </> : <>
         <p className="payment-muted">{withdrawal ? 'Only available online funds can be withdrawn. Cash collected at the library is excluded.' : 'Confirmed school-bank funding becomes available for withdrawal, within the available Xendit balance. It does not count as a student payment or revenue.'}</p>
-        {!withdrawal ? <div><label className="block font-semibold">From school bank<select className="payment-field mt-2" value={bank} onChange={event => setBank(event.target.value)}><option value="">Choose an approved bank account</option>{schoolBanks.map(bank => <option key={bank.id} value={bank.id}>{bank.label} · {bank.bank} · {bank.account}</option>)}</select></label>{!schoolBanks.length ? <p className="payment-field-note">No school bank is saved yet. Add the approved source account to continue.</p> : null}<Button variant="secondary" className="payment-button mt-3" disabled={busy} onClick={() => setAddBank(true)}>Add school bank</Button></div> : null}
-        <label className="block font-semibold">Amount in pesos<input className="payment-field mt-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)}/></label>
+        {!withdrawal ? <div><label className="block font-semibold">From school bank<RequiredMark /><select aria-required="true" className="payment-field mt-2" value={bank} onChange={event => setBank(event.target.value)}><option value="">Choose an approved bank account</option>{schoolBanks.map(bank => <option key={bank.id} value={bank.id}>{bank.label} · {bank.bank} · {bank.account}</option>)}</select></label>{!schoolBanks.length ? <p className="payment-field-note">No school bank is saved yet. Add the approved source account to continue.</p> : null}<Button variant="secondary" className="payment-button mt-3" disabled={busy} onClick={() => setAddBank(true)}>Add school bank</Button></div> : null}
+        <label className="block font-semibold">Amount in pesos<RequiredMark /><input aria-required="true" className="payment-field mt-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)}/></label>
         <p className="payment-field-note">Available online: {paymentMoney(available)}. Transfer fee: {paymentMoney(withdrawal ? fee : 0)}.</p>
         {trimmedAmount && !validAmount ? <p className="payment-error">Enter a valid peso amount with up to two decimal places.</p> : null}
-        {!withdrawal?<><p className="payment-field-note">A funding reference is created automatically when you add funds.</p><label className="block font-semibold">Transfer date and time (Manila)<input className="payment-field mt-2" type="datetime-local" value={transferredAt} onChange={event=>setTransferredAt(event.target.value)}/></label></>:null}
-        <label className="block font-semibold">Purpose<textarea className="payment-field mt-2" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)}/></label>
+        {!withdrawal?<><p className="payment-field-note">A funding reference is created automatically when you add funds.</p><label className="block font-semibold">Transfer date and time (Manila)<RequiredMark /><input aria-required="true" className="payment-field mt-2" type="datetime-local" value={transferredAt} onChange={event=>setTransferredAt(event.target.value)}/></label></>:null}
+        <label className="block font-semibold">Purpose<RequiredMark /><textarea aria-required="true" className="payment-field mt-2" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)}/></label>
         {reason.trim().length > 0 && reason.trim().length < 10 ? <p className="payment-error">Enter at least 10 characters for the purpose.</p> : null}
         <Button className="payment-button w-full" disabled={busy || !valid} onClick={() => void run()}>{busy ? 'Saving…' : withdrawal ? 'Review withdrawal' : 'Add funds'}</Button>
       </>}

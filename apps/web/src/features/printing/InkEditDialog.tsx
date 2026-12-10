@@ -1,5 +1,5 @@
 import {useRef,useState,type FormEvent} from 'react'
-import {Button} from '../../components/ui'
+import {RequiredMark, Button} from '../../components/ui'
 import {DeskDialog} from '../dashboard/DeskDialog'
 import {paperField} from './PaperStockDialog'
 import {printingApi,type InkColorType} from './printing-api'
@@ -22,8 +22,8 @@ export function InkEditDialog({ink,onClose,onSaved}:{ink:InkColorType;onClose:()
   return <DeskDialog title={review?'Review ink changes':'Edit ink type'} busy={busy} onClose={onClose}><form onSubmit={preview} className="space-y-4">
     <p className="text-pretty text-sm">{ink.cartridge_type} · {ink.color_variation}</p>
     {review?<dl className="space-y-3 text-sm"><div><dt>Ink type</dt><dd className="break-words font-bold">{ink.cartridge_type} → {type.trim()}</dd></div><div><dt>Color</dt><dd className="break-words font-bold">{ink.color_variation} → {color.trim()}</dd></div></dl>:<div className="grid gap-4 sm:grid-cols-2">
-      <label className="text-sm font-semibold">Ink type<input required minLength={2} maxLength={100} className={paperField} value={type} onChange={event=>setType(event.target.value)}/></label>
-      <label className="text-sm font-semibold">Color<input required maxLength={60} className={paperField} value={color} onChange={event=>setColor(event.target.value)}/></label>
+      <label className="text-sm font-semibold">Ink type<RequiredMark /><input required minLength={2} maxLength={100} className={paperField} value={type} onChange={event=>setType(event.target.value)}/></label>
+      <label className="text-sm font-semibold">Color<RequiredMark /><input required maxLength={60} className={paperField} value={color} onChange={event=>setColor(event.target.value)}/></label>
     </div>}
     <p className="text-pretty text-sm opacity-75">This changes the saved ink type and matching stock labels. Bottle quantities, purchase costs and usage records stay recorded.</p>
     {error?<p role="alert" className="auth-error rounded-xl p-3 text-sm">{error}</p>:null}

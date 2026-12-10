@@ -464,71 +464,110 @@ export function createClearanceService(database: Pool = db, options: { previewCr
         if (input.status === 'Confirmed') {
           const settings = await readLostBookSettings(connection)
           const replace = input.resolution === 'Replace'
+          const isCustom = input.resolution === 'Custom'
+          const customOption = isCustom
+            ? settings.customSettlementOptions.find((opt) => opt.id === input.customSettlementOptionId && opt.enabled) ?? null
+            : null
           if (replace && !settings.allowReplaceCopy) {
             throw new HttpError(422, 'LOST_BOOK_REPLACE_DISABLED', 'Physical copy replacement is currently disabled in Library setup → Lost-book rules.')
           }
-          if (!replace && !settings.allowPayBookPrice) {
+          if (input.resolution === 'Pay' && !settings.allowPayBookPrice) {
             throw new HttpError(422, 'LOST_BOOK_PAY_DISABLED', 'Paying the original book price is currently disabled in Library setup → Lost-book rules.')
           }
+          if (isCustom && !customOption) {
+            throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTION_INVALID', 'That custom settlement option is not enabled in Library setup → Lost-book rules.')
+          }
+          const nonChargeSettlement = replace || isCustom
           // Ethan, 2026-11-11: a lost book is charged its book price, no extra fee. A supplier quotation is used only when the title has no price.
-          // Revisions 2026-11-20: the librarian enters or confirms the price before confirming, or chooses a replacement copy instead.
+          // Revisions 2026-11-20: the librarian enters or confirms the price before confirming, or chooses a replacement copy / custom settlement instead.
           const titlePrice = report.title_price === null || report.title_price === undefined ? 0 : Number(report.title_price)
           const listedPrice = Number.isFinite(titlePrice) && titlePrice > 0 ? titlePrice : null
-          const bookPrice = replace ? listedPrice : input.bookPrice ?? listedPrice
-          if (!replace && bookPrice === null && !settings.allowSupplierQuotationFallback) {
+          const bookPrice = nonChargeSettlement ? listedPrice : input.bookPrice ?? listedPrice
+          if (!nonChargeSettlement && bookPrice === null && !settings.allowSupplierQuotationFallback) {
             throw new HttpError(422, 'LOST_BOOK_QUOTATION_DISABLED', 'Supplier quotation fallback is disabled in Library setup → Lost-book rules. Enter the book price before confirming.')
           }
           const quoted = report.current_quotation_amount === null ? null : Number(report.current_quotation_amount)
-          const hasQuotation = !replace && bookPrice === null && Boolean(report.current_quotation_id && quoted && quoted > 0)
-          const charge = replace ? null : bookPrice ?? (hasQuotation ? quoted : null)
+          const hasQuotation = !nonChargeSettlement && bookPrice === null && Boolean(report.current_quotation_id && quoted && quoted > 0)
+          const charge = nonChargeSettlement ? null : bookPrice ?? (hasQuotation ? quoted : null)
           const deadlineClause = replace && settings.replacementDeadlineDays
             ? ` within ${settings.replacementDeadlineDays} ${settings.replacementDeadlineDays === 1 ? 'day' : 'days'}`
             : ''
           await connection.execute(
             `UPDATE lost_book_reports SET report_status='Confirmed',quotation_id=?,purchase_price_snapshot=?,replacement_charge=?,charge_resolution=?,
+               custom_settlement_option_id=?,custom_settlement_label=?,
                verified_by_user_id=?,verified_at=NOW(),staff_notes=?,updated_at=NOW() WHERE lost_book_report_id=?`,
-            [hasQuotation ? report.current_quotation_id : null, bookPrice, charge ?? 0, replace ? 'Awaiting Replacement' : bookPrice !== null ? 'Book Price' : hasQuotation ? 'Quoted' : 'Awaiting Quotation', staffUserId, input.notes, reportId],
+            [
+              hasQuotation ? report.current_quotation_id : null,
+              bookPrice,
+              charge ?? 0,
+              nonChargeSettlement ? 'Awaiting Replacement' : bookPrice !== null ? 'Book Price' : hasQuotation ? 'Quoted' : 'Awaiting Quotation',
+              customOption?.id ?? null,
+              customOption?.label ?? null,
+              staffUserId,
+              input.notes,
+              reportId,
+            ],
           )
-          await connection.execute('UPDATE borrow_transactions SET lost_confirmed_at=NOW(),updated_at=NOW() WHERE transaction_id=?', [report.transaction_id])
+          await connection.execute("UPDATE borrow_transactions SET transaction_status='Lost',lost_confirmed_at=NOW(),updated_at=NOW() WHERE transaction_id=?", [report.transaction_id])
           if (report.physical_copy_id) {
-            if (replace) {
-              await connection.execute("UPDATE physical_copies SET condition_status='Lost',availability_status='Unavailable',updated_at=NOW() WHERE physical_copy_id=?", [report.physical_copy_id])
-            } else {
-              const archiveReason = `Confirmed lost book report #${reportId}`
-              await connection.execute(
-                `UPDATE physical_copies
-                    SET condition_status='Lost',
-                        lifecycle_status='Archived',
-                        availability_status='Archived',
-                        archived_at=NOW(),
-                        archive_reason=?,
-                        row_version=row_version+1,
-                        updated_at=NOW()
-                  WHERE physical_copy_id=?`,
-                [archiveReason, report.physical_copy_id],
-              )
-              await connection.execute(
-                `INSERT INTO inventory_audit_events
-                   (physical_copy_id, barcode_snapshot, event_type, previous_availability, new_availability,
-                    action_reason, verified_by_user_id, verified_by_label)
-                 SELECT pc.physical_copy_id, pc.barcode, 'Archived', 'Borrowed', 'Archived', ?, ?, COALESCE(u.full_name, 'Librarian')
-                   FROM physical_copies pc
-                   LEFT JOIN users u ON u.user_id = ?
-                  WHERE pc.physical_copy_id = ?`,
-                [archiveReason, staffUserId, staffUserId, report.physical_copy_id],
-              )
-            }
+            const archiveReason = `Confirmed lost book report #${reportId}${replace ? ' (awaiting replacement copy)' : ''}`
+            await connection.execute(
+              `UPDATE physical_copies
+                  SET condition_status='Lost',
+                      lifecycle_status='Archived',
+                      availability_status='Archived',
+                      archived_at=NOW(),
+                      archive_reason=?,
+                      row_version=row_version+1,
+                      updated_at=NOW()
+                WHERE physical_copy_id=?`,
+              [archiveReason, report.physical_copy_id],
+            )
+            await connection.execute(
+              `INSERT INTO inventory_audit_events
+                 (physical_copy_id, barcode_snapshot, event_type, previous_availability, new_availability,
+                  action_reason, verified_by_user_id, verified_by_label)
+               SELECT pc.physical_copy_id, pc.barcode, 'Archived', 'Borrowed', 'Archived', ?, ?, COALESCE(u.full_name, 'Librarian')
+                 FROM physical_copies pc
+                 LEFT JOIN users u ON u.user_id = ?
+                WHERE pc.physical_copy_id = ?`,
+              [archiveReason, staffUserId, staffUserId, report.physical_copy_id],
+            )
           }
           await connection.execute("UPDATE materials SET availability_status='Unavailable',updated_at=NOW() WHERE material_id=?", [report.material_id])
           await connection.execute(
             `INSERT INTO admin_notifications(event_type,actor_user_id,borrow_transaction_id,message_title,message_body)
-             VALUES ('lost_book_confirmed',?,?, 'Lost book confirmed',?)`, [report.user_id, report.transaction_id, replace ? `${report.title} was confirmed lost. The borrower will bring a replacement copy${deadlineClause}; no charge is due.` : charge !== null ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.` : `${report.title} was confirmed lost. Staff are awaiting a supplier quotation before assessing a charge.`],
+             VALUES ('lost_book_confirmed',?,?, 'Lost book confirmed',?)`,
+            [
+              report.user_id,
+              report.transaction_id,
+              customOption
+                ? `${report.title} was confirmed lost. Settlement option: ${customOption.label}.`
+                : replace
+                  ? `${report.title} was confirmed lost. The borrower will bring a replacement copy${deadlineClause}; no charge is due.`
+                  : charge !== null
+                    ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.`
+                    : `${report.title} was confirmed lost. Staff are awaiting a supplier quotation before assessing a charge.`,
+            ],
           )
           await connection.execute(
             `INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,action_path,priority,dedupe_key,scheduled_for,delivered_at)
-             VALUES (?, 'Lost book charge confirmed', ?, 'Lost Book','Lost Book Report',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/clearance' ELSE '/student/clearance' END,'Urgent',?,NOW(),NOW())
+             VALUES (?, ?, ?, 'Lost Book','Lost Book Report',?,CASE WHEN (SELECT user_role FROM users WHERE user_id=?)='Faculty' THEN '/faculty/clearance' ELSE '/student/clearance' END,'Urgent',?,NOW(),NOW())
           ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-            [report.user_id, replace ? `${report.title} was confirmed lost. Bring a replacement copy of the same book to the library${deadlineClause}; no charge is due.` : charge !== null ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.` : `${report.title} was confirmed lost. Awaiting a supplier quotation; no charge has been assessed.`, reportId, report.user_id, `lost-report:${reportId}:confirmed`],
+            [
+              report.user_id,
+              customOption ? 'Lost book settlement confirmed' : 'Lost book charge confirmed',
+              customOption
+                ? `${report.title} was confirmed lost. Settlement option: ${customOption.label}. Please coordinate with the circulation desk to complete settlement.`
+                : replace
+                  ? `${report.title} was confirmed lost. Bring a replacement copy of the same book to the library${deadlineClause}; no charge is due.`
+                  : charge !== null
+                    ? `${report.title} was confirmed lost. Replacement charge: PHP ${charge.toFixed(2)}.`
+                    : `${report.title} was confirmed lost. Awaiting a supplier quotation; no charge has been assessed.`,
+              reportId,
+              report.user_id,
+              `lost-report:${reportId}:confirmed`,
+            ],
           )
         } else {
           await connection.execute(
@@ -610,6 +649,16 @@ export function createClearanceService(database: Pool = db, options: { previewCr
         if (report.report_status !== 'Confirmed' || report.charge_resolution !== 'Awaiting Replacement') throw new HttpError(422, 'LOST_BOOK_NOT_AWAITING_REPLACEMENT', 'This lost book is not waiting for a replacement copy.')
         if (!report.physical_copy_id) throw new HttpError(422, 'LOST_BOOK_COPY_UNKNOWN', 'This loan has no recorded copy to replace. Add the replacement as a new copy.')
         await connection.execute("UPDATE physical_copies SET condition_status='Good',lifecycle_status='Active',availability_status='Available',archived_at=NULL,archive_reason=NULL,row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=?", [report.physical_copy_id])
+        await connection.execute(
+          `INSERT INTO inventory_audit_events
+             (physical_copy_id, barcode_snapshot, event_type, previous_availability, new_availability,
+              action_reason, verified_by_user_id, verified_by_label)
+           SELECT pc.physical_copy_id, pc.barcode, 'Restored', 'Archived', 'Available', ?, ?, COALESCE(u.full_name, 'Librarian')
+             FROM physical_copies pc
+             LEFT JOIN users u ON u.user_id = ?
+            WHERE pc.physical_copy_id = ?`,
+          [`Replacement copy received for lost book report #${reportId}`, staffUserId, staffUserId, report.physical_copy_id],
+        )
         await connection.execute("UPDATE materials SET availability_status='Available',updated_at=NOW() WHERE material_id=?", [report.material_id])
         await connection.execute("UPDATE lost_book_reports SET charge_resolution='Replaced',replacement_received_at=NOW(),replacement_received_by_user_id=?,updated_at=NOW() WHERE lost_book_report_id=?", [staffUserId, reportId])
         if (report.title_id) await allocateWaitingRequests(connection, Number(report.title_id))

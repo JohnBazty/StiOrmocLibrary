@@ -118,6 +118,7 @@ describe('LostBookRulesPanel', () => {
         replacementDeadlineDays: 21,
         allowSupplierQuotationFallback: true,
         borrowerInstructions: 'Coordinate with the circulation desk before purchasing a replacement copy.',
+        customSettlementOptions: [],
         version: 2,
         reason: 'Require copy replacement for this term.',
       }),
@@ -125,5 +126,44 @@ describe('LostBookRulesPanel', () => {
 
     expect(await screen.findByText(/Lost-book rules updated/i)).toBeTruthy()
     expect(screen.getByText(/Recent rule changes \(2\)/i)).toBeTruthy()
+  })
+
+  it('allows adding a custom settlement option and saving it', async () => {
+    api.lostBookSettings.mockResolvedValue(initialPayload)
+    api.saveLostBookSettings.mockImplementation(async payload => ({
+      settings: {
+        ...initialPayload.settings,
+        customSettlementOptions: payload.customSettlementOptions,
+        version: 3,
+      },
+      history: initialPayload.history,
+    }))
+
+    render(<LostBookRulesPanel />)
+    await screen.findByRole('heading', { name: 'Current lost-book rules' })
+
+    fireEvent.change(screen.getByLabelText(/Option name/i), {
+      target: { value: 'Donate approved replacement title' },
+    })
+    fireEvent.change(screen.getByLabelText(/Description \(optional\)/i), {
+      target: { value: 'Subject to librarian approval.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Add settlement option/i }))
+
+    expect(screen.getByText('Donate approved replacement title')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText(/Reason for change/i), {
+      target: { value: 'Add donation settlement option.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save lost-book rules' }))
+
+    await waitFor(() => expect(api.saveLostBookSettings).toHaveBeenCalledTimes(1))
+    const sentPayload = api.saveLostBookSettings.mock.calls[0]?.[0]
+    expect(sentPayload.customSettlementOptions).toHaveLength(1)
+    expect(sentPayload.customSettlementOptions[0]).toMatchObject({
+      label: 'Donate approved replacement title',
+      description: 'Subject to librarian approval.',
+      enabled: true,
+    })
   })
 })

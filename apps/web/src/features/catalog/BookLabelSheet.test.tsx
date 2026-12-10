@@ -40,6 +40,40 @@ describe('BookLabelSheet', () => {
     expect(screen.getAllByTestId(/label-barcode-/)).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: 'Download Barcode PNG' })).toHaveLength(2)
   })
+
+  it('paginates generated copy barcodes when adding more than 6 copies', () => {
+    const largeBatch = {
+      titleId: 9,
+      createdTitle: true,
+      numberOfCopies: 14,
+      copies: Array.from({ length: 14 }, (_, index) => ({
+        physicalCopyId: 100 + index,
+        materialId: 200 + index,
+        titleId: 9,
+        title: 'Clean Code',
+        author: 'Robert C. Martin',
+        isbn: '9780132350884',
+        shelfLocation: 'Shelf A-1',
+        accessionNumber: `STI-ACC-2026-${String(index + 1).padStart(6, '0')}`,
+        barcode: `STIORMOC2026${String(index + 1).padStart(6, '0')}`,
+        barcodeImageData: `data:image/svg+xml;base64,bar${index + 1}`,
+      })),
+    }
+    render(<BookLabelSheet batch={largeBatch} onClose={() => undefined} />)
+    expect(screen.getAllByTestId(/label-barcode-/)).toHaveLength(6)
+    expect(screen.getByText('Showing 1–6 of 14 labels')).toBeTruthy()
+    expect(screen.getByText('Page 1 of 3')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getAllByTestId(/label-barcode-/)).toHaveLength(6)
+    expect(screen.getByText('Showing 7–12 of 14 labels')).toBeTruthy()
+    expect(screen.getByText('Page 2 of 3')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getAllByTestId(/label-barcode-/)).toHaveLength(2)
+    expect(screen.getByText('Showing 13–14 of 14 labels')).toBeTruthy()
+    expect(screen.getByText('Page 3 of 3')).toBeTruthy()
+  })
 })
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })

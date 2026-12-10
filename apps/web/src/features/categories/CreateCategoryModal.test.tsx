@@ -12,12 +12,12 @@ describe('CreateCategoryModal', () => {
 
   it('resets positions to valid defaults when choosing a smaller shelf', () => {
     renderModal(<CreateCategoryModal category={category} shelves={[{ id: 1, label: 'Shelf A', columnCount: 3, rowCount: 5 }, { id: 2, label: 'Shelf B', columnCount: 1, rowCount: 2 }]} saving={false} errors={{ shelfRow: 'Choose a valid row.' }} onSubmit={vi.fn()} onClose={vi.fn()} />)
-    expect((screen.getByLabelText(/Column \*/i) as HTMLSelectElement).value).toBe('3')
-    expect((screen.getByLabelText(/Row \*/i) as HTMLSelectElement).value).toBe('5')
+    expect((screen.getByLabelText(/^Column\b/i) as HTMLSelectElement).value).toBe('3')
+    expect((screen.getByLabelText(/^Row\b/i) as HTMLSelectElement).value).toBe('5')
     expect(screen.getByText('Choose a valid row.')).toBeTruthy()
     fireEvent.change(screen.getByRole('combobox', { name: /Shelf location/i }), { target: { value: 'Shelf B' } })
-    const column = screen.getByLabelText(/Column \*/i) as HTMLSelectElement
-    const row = screen.getByLabelText(/Row \*/i) as HTMLSelectElement
+    const column = screen.getByLabelText(/^Column\b/i) as HTMLSelectElement
+    const row = screen.getByLabelText(/^Row\b/i) as HTMLSelectElement
     expect(column.value).toBe('1')
     expect(row.value).toBe('1')
     expect(column.options.length).toBe(1)

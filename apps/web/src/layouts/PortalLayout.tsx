@@ -14,7 +14,6 @@ import {
   ChevronRight,
   CircleDollarSign,
   ClipboardCheck,
-  FileText,
   LayoutDashboard,
   LibraryBig,
   Lock,
@@ -99,7 +98,6 @@ const userNav = (role: 'student' | 'faculty'): NavItem[] => {
   return [
     { label: 'Dashboard', to: `${prefix}/dashboard`, icon: LayoutDashboard },
     { label: 'Library catalog', to: `${prefix}/library`, icon: BookOpen, section: 'Explore library' },
-    { label: 'Research & thesis', to: `${prefix}/research`, icon: FileText },
     { label: 'Library schedule', to: `${prefix}/library-schedule`, icon: CalendarClock },
     { label: 'Library floor plan', to: `${prefix}/floor-plan`, icon: Map },
     { label: 'Book cart', to: `${prefix}/cart`, icon: ShoppingCart, section: 'My borrowing' },

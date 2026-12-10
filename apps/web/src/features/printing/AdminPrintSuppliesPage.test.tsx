@@ -148,11 +148,13 @@ describe('AdminPrintSuppliesPage',()=>{
   })
   it('blocks deleting stocked ink and refreshes after confirming deletion of empty ink',async()=>{
     mockReads();render(<AdminPrintSuppliesPage/>)
-    expect((await screen.findByRole('button',{name:'Delete Dye ink Black'})).hasAttribute('disabled')).toBe(true)
+    fireEvent.click(await screen.findByLabelText('More actions for Dye ink Black'))
+    expect(screen.getByRole('button',{name:'Delete Dye ink Black'}).hasAttribute('disabled')).toBe(true)
     cleanup()
     api.supplies.mockResolvedValue({...supplyData,ink:[{...supplyData.ink[0],brand:'Brand One',available_bottles:0}]});api.deleteInk.mockResolvedValue({data:{}})
     render(<AdminPrintSuppliesPage/>)
-    fireEvent.click(await screen.findByRole('button',{name:'Delete Brand One Dye ink Black'}))
+    fireEvent.click(await screen.findByLabelText('More actions for Brand One Dye ink Black'))
+    fireEvent.click(screen.getByRole('button',{name:'Delete Brand One Dye ink Black'}))
     expect(api.deleteInk).not.toHaveBeenCalled()
     api.supplies.mockResolvedValue({...supplyData,ink:[]})
     fireEvent.click(screen.getByRole('button',{name:'Delete ink item'}))
@@ -201,15 +203,15 @@ afterEach(()=>{cleanup();vi.clearAllMocks()})
 
 it('deletes zero-stock bond paper only after confirmation using its current version',async()=>{
  mockReads();api.deletePaperSize.mockResolvedValue({});api.supplies.mockResolvedValue({...supplyData,paper:[{...supplyData.paper[0],unopened_reams:0,remaining_reams:0,configuration_version:7,brands:[]}]})
- render(<AdminPrintSuppliesPage/>);const button=await screen.findByRole('button',{name:'Delete A4 paper'});expect((button as HTMLButtonElement).disabled).toBe(false);fireEvent.click(button)
+ render(<AdminPrintSuppliesPage/>);fireEvent.click(await screen.findByLabelText('More actions for A4 paper'));const button=screen.getByRole('button',{name:'Delete A4 paper'});expect((button as HTMLButtonElement).disabled).toBe(false);fireEvent.click(button)
  expect(api.deletePaperSize).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Delete paper item'}));await waitFor(()=>expect(api.deletePaperSize).toHaveBeenCalledWith(1,7));await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
 })
 it.each([{unopened_reams:2,remaining_reams:2},{unopened_reams:0,remaining_reams:1}])('keeps paper Delete disabled while either balance has stock',async balances=>{
- mockReads();api.supplies.mockResolvedValue({...supplyData,paper:[{...supplyData.paper[0],...balances}]});render(<AdminPrintSuppliesPage/>);expect((await screen.findByRole('button',{name:'Delete A4 paper'}) as HTMLButtonElement).disabled).toBe(true);expect(api.deletePaperSize).not.toHaveBeenCalled()
+ mockReads();api.supplies.mockResolvedValue({...supplyData,paper:[{...supplyData.paper[0],...balances}]});render(<AdminPrintSuppliesPage/>);fireEvent.click(await screen.findByLabelText('More actions for A4 paper'));expect((screen.getByRole('button',{name:'Delete A4 paper'}) as HTMLButtonElement).disabled).toBe(true);expect(api.deletePaperSize).not.toHaveBeenCalled()
 })
 it('keeps the paper confirmation open and shows a concurrent restock rejection',async()=>{
  mockReads();api.supplies.mockResolvedValue({...supplyData,paper:[{...supplyData.paper[0],unopened_reams:0,remaining_reams:0,brands:[]}]});api.deletePaperSize.mockRejectedValue(Error('Stock was added. Refresh before deleting.'))
- render(<AdminPrintSuppliesPage/>);fireEvent.click(await screen.findByRole('button',{name:'Delete A4 paper'}));fireEvent.click(screen.getByRole('button',{name:'Delete paper item'}));expect(await screen.findByText('Stock was added. Refresh before deleting.')).toBeTruthy();expect(screen.getByRole('dialog')).toBeTruthy()
+ render(<AdminPrintSuppliesPage/>);fireEvent.click(await screen.findByLabelText('More actions for A4 paper'));fireEvent.click(screen.getByRole('button',{name:'Delete A4 paper'}));fireEvent.click(screen.getByRole('button',{name:'Delete paper item'}));expect(await screen.findByText('Stock was added. Refresh before deleting.')).toBeTruthy();expect(screen.getByRole('dialog')).toBeTruthy()
 })
 
 it('refreshes confirmed printing revenue after payment changes and when returning to the page',async()=>{

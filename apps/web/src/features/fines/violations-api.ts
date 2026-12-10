@@ -72,7 +72,17 @@ export async function violationRequest<T>(url: string, body?: unknown): Promise<
 export const adminViolationsBase = '/api/v1/admin/fines/violations'
 export const ownViolationsBase = '/api/v1/fines/violations'
 
+export type ViolationPersonMatch = {
+  schoolId: string
+  name: string
+  role: string
+  program: string | null
+  yearLevel: string | null
+}
+
 export const violationsApi = {
+  searchPeople: (q: string) =>
+    violationRequest<ViolationPersonMatch[]>(`${adminViolationsBase}/people?${new URLSearchParams({ q })}`),
   standing: (schoolId: string, category: string, paperLog: boolean) =>
     violationRequest<Standing>(`${adminViolationsBase}/standing?${new URLSearchParams({ schoolId, category, ...(paperLog ? { paperLog: '1' } : {}) })}`),
   ownStanding: () => violationRequest<OwnStanding | null>(`${ownViolationsBase}/standing`),

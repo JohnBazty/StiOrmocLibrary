@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2, Upload } from 'lucide-react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { Button, LumoDialog, NoticeBanner } from '../../components/ui'
+import { RequiredMark, Button, LumoDialog, NoticeBanner } from '../../components/ui'
 import { GcashReferenceInput, type GcashReferenceStatus } from './GcashReferenceInput'
 import { notifyPaymentUpdate } from './payment-updates'
 import {
@@ -129,9 +129,9 @@ export function UploadPaymentReceiptDialog({ options, onClose, onSubmitted }: Pr
 
         <div className="space-y-2">
           <label htmlFor={fileId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
-            Receipt image (PNG or JPEG) <span className="text-[#b42318]" aria-hidden="true">*</span>
+            Receipt image (PNG or JPEG)<RequiredMark />
           </label>
-          <input
+          <input aria-required="true"
             ref={fileInputRef}
             id={fileId}
             type="file"

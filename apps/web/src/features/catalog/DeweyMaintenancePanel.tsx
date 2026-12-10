@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { AutomaticDeweyPanel } from './AutomaticDeweyPanel'
@@ -68,9 +68,9 @@ export function DeweyMaintenancePanel(){
     {review&&<CopyReview key={review.map(copy=>`${copy.id}:${copy.version}`).join(',')} copies={review} onCancel={()=>{setReview(null);void load().catch(reason=>setError(reason.message))}} onSaved={async()=>{setReview(null);setNotice('Reviewed Dewey numbers saved for the selected copies.');setClassRevision(current=>current+1);try{await load()}catch{setError('The Dewey numbers were saved, but the copy list could not refresh. Reload this page.')}}}/>}
     <UnsavedGuard dirty={entryDirty} onSave={saveEntry}><details className="rounded-xl border border-[#003399]/20 p-4"><summary className="min-h-11 cursor-pointer font-bold">Maintain reusable Dewey classifications</summary>
       <div className="mt-3 space-y-3"><p className="text-sm">Descriptions are maintained by the Librarian. Archiving keeps existing assignments readable. Number codes stay fixed; create a corrected entry and reassign copies if needed.</p>
-        <label className="block">Classification number<input className={field} value={entry.code??''} maxLength={64} disabled={Boolean(entry.id)||busy} onChange={event=>setEntry(current=>({...current,code:event.target.value}))}/></label>
+        <label className="block">Classification number{!entry.id ? <RequiredMark /> : null}<input aria-required={!entry.id} className={field} value={entry.code??''} maxLength={64} disabled={Boolean(entry.id)||busy} onChange={event=>setEntry(current=>({...current,code:event.target.value}))}/></label>
         <label className="block">Description (optional)<input className={field} maxLength={255} value={entry.description??''} disabled={busy} onChange={event=>setEntry(current=>({...current,description:event.target.value}))}/></label>
-        <label className="block">Classification status<select className={field} value={entry.status} disabled={busy} onChange={event=>setEntry(current=>({...current,status:event.target.value as DeweyEntry['status']}))}><option>Active</option><option>Archived</option></select></label>
+        <label className="block">Classification status<RequiredMark /><select aria-required="true" className={field} value={entry.status} disabled={busy} onChange={event=>setEntry(current=>({...current,status:event.target.value as DeweyEntry['status']}))}><option>Active</option><option>Archived</option></select></label>
         <div className="flex gap-3"><Button disabled={busy||!entry.code} onClick={()=>void saveEntry()}>{entry.id?'Save classification changes':'Add classification'}</Button>{entry.id&&<Button variant="secondary" onClick={()=>{setOriginalEntry(null);setEntry({code:'',description:'',status:'Active'})}}>Cancel edit</Button>}</div>
         <label className="block">Find a reusable classification<input className={field} value={classQuery} onChange={event=>setClassQuery(event.target.value)}/></label>
         <p className="text-sm">Showing up to 200 matching reusable classifications.</p>

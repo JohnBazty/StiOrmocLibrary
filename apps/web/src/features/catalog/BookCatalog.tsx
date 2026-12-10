@@ -189,7 +189,7 @@ export function BookCatalog() {
           Library catalog
         </h1>
         <p className="mt-1 text-sm text-[var(--sl-text-secondary)]">
-          Add available books to your cart and send them to the desk, or reserve unavailable books to join the waiting list.
+          Browse books and institutional research in one catalog. Add available books to your cart, reserve unavailable titles, or inspect theses and generate APA citations.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2 lg:shrink-0">

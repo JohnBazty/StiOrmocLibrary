@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { type ClipboardEvent, type KeyboardEvent, type MutableRefObject, useId, useRef } from 'react'
 
 const OTP_LENGTH = 6
@@ -101,7 +102,7 @@ export function OtpCodeInput({
   return (
     <div className="space-y-2">
       <label htmlFor={firstId} className="block text-sm font-bold text-[#0b5ea2] dark:text-white">
-        {label}
+        {label}<RequiredMark />
       </label>
       <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
         {Array.from({ length: OTP_LENGTH }, (_, index) => {
@@ -119,7 +120,7 @@ export function OtpCodeInput({
               inputMode="numeric"
               pattern="[0-9]*"
               autoComplete={index === 0 ? 'one-time-code' : 'off'}
-              required={index === 0}
+              required
               disabled={disabled}
               autoFocus={index === 0 ? autoFocus : false}
               value={digit}

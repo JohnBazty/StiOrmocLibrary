@@ -25,6 +25,18 @@ it('requires staff to enter a capacity for a new shelf', () => {
   expect((screen.getByRole('button', { name: 'Save shelf' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
+it('blocks duplicate shelf names regardless of capitalization or extra spaces', () => {
+  render(<ShelfEditor shelf={null} existingShelves={[shelf]} saving={false} onSave={vi.fn()} onCancel={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Copies per compartment'), { target: { value: '20' } })
+  fireEvent.change(screen.getByLabelText('Shelf name'), { target: { value: '  shelf   a ' } })
+  expect(screen.getByRole('alert').textContent).toContain('A shelf named “Shelf A” already exists.')
+  expect((screen.getByRole('button', { name: 'Save shelf' }) as HTMLButtonElement).disabled).toBe(true)
+
+  fireEvent.change(screen.getByLabelText('Shelf name'), { target: { value: 'Shelf B' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect((screen.getByRole('button', { name: 'Save shelf' }) as HTMLButtonElement).disabled).toBe(false)
+})
+
 it('shows the shortage and permits staff to choose another compartment', () => {
   const change = vi.fn()
   render(<ShelfPlacementFields shelves={[shelf]} value={{ shelfLocation: 'Shelf A', locationId: 1, shelfColumn: 1, shelfRow: 1 }} quantity={2} onChange={change} />)

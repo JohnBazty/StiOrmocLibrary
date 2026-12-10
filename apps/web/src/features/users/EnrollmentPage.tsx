@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, FieldTooltip, PageHeader, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, FieldTooltip, PageHeader, SectionCard } from '../../components/ui'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { enrollmentApi as studentEnrollmentApi, facultyEnrollmentApi, EnrollmentError, type RosterPreview, type RowIssue, type Semester } from './enrollment-api'
-import { RosterPreviewTable } from './RosterPreviewTable'
+import { RosterPreviewTable, rosterRowKey } from './RosterPreviewTable'
 import { usersApi, type UserDetail } from './users-api'
 import { LateEnrollment } from './LateEnrollment'
 import { UnsavedGuard, confirmLeave } from '../../components/UnsavedChanges'
@@ -84,7 +84,7 @@ function EnrollmentContent({area}:{area:'admin'|'librarian'}) {
           <SemesterAction action="end" disabled={busy||!term.can_end} count={Number(term.active_accounts)} onConfirm={()=>transition('end')}/>
         </div>}
       </SectionCard>
-      {term.status==='Active'&&lateOpen&&<LateEnrollment key={term.semester_id} term={term} onSaved={()=>reload()} onClose={()=>confirmLeave(()=>setLateOpen(false))}/>}
+      {term.status==='Active'&&lateOpen&&<LateEnrollment key={term.semester_id} term={term} role={role} onSaved={()=>reload()} onClose={()=>confirmLeave(()=>setLateOpen(false))}/>}
       {term.status!=='Ended'&&<RosterUpload key={`upload-${term.semester_id}`} term={term} onSaved={message=>{setNotice(message);reload()}}/>}
       <RosterRecords key={`records-${term.semester_id}`} term={term} revision={revision}/>
     </>}
@@ -106,9 +106,9 @@ function SemesterEditor({term,onCancel,onSaved}:{term?:Semester;onCancel:()=>voi
     <h2 className="text-balance text-lg font-bold">{term?'Edit semester dates':'Add semester'}</h2>
     <p className="text-pretty text-sm">Both dates lock when you start the semester. All times are Philippine time.</p>
     <div className="grid gap-4 sm:grid-cols-2">
-      <label className="text-sm font-semibold">School year<FieldTooltip label="School year help" text="Academic year format YYYY-YYYY, such as 2026-2027." /><input required readOnly={!!term} className={field} placeholder="2026-2027" maxLength={9} value={year} onChange={e=>setYear(e.target.value)}/></label>
-      <label className="text-sm font-semibold">Semester<FieldTooltip label="Semester help" text="Term within the school year (1st Semester, 2nd Semester, or Summer)." /><select disabled={!!term} className={field} value={name} onChange={e=>setName(e.target.value)}><option>1st Semester</option><option>2nd Semester</option><option>Summer</option></select></label>
-      <label className="text-sm font-semibold">Scheduled end date<FieldTooltip label="Scheduled end date help" text="Last day of this semester. Locks once the semester starts." /><input required type="date" className={field} value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
+      <label className="text-sm font-semibold">School year<RequiredMark /><FieldTooltip label="School year help" text="Academic year format YYYY-YYYY, such as 2026-2027." /><input required readOnly={!!term} className={field} placeholder="2026-2027" maxLength={9} value={year} onChange={e=>setYear(e.target.value)}/></label>
+      <label className="text-sm font-semibold">Semester{!term ? <RequiredMark /> : null}<FieldTooltip label="Semester help" text="Term within the school year (1st Semester, 2nd Semester, or Summer)." /><select aria-required={!term} disabled={!!term} className={field} value={name} onChange={e=>setName(e.target.value)}><option>1st Semester</option><option>2nd Semester</option><option>Summer</option></select></label>
+      <label className="text-sm font-semibold">Scheduled end date<RequiredMark /><FieldTooltip label="Scheduled end date help" text="Last day of this semester. Locks once the semester starts." /><input required type="date" className={field} value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
       <label className="text-sm font-semibold">Earliest manual end (optional)<FieldTooltip label="Earliest manual end help" text="Optional earliest date and time staff may manually close the semester." /><input type="datetime-local" className={field} value={unlock} onChange={e=>setUnlock(e.target.value)}/><span className="mt-1 block text-xs font-normal">Leave blank to prevent ending early.</span></label>
     </div>
     {error&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -143,35 +143,53 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
   const input=useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<RosterPreview | null>(null)
   const [previewError, setPreviewError] = useState('')
+  const [excludedRows, setExcludedRows] = useState<Set<string>>(() => new Set())
   const [replacementConfirmed,setReplacementConfirmed]=useState(false)
   const [retry, setRetry] = useState(0)
   const { ask, dialog: confirmSave } = useConfirmSave()
   function selectFile(next: File | null) {
     setPreview(null)
     setPreviewError('')
+    setExcludedRows(new Set())
     setError('')
     setIssues([])
     setFile(next)
   }
+  function toggleExcludeRow(key: string) {
+    setExcludedRows(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  const activeErrorCount = preview
+    ? preview.sheets.reduce((sum, s) => sum + s.rows.filter(r => r.errors.length > 0 && !excludedRows.has(rosterRowKey(s.name, r.row))).length, 0)
+    : 0
+  const activeRowCount = preview
+    ? preview.sheets.reduce((sum, s) => sum + s.rows.filter(r => !excludedRows.has(rosterRowKey(s.name, r.row))).length, 0)
+    : 0
   const remove=()=>{selectFile(null);if(input.current)input.current.value=''}
   useEffect(() => {
     if (!file) return
     const controller = new AbortController()
-    setPreview(null);setPreviewError('');setReplacementConfirmed(false)
+    setPreview(null);setPreviewError('');setExcludedRows(new Set());setReplacementConfirmed(false)
     enrollmentApi.preview(term.semester_id, file, controller.signal, {sourceDate,scope})
       .then(result => { if (!controller.signal.aborted) setPreview(result) })
       .catch(error => { if (!controller.signal.aborted) setPreviewError(errorText(error)) })
     return () => controller.abort()
   }, [file, term.semester_id, retry,sourceDate,scope])
   function upload(e:FormEvent){
-    e.preventDefault();if(!file || !preview || preview.errorCount || busy || (preview.replacement?.omittedStudentIds.length&&!replacementConfirmed))return
+    e.preventDefault();if(!file || !preview || activeErrorCount > 0 || activeRowCount === 0 || busy || (preview.replacement?.omittedStudentIds.length&&!replacementConfirmed))return
     ask(`Import this ${scope.toLowerCase()} roster dated ${sourceDate}.`, () => { void sendRoster() })
   }
   async function sendRoster(){
     if(!file||!preview)return
     setError('');setIssues([]);setBusy(true)
     try{
-      const body=new FormData();body.set('roster',file);body.set('sourceDate',sourceDate);body.set('scope',scope);if(preview.replacement)body.set('replacementToken',preview.replacement.reviewToken)
+      const body=new FormData();body.set('roster',file);body.set('sourceDate',sourceDate);body.set('scope',scope)
+      if(excludedRows.size>0)body.set('excludedRows',JSON.stringify([...excludedRows]))
+      if(preview.replacement)body.set('replacementToken',preview.replacement.reviewToken)
       const result=await enrollmentApi.upload(term.semester_id,body)
       onSaved(role==='Student'&&result.alreadyUploaded?'Roster refreshed. New QR codes are ready; old codes no longer work.':result.alreadyUploaded?'This roster was already uploaded.':`Roster uploaded. ${result.students} ${role} records accepted.${role==='Student'?' New QR codes are ready; old codes no longer work.':''}${result.missingEmail?` ${result.missingEmail} need a school email before registration.`:''}`)
       remove()
@@ -184,39 +202,40 @@ function RosterUpload({term,onSaved}:{term:Semester;onSaved:(message:string)=>vo
     <p className="text-pretty text-sm">A complete roster replaces only the {role} enrollment list. A partial update changes only the IDs in that file. Student and Faculty share the semester dates and close together.</p>
     {role==='Student'&&<p className="text-pretty text-sm">Every successful upload replaces student QR codes, even when the file is unchanged. Previously saved codes stop working.</p>}
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-sm font-semibold">Roster date<input className={field} type="date" value={sourceDate} onChange={e=>setSourceDate(e.target.value)} required/></label>
-      <label className="text-sm font-semibold">Roster type<select className={field} value={scope} onChange={e=>setScope(e.target.value)}><option value="Complete">Complete school roster</option><option value="Partial">Partial update</option></select></label>
+      <label className="text-sm font-semibold">Roster date<RequiredMark /><input className={field} type="date" value={sourceDate} onChange={e=>setSourceDate(e.target.value)} required/></label>
+      <label className="text-sm font-semibold">Roster type<RequiredMark /><select aria-required="true" className={field} value={scope} onChange={e=>setScope(e.target.value)}><option value="Complete">Complete school roster</option><option value="Partial">Partial update</option></select></label>
     </div>
-    <label className="block text-sm font-semibold">Roster file<input ref={input} type="file" accept=".csv,.xlsx" className={field} disabled={busy} onChange={e=>selectFile(e.target.files?.[0]??null)}/></label>
+    <label className="block text-sm font-semibold">Roster file<RequiredMark /><input aria-required="true" ref={input} type="file" accept=".csv,.xlsx" className={field} disabled={busy} onChange={e=>selectFile(e.target.files?.[0]??null)}/></label>
     <SelectedFilePreview file={file} onRemove={remove} disabled={busy} display="icon"/>
     {file && !preview && !previewError && <p role="status" className="text-sm">Reading {role} roster…</p>}
     {previewError && <div role="alert" className="space-y-2 text-sm text-red-700 dark:text-red-300">
       <p>{previewError}</p><Button type="button" variant="secondary" onClick={() => { setPreviewError(''); setRetry(value => value + 1) }}>Retry preview</Button>
     </div>}
-    {preview && <RosterPreviewTable preview={preview} role={role}/>}
+    {preview && <RosterPreviewTable preview={preview} role={role} excludedRows={excludedRows} onToggleExcludeRow={toggleExcludeRow}/>}
     {!!preview?.replacement?.omittedStudentIds.length&&<div className="space-y-2 rounded-xl border border-current/30 p-3">
       <p>This complete roster would remove these late students from the effective enrollment list.</p>
       <p className="break-words">{preview.replacement.omittedStudentIds.join(', ')}</p>
-      <label className="flex items-start gap-2"><input type="checkbox" checked={replacementConfirmed} onChange={e=>setReplacementConfirmed(e.target.checked)}/>I reviewed these omissions and confirm the registrar replacement.</label>
+      <label className="flex items-start gap-2"><input aria-required="true" type="checkbox" checked={replacementConfirmed} onChange={e=>setReplacementConfirmed(e.target.checked)}/>I reviewed these omissions and confirm the registrar replacement.<RequiredMark /></label>
     </div>}
     {error&&<div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900"><p>{error}</p>{issues.length>0&&<ul className="mt-2 list-disc pl-5">{issues.map(issue=><li key={issue.sheet+issue.row}>{issue.sheet}, row {issue.row}: {issue.errors.join(' ')}</li>)}</ul>}</div>}
-    <Button disabled={busy||!preview||preview.errorCount>0||Boolean(preview.replacement?.omittedStudentIds.length&&!replacementConfirmed)} type="submit">{busy?'Importing…':'Import roster'}</Button>{confirmSave}
+    <Button disabled={busy||!preview||activeErrorCount>0||activeRowCount===0||Boolean(preview.replacement?.omittedStudentIds.length&&!replacementConfirmed)} type="submit">{busy?'Importing…':'Import roster'}</Button>{confirmSave}
   </form></UnsavedGuard></SectionCard>
 }
 
 function RosterRecords({term,revision}:{term:Semester;revision:number}){
   const {role,api:enrollmentApi}=useContext(EnrollmentContext)
   const [search,setSearch]=useState(''),[query,setQuery]=useState(''),[page,setPage]=useState(1)
+  const [programFilter,setProgramFilter]=useState(''),[yearFilter,setYearFilter]=useState(''),[statusFilter,setStatusFilter]=useState(''),[sortBy,setSortBy]=useState('id_asc')
   const [data,setData]=useState<Awaited<ReturnType<typeof studentEnrollmentApi.roster>>|null>(null)
   const [error,setError]=useState(''),[detail,setDetail]=useState<UserDetail|null>(null)
   const [emailBusy,setEmailBusy]=useState(false),[emailStatus,setEmailStatus]=useState('')
   const { ask: askEmail, dialog: confirmEmailDialog } = useConfirmSave()
   useEffect(()=>{
     const controller=new AbortController()
-    enrollmentApi.roster(term.semester_id,page,query,controller.signal).then(value=>{setData(value);setError('')})
+    enrollmentApi.roster(term.semester_id,page,query,controller.signal,{program:programFilter,yearLevel:yearFilter,accountStatus:statusFilter,sort:sortBy}).then(value=>{setData(value);setError('')})
       .catch(e=>{if(!controller.signal.aborted)setError(errorText(e))})
     return ()=>controller.abort()
-  },[term.semester_id,page,query,revision])
+  },[term.semester_id,page,query,programFilter,yearFilter,statusFilter,sortBy,revision])
   async function records(id:number){setError('');try{setDetail(await usersApi.detail(id))}catch(e){setError(errorText(e))}}
   async function runActivationEmails(){
     setEmailBusy(true);setError('');setEmailStatus('')
@@ -239,7 +258,12 @@ function RosterRecords({term,revision}:{term:Semester;revision:number}){
     {confirmEmailDialog}
     {emailStatus&&<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{emailStatus}</p>}
     <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();setPage(1);setQuery(search.trim())}}>
-      <label className="min-w-52 flex-1 text-sm font-semibold">Find {role}<input className={field} value={search} maxLength={100} onChange={e=>setSearch(e.target.value)} placeholder={`Name or ${role} ID`}/></label><Button type="submit">Search</Button>
+      <label className="min-w-52 flex-1 text-sm font-semibold">Find {role}<input className={field} value={search} maxLength={100} onChange={e=>setSearch(e.target.value)} placeholder={`Name or ${role==='Faculty'?'Employee ID':'Student ID'}`}/></label>
+      <label className="min-w-40 text-sm font-semibold">{role==='Faculty'?'Department':'Program / strand'}<input className={field} value={programFilter} maxLength={100} placeholder={role==='Faculty'?'All departments':'All programs'} onChange={e=>{setProgramFilter(e.target.value);setPage(1)}}/></label>
+      {role==='Student'&&<label className="min-w-36 text-sm font-semibold">Year level<select className={field} value={yearFilter} onChange={e=>{setYearFilter(e.target.value);setPage(1)}}><option value="">All year levels</option><option value="Grade 11">Grade 11</option><option value="Grade 12">Grade 12</option><option value="1st Year">1st Year</option><option value="2nd Year">2nd Year</option><option value="3rd Year">3rd Year</option><option value="4th Year">4th Year</option></select></label>}
+      <label className="min-w-36 text-sm font-semibold">Account status<select className={field} value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1)}}><option value="">All statuses</option><option value="Registered">Registered</option><option value="Not registered">Not registered</option></select></label>
+      <label className="min-w-36 text-sm font-semibold">Sort by<select className={field} value={sortBy} onChange={e=>{setSortBy(e.target.value);setPage(1)}}><option value="id_asc">ID (A–Z)</option><option value="id_desc">ID (Z–A)</option><option value="name_asc">Name (A–Z)</option><option value="name_desc">Name (Z–A)</option>{role==='Student'&&<><option value="year_asc">Year level (low–high)</option><option value="year_desc">Year level (high–low)</option></>}</select></label>
+      <Button type="submit">Search</Button>
     </form>
     {error&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     {!data&&!error&&<p role="status">Loading records…</p>}

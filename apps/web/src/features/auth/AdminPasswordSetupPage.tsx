@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {ownershipApi,type OwnershipGrant,type SetupReview} from '../users/ownership-api'
@@ -32,9 +33,9 @@ export function AdminPasswordSetupPage(){
   {!message&&(!grant?<AuthMessage>This invitation is invalid or incomplete. Open the latest link from your Outlook inbox, or ask the current administrator to resend it.</AuthMessage>:!info?<><p role="status" className="mt-4 text-sm">{error?'Invitation not ready.':'Checking your invitation…'}</p>{error&&<button className="mt-3 min-h-11 font-bold underline" onClick={()=>setRetry(v=>v+1)}>Check invitation again</button>}</>:<>
    <section className="mt-4 space-y-2 rounded-xl bg-amber-50 p-4 text-sm text-amber-950"><p className="break-all font-bold">{info.email}</p><p>Accepting makes you the library administrator. The previous administrator loses admin and Staff access.</p>{info.previousRole&&<p>Your existing {info.previousRole} account becomes the administrator account. Its name and previous transactions are preserved.</p>}</section>
    <form className="mt-5 space-y-4" onSubmit={submit}>
-    {info.requiresName?<label className="block text-sm font-bold">Your name<input required maxLength={150} autoComplete="name" disabled={busy} className={field} value={name} onChange={e=>setName(e.target.value)}/></label>:<p className="text-sm">Account name: {info.name??'School-provided account'}</p>}
-    <label className="block text-sm font-bold">New administrator password<input required type="password" minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={password} onChange={e=>setPassword(e.target.value)}/></label>
-    <label className="block text-sm font-bold">Confirm new password<input required type="password" minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>
+    {info.requiresName?<label className="block text-sm font-bold">Your name<RequiredMark /><input required maxLength={150} autoComplete="name" disabled={busy} className={field} value={name} onChange={e=>setName(e.target.value)}/></label>:<p className="text-sm">Account name: {info.name??'School-provided account'}</p>}
+    <label className="block text-sm font-bold">New administrator password<RequiredMark /><input required type="password" minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+    <label className="block text-sm font-bold">Confirm new password<RequiredMark /><input required type="password" minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>
     <button disabled={busy} className="min-h-12 w-full rounded-xl bg-[#0b5ea2] px-4 py-3 font-bold text-white disabled:opacity-60">{busy?'Completing handover…':'Create password and accept ownership'}</button>
    </form>
   </>)}

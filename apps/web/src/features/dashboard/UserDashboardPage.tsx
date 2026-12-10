@@ -307,7 +307,7 @@ export function UserDashboardPage() {
               Browse catalog
             </Button>
           </Link>
-          <Link to={`${prefix}/research`}>
+          <Link to={`${prefix}/library?kind=Research%2FThesis`}>
             <Button variant="secondary">
               <BookOpen size={15} />
               Browse research

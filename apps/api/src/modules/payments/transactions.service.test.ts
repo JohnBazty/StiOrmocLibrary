@@ -51,6 +51,52 @@ test('transactions combine onsite receipts, filter and paginate without exposing
   assert.equal(withGcash.pagination.total, 2)
   assert.equal(withGcash.items[0].reference, '0012345678901')
   assert.equal(withGcash.items[0].status, 'Pending')
+
+  // Verify mock GCash receipts pending review, printing refunds, status filters, and summary counts
+  await pg.exec(`CREATE TABLE mock_gcash_checkouts(mock_checkout_id uuid,direction text,account_id bigint,user_id bigint,kind text,target_id bigint,amount_php numeric(10,2),gcash_reference char(13),status text,created_at timestamptz);
+    INSERT INTO mock_gcash_checkouts VALUES
+      ('00000000-0000-4000-8000-000000000111','BorrowerPayment',7,1,'Fine',55,25.00,'9001111111111','ReceiptGenerated','2026-11-12 12:00Z'),
+      ('00000000-0000-4000-8000-000000000112','BorrowerPayment',7,1,'Fine',56,25.00,'9002222222222','SentToAdmin','2026-11-12 12:01Z'),
+      ('00000000-0000-4000-8000-000000000113','BorrowerPayment',8,2,'Fine',57,99.00,'9003333333333','ReceiptGenerated','2026-11-12 12:02Z');
+    CREATE TABLE print_payment_refunds(refund_id uuid,refund_number text,request_id bigint,user_id bigint,refund_method text,refund_amount_php numeric(10,2),refund_status text,gcash_refund_reference char(13),created_at timestamptz,updated_at timestamptz,completed_at timestamptz);
+    INSERT INTO print_payment_refunds VALUES
+      ('00000000-0000-4000-8000-000000000222',null,101,1,'GCash',35.00,'Requested',null,'2026-11-12 13:00Z','2026-11-12 13:00Z',null),
+      ('00000000-0000-4000-8000-000000000223','RF-20261112-AAA',102,1,'Cash',15.00,'Completed',null,'2026-11-12 13:05Z','2026-11-12 13:06Z','2026-11-12 13:06Z'),
+      ('00000000-0000-4000-8000-000000000224','RF-PRIVATE',103,2,'Cash',99.00,'Completed',null,'2026-11-12 13:10Z','2026-11-12 13:10Z','2026-11-12 13:10Z');`)
+
+  const allRecords = await service.list(actor, { status: 'all' })
+  assert.equal(allRecords.summary.totalRecords, 7)
+  assert.equal(allRecords.summary.paidCount, 4)
+  assert.equal(allRecords.summary.pendingCount, 3)
+  assert.equal(allRecords.summary.returnedCount, 0)
+  assert.equal(allRecords.summary.paidCentavos, 13140)
+  assert.equal(allRecords.summary.pendingCentavos, 9500)
+
+  const pendingOnly = await service.list(actor, { status: 'pending' })
+  assert.equal(pendingOnly.pagination.total, 3)
+  assert.deepEqual(pendingOnly.items.map(item => item.status), ['Requested', 'ReceiptGenerated', 'Pending'])
+
+  const paidOnly = await service.list(actor, { status: 'paid' })
+  assert.equal(paidOnly.pagination.total, 4)
+  assert.equal(paidOnly.items[0].kind, 'PrintingRefund')
+  assert.equal(paidOnly.items[0].reference, 'RF-20261112-AAA')
+
+  // Unpaid print requests appear as pending print records (and do not duplicate requests with an active Pending GCash submission)
+  await pg.exec(`CREATE TABLE print_requests(request_id bigint,user_id bigint,file_name text,calculated_cost numeric(10,2),payment_status text,job_status text,preferred_payment_method text,created_at timestamp);
+    INSERT INTO print_requests VALUES
+      (101,1,'already-submitted-gcash.pdf',35.00,'Unpaid','Pending','Online','2026-11-12 10:50'),
+      (205,1,'lecture-notes.pdf',60.00,'Unpaid','Pending','Cash','2026-11-12 14:00'),
+      (206,1,'cancelled-job.pdf',20.00,'Unpaid','Cancelled','Cash','2026-11-12 14:05'),
+      (207,2,'private-other-user.pdf',80.00,'Unpaid','Pending','Cash','2026-11-12 14:10');`)
+  const withPrintRequests = await service.list(actor, { status: 'pending' })
+  assert.equal(withPrintRequests.pagination.total, 4)
+  assert.equal(withPrintRequests.items[0].id, 'PrintRequest:205')
+  assert.equal(withPrintRequests.items[0].description, 'lecture-notes.pdf')
+  assert.equal(withPrintRequests.items[0].status, 'Unpaid')
+  assert.equal(withPrintRequests.items[0].amountCentavos, 6000)
+
+  assert.throws(() => transactionFilters({ status: 'invalid' }))
+
   await pg.exec("UPDATE accounts SET account_status='Deactivated' WHERE account_id=7")
   await assert.rejects(service.list(actor, {}))
 })

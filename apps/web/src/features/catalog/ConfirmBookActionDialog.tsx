@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, LumoDialog } from '../../components/ui'
+import { RequiredMark, Button, LumoDialog } from '../../components/ui'
 import { fetchBookOverview } from './book-catalog-api'
 
 export type BorrowableCopyOption = {
@@ -122,7 +122,7 @@ export function ConfirmBookActionDialog({
       {showCopyPicker ? (
         <fieldset className="mt-4 space-y-2">
           <legend className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-            Choose a copy to borrow ({loadedCopies.length} available)
+            Choose a copy to borrow ({loadedCopies.length} available)<RequiredMark />
           </legend>
           <div className="max-h-52 space-y-2 overflow-y-auto pr-0.5">
             {loadedCopies.map((copy) => {
@@ -139,6 +139,7 @@ export function ConfirmBookActionDialog({
                   <input
                     type="radio"
                     name="borrow-copy-choice"
+                    required
                     checked={checked}
                     onChange={() => setSelectedCopyId(copy.copyId)}
                     className="mt-0.5 h-4 w-4 accent-[#0b5ea2]"

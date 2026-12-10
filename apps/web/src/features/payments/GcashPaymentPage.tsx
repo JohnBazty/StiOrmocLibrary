@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Copy, QrCode, Upload, Wallet } from 'lucide-react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { Button, NoticeBanner, PageHeader, SectionCard, StatusBadge, cn } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, PageHeader, SectionCard, StatusBadge, cn } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { GcashReferenceInput, type GcashReferenceStatus } from './GcashReferenceInput'
 import { MockGcashCheckoutCard } from './MockGcashCheckoutCard'
@@ -156,7 +156,7 @@ export function GcashPaymentPage() {
         <PageHeader
           eyebrow="GCash payment"
           title="Select a bill to pay with GCash"
-          description="Open a printing request, fine, or service charge first so we can load the exact amount due."
+          description="Open a printing request or fine first so we can load the exact amount due."
         />
         <SectionCard className="p-5 sm:p-6">
           <div className="flex flex-wrap gap-3">
@@ -183,7 +183,7 @@ export function GcashPaymentPage() {
       <div>
         <Link
           to={backPath}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#0b5ea2] hover:underline sm:min-h-0"
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#0b5ea2] hover:underline dark:text-[#93c5fd] sm:min-h-0"
         >
           <ArrowLeft size={16} aria-hidden="true" />
           {backLabel}
@@ -458,9 +458,9 @@ export function GcashPaymentPage() {
 
                   <div className="space-y-2">
                     <label htmlFor={fileId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
-                      GCash receipt screenshot <span className="text-[#b42318]" aria-hidden="true">*</span>
+                      GCash receipt screenshot<RequiredMark />
                     </label>
-                    <input
+                    <input aria-required="true"
                       ref={fileInputRef}
                       id={fileId}
                       type="file"

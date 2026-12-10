@@ -101,6 +101,32 @@ export function createConductService(database: Pool = db) {
   const prepare=(ex: Executor, input: ReturnType<typeof conductInput>, lock=false)=>standingFor(ex,input.schoolId,input.category,input.fromPaperLog,lock,input.incidentAt)
 
   return {
+    async searchPeople(actor: FineActor, query: Record<string, unknown>) {
+      manager(actor)
+      const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : ''
+      if (q.length < 2) return []
+      const pattern = `%${q}%`
+      const [rows] = await database.execute<RowDataPacket[]>(
+        `SELECT u.school_id, u.full_name, u.user_role,
+                sp.program_strand, sp.year_grade_level
+           FROM users u
+           LEFT JOIN accounts a ON a.user_id = u.user_id
+           LEFT JOIN student_profiles sp ON sp.account_id = a.account_id
+          WHERE u.account_status = 'Active'
+            AND u.user_role IN ('Student', 'Faculty')
+            AND (u.full_name ILIKE ? OR u.school_id ILIKE ?)
+          ORDER BY CASE WHEN LOWER(u.school_id) = LOWER(?) THEN 0 ELSE 1 END, u.full_name ASC
+          LIMIT 8`,
+        [pattern, pattern, q],
+      )
+      return rows.map(row => ({
+        schoolId: String(row.school_id),
+        name: String(row.full_name),
+        role: String(row.user_role),
+        program: row.program_strand ? String(row.program_strand) : null,
+        yearLevel: row.year_grade_level ? String(row.year_grade_level) : null,
+      }))
+    },
     async preview(actor: FineActor, body: unknown) {manager(actor);account(actor);return prepare(database,conductInput(body))},
     async standing(actor: FineActor, query: Record<string,unknown>) {
       manager(actor);account(actor)

@@ -14,6 +14,7 @@ import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { Button, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge } from '../../components/ui'
 import { getCsrfToken } from '../auth/auth-storage'
 import { RefreshButton } from '../../components/RefreshButton'
+import { validateDateRange } from '../../lib/date-time-validation'
 
 export type AuditLogCategory =
   | 'All'
@@ -432,16 +433,23 @@ export function AdminAuditLogsPage() {
             <span className={labelClass}>To date</span>
             <input
               aria-label="To date"
+              aria-invalid={Boolean(validateDateRange(fromDate, toDate, { fromLabel: 'From date', toLabel: 'To date' }))}
               type="date"
+              min={fromDate || undefined}
               value={toDate}
               onChange={(event) => {
                 setToDate(event.target.value)
                 setPage(1)
               }}
-              className={fieldClass}
+              className={`${fieldClass} ${validateDateRange(fromDate, toDate, { fromLabel: 'From date', toLabel: 'To date' }) ? 'border-red-500 focus:border-red-500' : ''}`}
             />
           </label>
         </div>
+        {validateDateRange(fromDate, toDate, { fromLabel: 'From date', toLabel: 'To date' }) ? (
+          <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+            {validateDateRange(fromDate, toDate, { fromLabel: 'From date', toLabel: 'To date' })}
+          </p>
+        ) : null}
       </SectionCard>
 
       {/* Audit Trail Table */}

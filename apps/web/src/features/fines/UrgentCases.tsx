@@ -60,11 +60,11 @@ export function UrgentCases({ onCount }: { onCount?: (count: number) => void } =
             tone="info"
             action={
               <a href="/librarian/maintenance?tab=violation-rules" className="inline-flex min-h-8 items-center text-xs font-semibold underline">
-                Open Library setup
+                Open Library maintenance
               </a>
             }
           >
-            No urgent rules are enabled. Set them in Library setup → Violation rules.
+            No urgent rules are enabled. Set them in Library maintenance → Violation rules.
           </NoticeBanner>
         ) : null}
 

@@ -1,5 +1,12 @@
 import type { Pool, RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
+import { HttpError } from '../../core/http-error.ts'
+
+function isRealIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
 
 export type AuditLogCategory =
   | 'All'
@@ -38,6 +45,15 @@ export async function readAuditLogs(
   const categoryFilter = String(query.category ?? 'All').trim()
   const fromDate = String(query.from ?? '').trim()
   const toDate = String(query.to ?? '').trim()
+  if (fromDate && !isRealIsoDate(fromDate)) {
+    throw new HttpError(422, 'AUDIT_DATE_INVALID', 'From date must be a valid calendar date (YYYY-MM-DD).')
+  }
+  if (toDate && !isRealIsoDate(toDate)) {
+    throw new HttpError(422, 'AUDIT_DATE_INVALID', 'To date must be a valid calendar date (YYYY-MM-DD).')
+  }
+  if (fromDate && toDate && fromDate > toDate) {
+    throw new HttpError(422, 'AUDIT_DATE_RANGE_INVALID', 'To date must be on or after from date.')
+  }
 
   const sql = `
     SELECT * FROM (

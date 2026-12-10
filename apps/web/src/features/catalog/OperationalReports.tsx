@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { getCsrfToken } from '../auth/auth-storage'
 import { RefreshCw } from 'lucide-react'
 import { ExportMenu } from '../../components/ExportMenu'
+import { validateDateRange } from '../../lib/date-time-validation'
 import { RefreshButton } from '../../components/RefreshButton'
 
 export const reportChoices = [
@@ -16,7 +17,7 @@ type ReportData={title:string;label:string;timezone:string;generatedAt:string;co
   metrics:Record<string,unknown>;terms:Array<{id:number;academic_year:string;term_name:string}>}
 const field='min-h-11 w-full rounded-xl border border-[#0b5ea2]/20 bg-white px-3 text-sm text-[#0b5ea2] focus:outline-2 focus:outline-[#0b5ea2] dark:border-white/25 dark:bg-white/10 dark:text-white'
 const display=(v:unknown)=>v==null?'—':typeof v==='number'?v.toLocaleString('en-PH',{maximumFractionDigits:2}):String(v)
-const columnLabels: Record<string, string> = { id: 'Record number', school_id: 'School ID', borrowed: 'Date borrowed', due: 'Due date', returned: 'Date returned', created_at: 'Date recorded', updated_at: 'Last updated', user_id: 'User number', account_id: 'Account number', payment_id: 'Payment number', request_id: 'Request number' }
+const columnLabels: Record<string, string> = { id: 'Record number', school_id: 'Student / Employee ID', borrowed: 'Date borrowed', due: 'Due date', returned: 'Date returned', created_at: 'Date recorded', updated_at: 'Last updated', user_id: 'User number', account_id: 'Account number', payment_id: 'Payment number', request_id: 'Request number' }
 const label=(s:string)=>columnLabels[s]??s.replaceAll('_',' ').replace(/^./,value=>value.toUpperCase())
 function headers(){const token=getCsrfToken();return token?{'X-CSRF-Token': token}:undefined}
 export async function loadLiveReport(filters:Filters):Promise<ReportData>{
@@ -41,22 +42,26 @@ export function OperationalReports(){
     }catch(e){setError(e instanceof Error?e.message:'Export failed.')}finally{setExporting(false)}
   }
   const snapshot=['holdings','supplies','clearance'].includes(draft.kind)
+  const liveDateRangeError = !snapshot && draft.period === 'custom'
+    ? validateDateRange(draft.from, draft.to, { fromLabel: 'From date', toLabel: 'To date' })
+    : null
   return <SectionCard className="space-y-5 p-4 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">Live records and exports</h2><p className="mt-2 text-sm opacity-70">Choose a report and apply filters. Exports include every matching row, not just the preview page.</p></div><RefreshButton onRefresh={()=>setRevision(value=>value+1)} variant="secondary" disabled={loading} /></div>
     <form onSubmit={apply} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <label className="space-y-1 text-sm font-semibold">Report<select aria-label="Report type" className={field} value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value,status:'',dateBasis:'recorded',borrower:'',service:'',program:'',department:''})}>{reportChoices.map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>
       <label className="space-y-1 text-sm font-semibold">Reporting period<select aria-label="Reporting period" disabled={snapshot} className={field} value={snapshot?'all':draft.period} onChange={e=>setDraft({...draft,period:e.target.value})}><option value="all">All recorded dates</option><option value="custom">Date range</option><option value="semester">Semester</option></select></label>
-      <label className="space-y-1 text-sm font-semibold">Search<input aria-label="Search report" className={field} value={draft.q} placeholder="Name, school ID, title or record" onChange={e=>setDraft({...draft,q:e.target.value})}/></label>
-      {!snapshot&&draft.period==='custom'&&<><label className="space-y-1 text-sm font-semibold">From<input aria-label="From date" required type="date" className={field} value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></label><label className="space-y-1 text-sm font-semibold">To<input aria-label="To date" required type="date" className={field} value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/></label></>}
-      {!snapshot&&draft.period==='semester'&&<label className="space-y-1 text-sm font-semibold">Semester<select aria-label="Semester" required className={field} value={draft.termId} onChange={e=>setDraft({...draft,termId:e.target.value})}><option value="">Choose a semester</option>{terms.map(t=><option key={t.id} value={t.id}>{t.term_name} · {t.academic_year}</option>)}</select></label>}
+      <label className="space-y-1 text-sm font-semibold">Search<input aria-label="Search report" className={field} value={draft.q} placeholder="Name, Student or Employee ID, title or record" onChange={e=>setDraft({...draft,q:e.target.value})}/></label>
+      {!snapshot&&draft.period==='custom'&&<><label className="space-y-1 text-sm font-semibold">From<RequiredMark /><input aria-label="From date" required type="date" className={field} value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></label><label className="space-y-1 text-sm font-semibold">To<RequiredMark /><input aria-label="To date" required type="date" className={field} value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/></label></>}
+      {!snapshot&&draft.period==='semester'&&<label className="space-y-1 text-sm font-semibold">Semester<RequiredMark /><select aria-label="Semester" required className={field} value={draft.termId} onChange={e=>setDraft({...draft,termId:e.target.value})}><option value="">Choose a semester</option>{terms.map(t=><option key={t.id} value={t.id}>{t.term_name} · {t.academic_year}</option>)}</select></label>}
       <label className="space-y-1 text-sm font-semibold">Exact status (optional)<input aria-label="Report status" className={field} value={draft.status} placeholder="For example: Borrowed or Cleared" onChange={e=>setDraft({...draft,status:e.target.value})}/></label>
       {['circulation','returns'].includes(draft.kind)&&<label className="space-y-1 text-sm font-semibold">Date basis<select aria-label="Date basis" className={field} value={draft.dateBasis} onChange={e=>setDraft({...draft,dateBasis:e.target.value})}><option value="recorded">Default recorded date</option><option value="borrowed">Borrowed date</option><option value="due">Due date</option><option value="returned">Returned date</option></select></label>}
-      {!['holdings','supplies','stockExpenses','attendance'].includes(draft.kind)&&<label className="space-y-1 text-sm font-semibold">Borrower school ID<input aria-label="Borrower school ID" className={field} value={draft.borrower} onChange={e=>setDraft({...draft,borrower:e.target.value})}/></label>}
+      {!['holdings','supplies','stockExpenses','attendance'].includes(draft.kind)&&<label className="space-y-1 text-sm font-semibold">Borrower Student or Employee ID<input aria-label="Borrower Student or Employee ID" className={field} value={draft.borrower} onChange={e=>setDraft({...draft,borrower:e.target.value})}/></label>}
       {draft.kind==='printing'&&<label className="space-y-1 text-sm font-semibold">Service<select aria-label="Service" className={field} value={draft.service} onChange={e=>setDraft({...draft,service:e.target.value})}><option value="">All services</option><option>Print</option><option>Photocopy</option></select></label>}
       {!['holdings','supplies','stockExpenses','attendance'].includes(draft.kind)&&<label className="space-y-1 text-sm font-semibold">Student program / strand<input aria-label="Student program / strand" className={field} value={draft.program} placeholder="Exact program, for example BSIT" onChange={e=>setDraft({...draft,program:e.target.value,department:''})}/></label>}
       {!['holdings','supplies','stockExpenses','attendance','clearance'].includes(draft.kind)&&<label className="space-y-1 text-sm font-semibold">Faculty department<input aria-label="Faculty department" className={field} value={draft.department} placeholder="Exact reviewed department" onChange={e=>setDraft({...draft,department:e.target.value,program:''})}/></label>}
-      <Button type="submit" disabled={loading}><RefreshCw size={16}/>Apply filters</Button>
+      <Button type="submit" disabled={loading || Boolean(liveDateRangeError)}><RefreshCw size={16}/>Apply filters</Button>
     </form>
+    {liveDateRangeError ? <p role="alert" className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">{liveDateRangeError}</p> : null}
     {snapshot&&<p className="text-sm opacity-70">This report is a current snapshot. A historical date range does not apply.</p>}
     {error&&<p role="alert" className="rounded-xl bg-[#b42318] p-4 text-white">{error}</p>}
     {loading&&<p role="status">Loading source records…</p>}

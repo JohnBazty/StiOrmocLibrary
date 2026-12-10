@@ -307,3 +307,57 @@ test('borrowing history exposes the normalized title cover path', async () => {
   assert.equal(result.summary.loanLimit, 2)
   assert.equal(result.summary.dueCutoffLabel, 'See the exact due date and time for each loan')
 })
+
+test('monitor derives Lost and Reported lost statuses from lost timestamps instead of Borrowed', async () => {
+  let monitorSql = ''
+  const database = {
+    async execute(sql: string) {
+      if (sql.includes('FROM borrowing_policy_versions')) return [[legacyPolicyRow]]
+      if (sql.includes('FROM borrowing_policy_material_rules')) {
+        return [[{ borrowing_policy_version_id: 1, material_type: 'Book', is_borrowable: 1 }]]
+      }
+      if (sql.includes('SELECT bt.transaction_id, bt.reservation_id')) {
+        monitorSql = sql
+        return [[
+          {
+            transaction_id: 13, reservation_id: null, user_id: 7, account_id: 7,
+            full_name: 'Student A', school_id: '9990000101', role_name: 'Student',
+            user_account_status: 'Active', normalized_account_status: 'Active',
+            title: 'The Hobbit', accession_number: 'ACC-428', barcode: 'TEST-BOOK-428',
+            requested_at: '2026-12-09T09:45:00', borrowed_at: '2026-12-09T09:45:00',
+            due_at: '2027-02-10T09:45:00', initial_due_at: '2027-02-10T09:45:00', returned_at: null,
+            due_at_utc: '2027-02-10T09:45:00Z', renewal_count: 0, material_type: 'Book',
+            condition_status: 'Lost', copy_lifecycle_status: 'Active', title_lifecycle_status: 'Active',
+            waiting_renewals: 0, blocking_fines: 0, blocking_lost_charges: 0, blocking_lost_reports: 1,
+            transaction_status: 'Lost',
+          },
+          {
+            transaction_id: 14, reservation_id: null, user_id: 8, account_id: 8,
+            full_name: 'Student B', school_id: '9990000102', role_name: 'Student',
+            user_account_status: 'Active', normalized_account_status: 'Active',
+            title: 'Dune', accession_number: 'ACC-429', barcode: 'TEST-BOOK-429',
+            requested_at: '2026-12-09T09:45:00', borrowed_at: '2026-12-09T09:45:00',
+            due_at: '2027-02-10T09:45:00', initial_due_at: '2027-02-10T09:45:00', returned_at: null,
+            due_at_utc: '2027-02-10T09:45:00Z', renewal_count: 0, material_type: 'Book',
+            condition_status: 'Good', copy_lifecycle_status: 'Active', title_lifecycle_status: 'Active',
+            waiting_renewals: 0, blocking_fines: 0, blocking_lost_charges: 0, blocking_lost_reports: 1,
+            transaction_status: 'Reported lost',
+          },
+        ]]
+      }
+      if (sql.includes('AS pending_claims')) return [[{ pending_claims: 0, active_loans: 0, overdue_loans: 0, returned_today: 0, due_today: 0 }]]
+      if (sql.includes('COUNT(*) AS total FROM borrow_transactions')) return [[{ total: 2 }]]
+      if (sql.includes('FROM reservations r JOIN users u')) return [[]]
+      if (sql.includes('FROM renewal_requests')) return [[]]
+      throw new Error(`Unexpected SQL: ${sql}`)
+    },
+  } as unknown as Pool
+
+  const result = await createCirculationService(database).monitor({ page: 1, limit: 25 })
+  assert.match(monitorSql, /bt\.lost_confirmed_at IS NOT NULL/)
+  assert.match(monitorSql, /bt\.reported_lost_at IS NOT NULL/)
+  assert.equal(result.items[0].status, 'Lost')
+  assert.equal(result.items[0].canRequestRenewal, false)
+  assert.equal(result.items[1].status, 'Reported lost')
+  assert.equal(result.items[1].canRequestRenewal, false)
+})

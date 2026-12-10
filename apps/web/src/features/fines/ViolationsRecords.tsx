@@ -4,6 +4,7 @@ import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { ViolationRecordDrawer } from './ViolationRecordDrawer'
 import { ViolationRecordForm } from './ViolationRecordForm'
+import { getCurrentIdentity } from '../auth/auth-storage'
 import type { ViolationCategory } from './violation-categories-api'
 import { adminViolationsBase, ownViolationsBase, violationRequest, violationsApi, type Incident, type OwnStanding } from './violations-api'
 import { RefreshButton } from '../../components/RefreshButton'
@@ -150,6 +151,8 @@ export function ViolationsRecords({ admin = false, onSaved, incidentId = null, o
         {formOpen && admin ? (
           <ViolationRecordForm
             categories={categories.filter(item => item.isActive).map(item => item.name)}
+            canAddCategory={getCurrentIdentity()?.role === 'Librarian'}
+            onCategoryAdded={created => setCategories(list => (list.some(item => item.categoryId === created.categoryId) ? list : [...list, created]))}
             onCancel={() => setFormOpen(false)}
             onSaved={message => { setFormOpen(false); setNotice(message); setRefresh(value => value + 1); onSaved?.() }}
           />
@@ -157,7 +160,7 @@ export function ViolationsRecords({ admin = false, onSaved, incidentId = null, o
 
         <div className="mb-4 flex flex-wrap items-end gap-3">
           {admin ? (
-            <label className="grow text-xs font-semibold text-[var(--sl-text-secondary)]">Search person or school ID
+            <label className="grow text-xs font-semibold text-[var(--sl-text-secondary)]">Search person or Student / Employee ID
               <input value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} className={`${input} mt-1`} />
             </label>
           ) : null}

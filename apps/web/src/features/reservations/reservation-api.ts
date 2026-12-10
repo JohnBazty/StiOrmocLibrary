@@ -37,7 +37,7 @@ function query(filters: ReservationFilters) {
 }
 export const reservationApi = {
   queue: (filters: ReservationFilters, page=1) => request<{ items: ReservationQueueItem[]; pagination: { total: number;pages:number } }>(`/api/v1/admin/reservations?${query(filters)}&page=${page}&limit=25`),
-  adjustStatus: (reservationId: number, status: ReservationStatus) => request(`/api/v1/admin/reservations/${reservationId}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  adjustStatus: (reservationId: number, status: ReservationStatus, reason?: string) => request(`/api/v1/admin/reservations/${reservationId}/status`, { method: 'PATCH', body: JSON.stringify(reason ? { status, reason } : { status }) }),
   swapCandidates: (reservationId: number) => request<SwapCandidate[]>(`/api/v1/admin/reservations/${reservationId}/swap-candidates`),
   swapCopy: (reservationId: number, physicalCopyId: number) => request(`/api/v1/admin/reservations/${reservationId}/swap-copy`, { method: 'POST', body: JSON.stringify({ physicalCopyId }) }),
   mine: () => request<RequestHistoryItem[]>('/api/v1/reservations'),

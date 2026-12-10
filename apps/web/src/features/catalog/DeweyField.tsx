@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button } from '../../components/ui'
+import { RequiredMark, Button } from '../../components/ui'
 import { describeDdcCode, generateDdcAndCutter, type GeneratedDdcCutter } from './ddc-cutter'
 import { deweyApi, type AiDeweySuggestion, type DeweyResult, type DeweySelection } from './dewey-api'
 import { isbnInputError, normalizeIsbnInput } from './isbn'
@@ -267,13 +267,13 @@ export function DeweyField({
       {value?.code ? (
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <label className="flex min-h-9 items-center gap-2 text-xs font-semibold text-[var(--sl-text-header)]">
-            <input
+            <input aria-required="true"
               type="checkbox"
               checked={value.reviewed}
               disabled={!valid}
               onChange={event => onChange({ ...value, reviewed: event.target.checked })}
             />
-            I reviewed this Dewey number
+            I reviewed this Dewey number<RequiredMark />
           </label>
           <Button
             type="button"

@@ -24,9 +24,13 @@ export function createServiceChargesRouters(service: ReturnType<typeof createSer
     const result = await service.admin(actor(response), request.query as Record<string, unknown>)
     response.set('Cache-Control', 'private, no-store').json({ success: true, data: result.rows, meta: { pagination: result.pagination } })
   }))
-  admin.post('/', requireLibraryPermission('library.manage'), writes, handle(async (request, response) => {
-    response.status(201).json({ success: true, data: await service.create(actor(response), request.body) })
-  }))
+  admin.post('/', requireLibraryPermission('library.manage'), writes, (_request, response) => {
+    response.status(410).json({
+      success: false,
+      code: 'SERVICE_CHARGES_RETIRED',
+      message: 'Service charges have been removed and new charges can no longer be recorded.',
+    })
+  })
   admin.post('/:id/cash-payments', writes, handle(async (request, response) => {
     response.json({ success: true, data: await service.recordCash(actor(response), request.params.id, request.body) })
   }))

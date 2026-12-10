@@ -1,9 +1,9 @@
-import { BookOpen, BookX, CalendarClock, Clock, GraduationCap, MapPin, Printer, ShieldAlert, SlidersHorizontal, Wrench } from 'lucide-react'
+import { BookOpen, BookX, CalendarClock, Clock, GraduationCap, MapPin, Printer, ShieldAlert, SlidersHorizontal, Tags, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { confirmLeave } from '../../components/UnsavedChanges'
-import { Button, NoticeBanner, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard } from '../../components/ui'
 import { CategoryManagementPage } from '../categories/CategoryManagementPage'
 import { LostBookRulesPanel } from '../clearance/LostBookRulesPanel'
 import { AdminFinePoliciesPage } from '../fines/AdminFinePoliciesPage'
@@ -46,6 +46,7 @@ type MaintenanceTab = (typeof maintenanceTabs)[number]
 
 const primarySetupSections = [
   { key: 'locations', label: 'Shelves & locations', icon: MapPin, hint: 'Compartment grid & shelf capacity' },
+  { key: 'categories', label: 'Categories', icon: Tags, hint: 'Classifications & default shelf mapping' },
   { key: 'reservations', label: 'Reservations & renewals', icon: CalendarClock, hint: 'Expiry, waitlist cap & student renewals' },
   { key: 'fine-rules', label: 'Fine rules', icon: SlidersHorizontal, hint: 'Hourly, daily & maximum overdue penalty' },
   { key: 'violation-rules', label: 'Violation rules', icon: ShieldAlert, hint: 'Warnings, fines & urgent alert rules' },
@@ -97,8 +98,8 @@ function FoundationEditor({ kind }: { kind: Kind }) {
         {notice ? <NoticeBanner tone="success" className="mt-3">{notice}</NoticeBanner> : null}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-            Name
-            <input
+            Name<RequiredMark />
+            <input aria-required="true"
               className={catalogInput}
               value={edit.name ?? ''}
               maxLength={kind === 'programs' || kind === 'courses' ? 150 : 100}
@@ -118,8 +119,8 @@ function FoundationEditor({ kind }: { kind: Kind }) {
           )}
           {kind === 'courses' && (
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Program
-              <select
+              Program<RequiredMark />
+              <select aria-required="true"
                 className={catalogInput}
                 value={edit.programId ?? ''}
                 onChange={(e) => setEdit({ ...edit, programId: Number(e.target.value) })}
@@ -133,8 +134,8 @@ function FoundationEditor({ kind }: { kind: Kind }) {
           )}
           {kind === 'types' && (
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Classification
-              <select
+              Classification<RequiredMark />
+              <select aria-required="true"
                 className={catalogInput}
                 value={edit.recordKind}
                 onChange={(e) => setEdit({ ...edit, recordKind: e.target.value })}
@@ -145,8 +146,8 @@ function FoundationEditor({ kind }: { kind: Kind }) {
             </label>
           )}
           <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-            Status
-            <select
+            Status<RequiredMark />
+            <select aria-required="true"
               className={catalogInput}
               value={edit.status}
               onChange={(e) => setEdit({ ...edit, status: e.target.value })}
@@ -215,8 +216,8 @@ function CatalogInformationEditor() {
         <input className={catalogInput} value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
       <label className="block text-sm font-semibold">
-        Title
-        <select className={catalogInput} value={selected ?? ''} onChange={(e) => setSelected(Number(e.target.value) || null)}>
+        Title<RequiredMark />
+        <select aria-required="true" className={catalogInput} value={selected ?? ''} onChange={(e) => setSelected(Number(e.target.value) || null)}>
           <option value="">Choose title</option>
           {items.map((t) => <option key={t.id} value={t.id}>{t.title} · {t.kind}</option>)}
         </select>
@@ -263,10 +264,10 @@ export function CatalogMaintenancePage() {
             ) : null}
           </div>
           <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-[var(--sl-text-header)] sm:text-[1.75rem]">
-            Library setup
+            Library maintenance
           </h1>
           <p className="mt-1 text-sm text-[var(--sl-text-secondary)]">
-            Configure shelves, reservation expiry, waitlist &amp; renewal limits, fine rules, violation rules, academic groups, printing rates, and operating hours.
+            Configure shelves, categories, reservation expiry, waitlist &amp; renewal limits, fine rules, violation rules, academic groups, printing rates, and operating hours.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
@@ -280,7 +281,7 @@ export function CatalogMaintenancePage() {
       </header>
 
       <SectionCard className="p-4">
-        <nav aria-label="Library setup sections" className="space-y-3">
+        <nav aria-label="Library maintenance sections" className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {primarySetupSections.map(({ key, label, icon: Icon, hint }) => {
               const isActive = tab === key || (key === 'programs' && isAcademicTab)
@@ -337,7 +338,7 @@ export function CatalogMaintenancePage() {
             </div>
           )}
 
-          {(['books', 'details', 'imports', 'find', 'covers', 'categories'] as string[]).includes(tab) && (
+          {(['books', 'details', 'imports', 'find', 'covers'] as string[]).includes(tab) && (
             <details open className="border-t border-slate-200/80 pt-3 dark:border-slate-700/60">
               <summary className="cursor-pointer text-sm font-semibold text-[#0b5ea2] dark:text-sky-300">
                 Existing catalog link
@@ -352,7 +353,6 @@ export function CatalogMaintenancePage() {
                   ['imports', 'Add books from Excel/CSV'],
                   ['find', 'Find book details'],
                   ['covers', 'Book covers'],
-                  ['categories', 'Book categories'],
                 ] as const).map(([key, label]) => (
                   <Button key={key} variant={tab === key ? 'primary' : 'secondary'} onClick={() => openTab(key)}>
                     {label}
@@ -398,7 +398,7 @@ export function CatalogMaintenancePage() {
       ) : tab === 'find' ? (
         <FindBookDetailsPage />
       ) : tab === 'categories' ? (
-        <CategoryManagementPage />
+        <CategoryManagementPage embedded />
       ) : tab === 'locations' ? (
         <ShelfManagementPage />
       ) : (

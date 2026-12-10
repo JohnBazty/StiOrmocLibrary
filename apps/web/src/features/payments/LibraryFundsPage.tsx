@@ -1,7 +1,7 @@
 import { ArrowRight, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, NoticeBanner, PageHeader, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, PageHeader, SectionCard } from '../../components/ui'
 import { FundsActivity } from './FundsActivity'
 import { LibraryFundsSummary } from './LibraryFundsSummary'
 import { moneyOutApi, moneyOutStatus, type MoneyOutRecord, type PracticeTransfer } from './money-out-api'
@@ -325,8 +325,8 @@ function TransferFeeSetup({ current, onSaved }: { current: number | null; onSave
         Enter the flat transfer fee (from ₱0.00 to ₱1,000.00) confirmed in the library’s Xendit agreement. The library covers this provider cost.
       </p>
       <label className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-        Confirmed fee in pesos
-        <input
+        Confirmed fee in pesos<RequiredMark />
+        <input aria-required="true"
           className="sl-input mt-1"
           inputMode="decimal"
           placeholder="0.00"
@@ -339,8 +339,8 @@ function TransferFeeSetup({ current, onSaved }: { current: number | null; onSave
         ) : null}
       </label>
       <label className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-        Provider agreement or pricing reference
-        <textarea
+        Provider agreement or pricing reference<RequiredMark />
+        <textarea aria-required="true"
           className="sl-input mt-1"
           rows={2}
           placeholder="At least 10 characters citing the pricing schedule or contract"

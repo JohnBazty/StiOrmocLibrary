@@ -17,7 +17,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ExportMenu } from '../../components/ExportMenu'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { RowActions } from '../../components/RowActions'
-import { Button, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge } from '../../components/ui'
 import { AddMultipleCopiesModal } from './AddMultipleCopiesModal'
 import { AddResearchModal } from './AddResearchModal'
 import { AssetCodeModal } from './AssetCodeModal'
@@ -870,7 +870,16 @@ export function CatalogManagementPage({ maintenance = false }: { maintenance?: b
         </div>
       </div>
 
-      {selectedTitle ? <CatalogTitleDetails item={selectedTitle} onClose={() => setSelectedTitle(null)} /> : null}
+      {selectedTitle ? (
+        <CatalogTitleDetails
+          item={selectedTitle}
+          onClose={() => setSelectedTitle(null)}
+          onCoverUpdated={(titleId, coverImagePath) => {
+            setSelectedTitle(prev => (prev && prev.titleId === titleId ? { ...prev, coverImagePath } : prev))
+            setItems(prev => prev.map(row => (row.titleId === titleId ? { ...row, coverImagePath } : row)))
+          }}
+        />
+      ) : null}
       {form === 'book' ? (
         <AddMultipleCopiesModal
           categories={categories.filter((category) => !category.recordKind || category.recordKind === 'Book')}
@@ -927,8 +936,8 @@ export function CatalogManagementPage({ maintenance = false }: { maintenance?: b
               The book and its copies will leave the active catalog. Their records will remain in Book archive. Active loans or reservations must be completed first.
             </p>
             <label className="mt-5 block text-sm font-bold">
-              Reason for archiving
-              <textarea
+              Reason for archiving<RequiredMark />
+              <textarea aria-required="true"
                 value={archiveReason}
                 onChange={(event) => setArchiveReason(event.target.value)}
                 maxLength={255}

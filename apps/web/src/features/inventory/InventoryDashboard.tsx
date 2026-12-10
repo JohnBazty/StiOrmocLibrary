@@ -4,7 +4,7 @@ import {
   AlertTriangle, Barcode, BookCopy, CheckCircle2, ChevronDown, Download, PackageSearch,
   FileText, GraduationCap, RefreshCw, Search, ShieldAlert, X, XCircle,
 } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { PageHeader, SectionCard, StatCard, cn } from '../../components/ui'
 import { AssetCodeModal } from '../catalog/AssetCodeModal'
@@ -15,101 +15,7 @@ import { InventoryRemovalDialog } from './InventoryRemovalDialog'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { RefreshButton } from '../../components/RefreshButton'
 import { copyConditionsApi, type CopyCondition } from './copy-conditions-api'
-
-async function downloadBulkBarcodeSheet(
-  entries: Array<{ id: number; title: string; accession: string; barcode: string; callNumber?: string | null; assetType: 'book' | 'research' }>,
-) {
-  if (!entries.length) throw new Error('No copies available for bulk barcode download.')
-  const loaded: Array<{ entry: (typeof entries)[number]; img: HTMLImageElement }> = []
-  for (let start = 0; start < entries.length; start += 6) {
-    const chunk = entries.slice(start, start + 6)
-    const assets = await Promise.all(
-      chunk.map((entry) =>
-        entry.assetType === 'research' ? catalogApi.researchAsset(entry.id) : catalogApi.asset(entry.id),
-      ),
-    )
-    for (let i = 0; i < chunk.length; i++) {
-      const asset = assets[i]
-      const img = new Image()
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve()
-        img.onerror = () => reject(new Error(`Unable to decode barcode for ${chunk[i].accession}.`))
-        img.src = asset.barcodeImageData
-      })
-      loaded.push({ entry: chunk[i], img })
-    }
-  }
-
-  const cols = loaded.length === 1 ? 1 : 2
-  const rows = Math.ceil(loaded.length / cols)
-  const cardW = 480
-  const cardH = 220
-  const gap = 24
-  const pad = 32
-  const width = pad * 2 + cols * cardW + (cols - 1) * gap
-  const height = pad * 2 + rows * cardH + (rows - 1) * gap
-  const scale = 2
-  const canvas = document.createElement('canvas')
-  canvas.width = width * scale
-  canvas.height = height * scale
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas rendering is unavailable.')
-  ctx.scale(scale, scale)
-  ctx.fillStyle = '#FFFFFF'
-  ctx.fillRect(0, 0, width, height)
-
-  loaded.forEach(({ entry, img }, index) => {
-    const col = index % cols
-    const row = Math.floor(index / cols)
-    const x = pad + col * (cardW + gap)
-    const y = pad + row * (cardH + gap)
-
-    ctx.strokeStyle = '#cbd5e1'
-    ctx.lineWidth = 1.5
-    ctx.strokeRect(x, y, cardW, cardH)
-
-    ctx.fillStyle = '#132a3f'
-    ctx.font = '700 12px Arial, sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('STI COLLEGE ORMOC LIBRARY', x + cardW / 2, y + 20)
-
-    const shortTitle = entry.title.length > 48 ? `${entry.title.slice(0, 45)}…` : entry.title
-    ctx.fillStyle = '#334155'
-    ctx.font = '600 11px Arial, sans-serif'
-    ctx.fillText(shortTitle, x + cardW / 2, y + 38)
-
-    const maxW = cardW - 48
-    const maxH = 112
-    const ratio = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
-    const drawW = img.naturalWidth * ratio
-    const drawH = img.naturalHeight * ratio
-    ctx.imageSmoothingEnabled = false
-    ctx.drawImage(img, x + (cardW - drawW) / 2, y + 52 + (maxH - drawH) / 2, drawW, drawH)
-
-    ctx.fillStyle = '#0b5ea2'
-    ctx.font = '700 13px monospace'
-    ctx.fillText(entry.barcode, x + cardW / 2, y + 180)
-
-    const meta = [entry.accession, entry.callNumber].filter(Boolean).join('  ·  ')
-    ctx.fillStyle = '#475569'
-    ctx.font = '600 11px monospace'
-    ctx.fillText(meta, x + cardW / 2, y + 200)
-  })
-
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('Could not generate bulk barcode sheet.'))), 'image/png'),
-  )
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  const stamp = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date())
-  link.download = `sti-library-barcodes-${loaded.length}-copies-${stamp}.png`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
-}
+import { downloadBulkBarcodeExport, type BulkBarcodeFormat } from './bulk-barcode-export'
 
 const EMPTY_SUMMARY: InventorySummary = { total_catalog_materials: 0, total_physical_copies: 0, damaged_copies_count: 0, lost_copies_count: 0 }
 const DEFAULT_FILTERS: InventoryFilters = { page: 1, limit: 25, query: '', conditionState: '', availabilityStatus: '' }
@@ -358,6 +264,43 @@ export function InventoryDashboard() {
   const [downloadingBarcodeId, setDownloadingBarcodeId] = useState<string | null>(null)
   const [bulkBarcodeBusy, setBulkBarcodeBusy] = useState(false)
   const [assetModalTarget, setAssetModalTarget] = useState<{ kind: 'book' | 'research'; id: number } | null>(null)
+  const [expandedTitleIds, setExpandedTitleIds] = useState<Set<number>>(new Set())
+
+  const groupedCopies = useMemo(() => {
+    const groups: Array<{ titleId: number; itemTitle: string; authors: string[]; categoryName: string | null; copies: InventoryCopy[] }> = []
+    const byTitle = new Map<number, (typeof groups)[number]>()
+    for (const copy of copies) {
+      let group = byTitle.get(copy.title_id)
+      if (!group) {
+        group = { titleId: copy.title_id, itemTitle: copy.item_title, authors: copy.authors, categoryName: copy.category_name, copies: [] }
+        byTitle.set(copy.title_id, group)
+        groups.push(group)
+      }
+      group.copies.push(copy)
+    }
+    return groups
+  }, [copies])
+
+  const toggleTitleExpanded = (titleId: number) => {
+    setExpandedTitleIds((current) => {
+      const next = new Set(current)
+      if (next.has(titleId)) next.delete(titleId)
+      else next.add(titleId)
+      return next
+    })
+  }
+
+  const toggleTitleGroupSelection = (groupCopies: InventoryCopy[]) => {
+    setSelectedCopyIds((current) => {
+      const next = new Set(current)
+      const allSelected = groupCopies.every((c) => next.has(c.physical_copy_id))
+      for (const c of groupCopies) {
+        if (allSelected) next.delete(c.physical_copy_id)
+        else next.add(c.physical_copy_id)
+      }
+      return next
+    })
+  }
 
   const toggleCopySelection = (id: number) => {
     setSelectedCopyIds((current) => {
@@ -401,7 +344,7 @@ export function InventoryDashboard() {
     }
   }
 
-  const downloadBulkBarcodes = async (kind: 'book' | 'research') => {
+  const downloadBulkBarcodes = async (kind: 'book' | 'research', format: BulkBarcodeFormat) => {
     if (bulkBarcodeBusy) return
     setBulkBarcodeBusy(true); setError(null)
     try {
@@ -423,10 +366,10 @@ export function InventoryDashboard() {
               callNumber: t.shelf_location,
               assetType: 'research' as const,
             }))
-      await downloadBulkBarcodeSheet(entries)
-      setNotice(`Downloaded bulk barcode sheet for ${entries.length} ${entries.length === 1 ? 'copy' : 'copies'}.`)
+      await downloadBulkBarcodeExport(entries, format)
+      setNotice(`Downloaded bulk barcode ${format.toUpperCase()} for ${entries.length} ${entries.length === 1 ? 'copy' : 'copies'}.`)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to generate the bulk barcode sheet.')
+      setError(reason instanceof Error ? reason.message : 'Unable to generate the bulk barcode export.')
     } finally {
       setBulkBarcodeBusy(false)
     }
@@ -545,7 +488,7 @@ export function InventoryDashboard() {
         <SectionCard className="p-5"><span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FFF200] text-[#0b5ea2]"><XCircle size={21} /></span><p className="mt-4 text-xs font-bold uppercase tracking-wide text-[#0b5ea2]/60">Lost research papers</p><p className="mt-1 text-3xl font-black text-[#0b5ea2]">{thesisSummary.lost_thesis_count}</p></SectionCard>
       </div>
       <SectionCard className="mt-5 overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-[#0b5ea2]/15 p-5 sm:flex-row sm:items-center"><h2 id="thesis-inventory-title" className="flex-1 text-lg font-black text-[#0b5ea2]">Research and thesis inventory</h2><button type="button" disabled={bulkBarcodeBusy || thesisRows.length === 0} onClick={() => void downloadBulkBarcodes('research')} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#0b5ea2] px-4 text-sm font-bold text-white disabled:opacity-50"><Download size={15} />{bulkBarcodeBusy ? 'Building barcodes…' : selectedThesisIds.size > 0 ? `Download selected barcodes (${selectedThesisIds.size})` : `Bulk download barcodes (${thesisRows.length})`}</button></div>
+        <div className="flex flex-col gap-3 border-b border-[#0b5ea2]/15 p-5 sm:flex-row sm:items-center"><h2 id="thesis-inventory-title" className="flex-1 text-lg font-black text-[#0b5ea2]">Research and thesis inventory</h2><div className="flex flex-wrap gap-2"><button type="button" disabled={bulkBarcodeBusy || thesisRows.length === 0} onClick={() => void downloadBulkBarcodes('research', 'pdf')} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#0b5ea2] px-4 text-sm font-bold text-white disabled:opacity-50"><FileText size={15} />{bulkBarcodeBusy ? 'Building export…' : selectedThesisIds.size > 0 ? `Export selected PDF (${selectedThesisIds.size})` : `Bulk export PDF (${thesisRows.length})`}</button><button type="button" disabled={bulkBarcodeBusy || thesisRows.length === 0} onClick={() => void downloadBulkBarcodes('research', 'png')} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#0b5ea2]/30 bg-white px-4 text-sm font-bold text-[#0b5ea2] hover:bg-[#0b5ea2]/5 disabled:opacity-50"><Download size={15} />{bulkBarcodeBusy ? 'Building export…' : selectedThesisIds.size > 0 ? `Export selected PNG (${selectedThesisIds.size})` : `Bulk export PNG (${thesisRows.length})`}</button></div></div>
         <form onSubmit={(event) => { event.preventDefault(); setThesisFilters({ ...thesisDraftFilters, page: 1 }) }} className="grid gap-3 border-b border-[#0b5ea2]/15 bg-[#0b5ea2]/5 p-4 md:grid-cols-2 xl:grid-cols-[minmax(240px,1fr)_180px_180px_140px_auto_auto]">
           <label className="relative"><span className="sr-only">Search research inventory</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#0b5ea2]/45" size={15} /><input value={thesisDraftFilters.query} onChange={(event) => setThesisDraftFilters((current) => ({ ...current, query: event.target.value }))} placeholder="Title, author, adviser, barcode…" className="h-10 w-full rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] pl-9 pr-3 text-sm text-[#0b5ea2] outline-none focus:ring-2 focus:ring-[#0b5ea2]/20" /></label>
           <select aria-label="Filter research by condition" value={thesisDraftFilters.conditionState} onChange={(event) => setThesisDraftFilters((current) => ({ ...current, conditionState: event.target.value }))} className="h-10 rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] px-3 text-sm text-[#0b5ea2]"><option value="">All conditions</option><option value="good">Good</option><option value="fair">Fair</option><option value="for_repair">For repair</option><option value="damaged">Damaged</option><option value="lost">Lost</option></select>
@@ -578,26 +521,177 @@ export function InventoryDashboard() {
         <h2 className="flex-1 font-bold text-[#0b5ea2]">Physical copy register</h2>
         <label className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#0b5ea2]/45" size={15} /><input value={filters.query} onChange={(event) => setFilters((current) => ({ ...current, page: 1, query: event.target.value }))} placeholder="Title, author, barcode, accession…" className="h-10 w-full rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] pl-9 pr-3 text-sm text-[var(--sl-text)] outline-none focus:border-[#0b5ea2] lg:w-64" /></label>
         <select aria-label="Filter by condition" value={filters.conditionState} onChange={(event) => setFilters((current) => ({ ...current, page: 1, conditionState: event.target.value }))} className="h-10 rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-3 text-sm text-[var(--sl-text)]"><option value="">All conditions</option>{['Good', 'Fair', 'For Repair', 'Damaged', 'Lost'].map((item) => <option key={item}>{item}</option>)}</select>
-        <button type="button" disabled={bulkBarcodeBusy || copies.length === 0} onClick={() => void downloadBulkBarcodes('book')} className="inline-flex h-10 items-center justify-center gap-2 rounded-[6px] bg-[#0b5ea2] px-3.5 text-sm font-semibold text-white transition hover:bg-[#094e87] disabled:opacity-50"><Download size={15} />{bulkBarcodeBusy ? 'Building barcodes…' : selectedCopyIds.size > 0 ? `Download selected barcodes (${selectedCopyIds.size})` : `Bulk download barcodes (${copies.length})`}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={bulkBarcodeBusy || copies.length === 0} onClick={() => void downloadBulkBarcodes('book', 'pdf')} className="inline-flex h-10 items-center justify-center gap-2 rounded-[6px] bg-[#0b5ea2] px-3.5 text-sm font-semibold text-white transition hover:bg-[#094e87] disabled:opacity-50"><FileText size={15} />{bulkBarcodeBusy ? 'Building export…' : selectedCopyIds.size > 0 ? `Export selected PDF (${selectedCopyIds.size})` : `Bulk export PDF (${copies.length})`}</button>
+          <button type="button" disabled={bulkBarcodeBusy || copies.length === 0} onClick={() => void downloadBulkBarcodes('book', 'png')} className="inline-flex h-10 items-center justify-center gap-2 rounded-[6px] border border-[#0b5ea2]/30 bg-white px-3.5 text-sm font-semibold text-[#0b5ea2] transition hover:bg-[#0b5ea2]/5 disabled:opacity-50"><Download size={15} />{bulkBarcodeBusy ? 'Building export…' : selectedCopyIds.size > 0 ? `Export selected PNG (${selectedCopyIds.size})` : `Bulk export PNG (${copies.length})`}</button>
+        </div>
         <RefreshButton onRefresh={() => load(filters)} />
       </div>
       <ResponsiveTable><table className="w-full min-w-[1100px] text-left text-sm"><thead className="bg-[#0b5ea2] text-[11px] uppercase tracking-wider text-[#FFFFFF]"><tr><th className="w-10 px-3 py-3"><input type="checkbox" aria-label="Select all physical copies on this page" checked={allCopiesSelected} onChange={toggleAllCopies} className="h-4 w-4 rounded accent-[#FFF200]" /></th><th className="px-4 py-3">Item title</th><th className="px-4 py-3">Accession</th><th className="px-4 py-3">Barcode</th><th className="px-4 py-3">Shelf</th><th className="px-4 py-3">Condition</th><th className="px-4 py-3">Availability</th><th className="px-4 py-3">Last verified</th><th className="px-4 py-3">Action</th></tr></thead><tbody className="divide-y divide-[#0b5ea2]/10">
         {loading && copies.length === 0 ? <tr><td colSpan={9} className="px-5 py-14 text-center text-[#0b5ea2]/65"><RefreshCw className="mx-auto mb-3 animate-spin" size={22} />Loading physical inventory…</td></tr> : null}
         {!loading && copies.length === 0 ? <tr><td colSpan={9} className="px-5 py-14 text-center"><Barcode className="mx-auto text-[#0b5ea2]/45" size={28} /><p className="mt-3 font-bold text-[#0b5ea2]">No physical copies found</p></td></tr> : null}
-          {copies.map((copy) => { const activeCirculation = copy.availability_status === 'Borrowed' || copy.availability_status === 'Reserved'; const availabilityLocked = activeCirculation || copy.condition_status === 'Lost'; const removalLocked = activeCirculation || copy.condition_status !== 'Lost'; const removalTitle = activeCirculation ? 'Process the return or cancel the reservation before removing this copy.' : copy.condition_status !== 'Lost' ? 'Mark this copy as Lost before removing it.' : 'Remove this Lost copy from active inventory.'; return <tr key={copy.physical_copy_id} className="hover:bg-[#0b5ea2]/5"><td className="px-3 py-4"><input type="checkbox" aria-label={`Select ${copy.accession_number}`} checked={selectedCopyIds.has(copy.physical_copy_id)} onChange={() => toggleCopySelection(copy.physical_copy_id)} className="h-4 w-4 rounded accent-[#0b5ea2]" /></td><td className="px-4 py-4"><p className="font-bold text-[#0b5ea2]">{copy.item_title}</p><p className="mt-1 text-xs text-[#0b5ea2]/60">{copy.authors.join(', ') || copy.category_name || 'No author metadata'}</p></td><td className="px-4 py-4 font-mono text-xs font-bold text-[#0b5ea2]">{copy.accession_number}</td><td className="px-4 py-4 font-mono text-xs text-[#0b5ea2]/80"><p className="font-semibold">{copy.barcode}</p><button type="button" disabled={downloadingBarcodeId !== null} onClick={() => void downloadSingleBarcode(copy.physical_copy_id, copy.accession_number, 'book')} className="mt-1.5 inline-flex items-center gap-1 rounded-[4px] border border-[#0b5ea2]/25 bg-white px-2 py-0.5 font-sans text-[11px] font-semibold text-[#0b5ea2] hover:bg-[#0b5ea2]/10 disabled:opacity-50"><Download size={11} />{downloadingBarcodeId === `book-${copy.physical_copy_id}` ? 'Downloading…' : 'Download barcode'}</button></td><td className="px-4 py-4 text-[#0b5ea2]"><p className="font-bold">{copy.shelf_location ? `${copy.shelf_location} · C${copy.shelf_column} · R${copy.shelf_row}` : 'Unassigned shelf'}</p><p className="mt-1 font-mono text-[10px] text-[#0b5ea2]/60">{copy.call_number||'Call number pending'}</p><p className="mt-1 text-xs">Dewey: {copy.dewey_code??'Not assigned'}</p></td><td className="px-4 py-4"><ConditionBadge condition={copy.condition_status} label={copy.condition_detail} /></td><td className="px-4 py-4"><AvailabilityBadge status={copy.availability_status} /></td><td className="px-4 py-4 text-xs text-[#0b5ea2]/70">{formatDate(copy.last_verified_at)}</td><td className="px-4 py-4"><InventoryActions accession={copy.accession_number} actions={[
-            { label: 'Download barcode PNG', description: 'Download Code-128 barcode image', onSelect: () => void downloadSingleBarcode(copy.physical_copy_id, copy.accession_number, 'book') },
-            { label: 'View barcode', description: 'Preview and print barcode label', onSelect: () => setAssetModalTarget({ kind: 'book', id: copy.physical_copy_id }) },
-            { label: 'Move copies', description: 'Choose another shelf compartment', onSelect: () => setMoving({kind:'Book',copies:[{id:copy.physical_copy_id,accession:copy.accession_number,shelfLocation:copy.shelf_location??'',shelfColumn:copy.shelf_column,shelfRow:copy.shelf_row}]}) },
-            { label: 'Condition', description: 'Change physical condition', onSelect: () => setSelected(copy) },
-            ...(copy.condition_status !== 'Lost' ? [{ label: 'Report lost', disabled: copy.availability_status === 'Borrowed',
-              description: copy.availability_status === 'Borrowed' ? 'Report a borrowed copy from Circulation.' : 'Record this copy as lost.',
-              onSelect: () => setLostTarget(copy) }] : []),
-            { label: copy.availability_status === 'Available' ? 'Make unavailable' : 'Make available', disabled: availabilityLocked,
-              description: availabilityLocked ? 'Active circulation and Lost copies cannot be manually toggled.' : 'Toggle availability manually',
-              onSelect: () => requestAvailabilityChange(copy) },
-            { label: 'Delete', destructive: true, disabled: removalLocked, description: removalTitle,
-              onSelect: () => setRemovalTarget({ kind: 'book', id: copy.physical_copy_id, item_title: copy.item_title, accession_number: copy.accession_number, barcode: copy.barcode }) },
-          ]} /></td></tr>})}
+          {groupedCopies.map((group) => {
+            if (group.copies.length === 1) {
+              const copy = group.copies[0]
+              const activeCirculation = copy.availability_status === 'Borrowed' || copy.availability_status === 'Reserved'
+              const availabilityLocked = activeCirculation || copy.condition_status === 'Lost'
+              const removalLocked = activeCirculation || copy.condition_status !== 'Lost'
+              const removalTitle = activeCirculation ? 'Process the return or cancel the reservation before removing this copy.' : copy.condition_status !== 'Lost' ? 'Mark this copy as Lost before removing it.' : 'Remove this Lost copy from active inventory.'
+              return (
+                <tr key={copy.physical_copy_id} className="hover:bg-[#0b5ea2]/5">
+                  <td className="px-3 py-4"><input type="checkbox" aria-label={`Select ${copy.accession_number}`} checked={selectedCopyIds.has(copy.physical_copy_id)} onChange={() => toggleCopySelection(copy.physical_copy_id)} className="h-4 w-4 rounded accent-[#0b5ea2]" /></td>
+                  <td className="px-4 py-4"><p className="font-bold text-[#0b5ea2]">{copy.item_title}</p><p className="mt-1 text-xs text-[#0b5ea2]/60">{copy.authors.join(', ') || copy.category_name || 'No author metadata'}</p></td>
+                  <td className="px-4 py-4 font-mono text-xs font-bold text-[#0b5ea2]">{copy.accession_number}</td>
+                  <td className="px-4 py-4 font-mono text-xs text-[#0b5ea2]/80"><p className="font-semibold">{copy.barcode}</p><button type="button" disabled={downloadingBarcodeId !== null} onClick={() => void downloadSingleBarcode(copy.physical_copy_id, copy.accession_number, 'book')} className="mt-1.5 inline-flex items-center gap-1 rounded-[4px] border border-[#0b5ea2]/25 bg-white px-2 py-0.5 font-sans text-[11px] font-semibold text-[#0b5ea2] hover:bg-[#0b5ea2]/10 disabled:opacity-50"><Download size={11} />{downloadingBarcodeId === `book-${copy.physical_copy_id}` ? 'Downloading…' : 'Download barcode'}</button></td>
+                  <td className="px-4 py-4 text-[#0b5ea2]"><p className="font-bold">{copy.shelf_location ? `${copy.shelf_location} · C${copy.shelf_column} · R${copy.shelf_row}` : 'Unassigned shelf'}</p><p className="mt-1 font-mono text-[10px] text-[#0b5ea2]/60">{copy.call_number||'Call number pending'}</p><p className="mt-1 text-xs">Dewey: {copy.dewey_code??'Not assigned'}</p></td>
+                  <td className="px-4 py-4"><ConditionBadge condition={copy.condition_status} label={copy.condition_detail} /></td>
+                  <td className="px-4 py-4"><AvailabilityBadge status={copy.availability_status} /></td>
+                  <td className="px-4 py-4 text-xs text-[#0b5ea2]/70">{formatDate(copy.last_verified_at)}</td>
+                  <td className="px-4 py-4"><InventoryActions accession={copy.accession_number} actions={[
+                    { label: 'Download barcode PNG', description: 'Download Code-128 barcode image', onSelect: () => void downloadSingleBarcode(copy.physical_copy_id, copy.accession_number, 'book') },
+                    { label: 'View barcode', description: 'Preview and print barcode label', onSelect: () => setAssetModalTarget({ kind: 'book', id: copy.physical_copy_id }) },
+                    { label: 'Move copies', description: 'Choose another shelf compartment', onSelect: () => setMoving({kind:'Book',copies:[{id:copy.physical_copy_id,accession:copy.accession_number,shelfLocation:copy.shelf_location??'',shelfColumn:copy.shelf_column,shelfRow:copy.shelf_row}]}) },
+                    { label: 'Condition', description: 'Change physical condition', onSelect: () => setSelected(copy) },
+                    ...(copy.condition_status !== 'Lost' ? [{ label: 'Report lost', disabled: copy.availability_status === 'Borrowed',
+                      description: copy.availability_status === 'Borrowed' ? 'Report a borrowed copy from Circulation.' : 'Record this copy as lost.',
+                      onSelect: () => setLostTarget(copy) }] : []),
+                    { label: copy.availability_status === 'Available' ? 'Make unavailable' : 'Make available', disabled: availabilityLocked,
+                      description: availabilityLocked ? 'Active circulation and Lost copies cannot be manually toggled.' : 'Toggle availability manually',
+                      onSelect: () => requestAvailabilityChange(copy) },
+                    { label: 'Delete', destructive: true, disabled: removalLocked, description: removalTitle,
+                      onSelect: () => setRemovalTarget({ kind: 'book', id: copy.physical_copy_id, item_title: copy.item_title, accession_number: copy.accession_number, barcode: copy.barcode }) },
+                  ]} /></td>
+                </tr>
+              )
+            }
+
+            const expanded = expandedTitleIds.has(group.titleId)
+            const allGroupSelected = group.copies.every((c) => selectedCopyIds.has(c.physical_copy_id))
+            const availableCount = group.copies.filter((c) => c.availability_status === 'Available').length
+            const borrowedCount = group.copies.filter((c) => c.availability_status === 'Borrowed').length
+            const uniqueShelves = [...new Set(group.copies.map((c) => c.shelf_location).filter(Boolean))]
+            const uniqueConditions = [...new Set(group.copies.map((c) => c.condition_status))]
+            const first = group.copies[0]
+            return (
+              <Fragment key={`title-group-${group.titleId}`}>
+                <tr className="bg-[#0b5ea2]/[0.02] hover:bg-[#0b5ea2]/5">
+                  <td className="px-3 py-4">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select all copies of ${group.itemTitle}`}
+                      checked={allGroupSelected}
+                      onChange={() => toggleTitleGroupSelection(group.copies)}
+                      className="h-4 w-4 rounded accent-[#0b5ea2]"
+                    />
+                  </td>
+                  <td className="px-4 py-4">
+                    <p className="font-bold text-[#0b5ea2]">{group.itemTitle}</p>
+                    <p className="mt-1 text-xs text-[#0b5ea2]/60">{group.authors.join(', ') || group.categoryName || 'No author metadata'}</p>
+                  </td>
+                  <td className="px-4 py-4 text-xs font-semibold text-[#0b5ea2]">
+                    <span className="inline-flex rounded-full bg-[#0b5ea2]/10 px-2.5 py-0.5 font-bold text-[#0b5ea2]">
+                      {group.copies.length} copies
+                    </span>
+                  </td>
+                  <td className="px-4 py-4 text-xs text-[#0b5ea2]/70">
+                    {group.copies.length} barcodes
+                  </td>
+                  <td className="px-4 py-4 text-[#0b5ea2]">
+                    <p className="font-bold">
+                      {uniqueShelves.length === 1
+                        ? `${first.shelf_location} · C${first.shelf_column} · R${first.shelf_row}`
+                        : uniqueShelves.length > 1
+                          ? `${uniqueShelves.length} shelves`
+                          : 'Unassigned shelf'}
+                    </p>
+                    <p className="mt-1 font-mono text-[10px] text-[#0b5ea2]/60">{first.call_number || 'Call number pending'}</p>
+                    <p className="mt-1 text-xs">Dewey: {first.dewey_code ?? 'Not assigned'}</p>
+                  </td>
+                  <td className="px-4 py-4">
+                    {uniqueConditions.length === 1 ? (
+                      <ConditionBadge condition={first.condition_status} label={first.condition_detail} />
+                    ) : (
+                      <span className="text-xs font-semibold text-[#0b5ea2]">Mixed ({uniqueConditions.length})</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-4 text-xs font-semibold text-[#0b5ea2]">
+                    <span>{availableCount} Available</span>
+                    {borrowedCount > 0 ? <span className="block text-[#0b5ea2]/70">{borrowedCount} Borrowed</span> : null}
+                  </td>
+                  <td className="px-4 py-4 text-xs text-[#0b5ea2]/70">—</td>
+                  <td className="px-4 py-4">
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => toggleTitleExpanded(group.titleId)}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-[6px] border border-[#0b5ea2]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#0b5ea2] transition hover:bg-[#0b5ea2]/10"
+                    >
+                      <ChevronDown size={14} className={cn('transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
+                      {expanded ? 'Hide details' : `Show more details (${group.copies.length})`}
+                    </button>
+                  </td>
+                </tr>
+                {expanded ? (
+                  <tr className="bg-slate-50/70 dark:bg-slate-900/40">
+                    <td colSpan={9} className="px-6 py-4">
+                      <div className="overflow-x-auto rounded-xl border border-[#0b5ea2]/15 bg-white dark:bg-slate-950/60">
+                        <table className="w-full min-w-[960px] text-left text-xs">
+                          <thead className="border-b border-[#0b5ea2]/15 bg-[#0b5ea2]/5 text-[10px] uppercase tracking-wider text-[#0b5ea2]">
+                            <tr>
+                              <th className="w-10 px-3 py-2.5"><span className="sr-only">Select copy</span></th>
+                              <th className="px-3 py-2.5">Accession</th>
+                              <th className="px-3 py-2.5">Barcode</th>
+                              <th className="px-3 py-2.5">Shelf</th>
+                              <th className="px-3 py-2.5">Condition</th>
+                              <th className="px-3 py-2.5">Availability</th>
+                              <th className="px-3 py-2.5">Last verified</th>
+                              <th className="px-3 py-2.5">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#0b5ea2]/10">
+                            {group.copies.map((copy) => {
+                              const activeCirculation = copy.availability_status === 'Borrowed' || copy.availability_status === 'Reserved'
+                              const availabilityLocked = activeCirculation || copy.condition_status === 'Lost'
+                              const removalLocked = activeCirculation || copy.condition_status !== 'Lost'
+                              const removalTitle = activeCirculation ? 'Process the return or cancel the reservation before removing this copy.' : copy.condition_status !== 'Lost' ? 'Mark this copy as Lost before removing it.' : 'Remove this Lost copy from active inventory.'
+                              return (
+                                <tr key={copy.physical_copy_id} className="hover:bg-[#0b5ea2]/5">
+                                  <td className="px-3 py-3"><input type="checkbox" aria-label={`Select ${copy.accession_number}`} checked={selectedCopyIds.has(copy.physical_copy_id)} onChange={() => toggleCopySelection(copy.physical_copy_id)} className="h-4 w-4 rounded accent-[#0b5ea2]" /></td>
+                                  <td className="px-3 py-3 font-mono font-bold text-[#0b5ea2]">{copy.accession_number}</td>
+                                  <td className="px-3 py-3 font-mono text-[#0b5ea2]/80">
+                                    <p className="font-semibold">{copy.barcode}</p>
+                                    <button type="button" disabled={downloadingBarcodeId !== null} onClick={() => void downloadSingleBarcode(copy.physical_copy_id, copy.accession_number, 'book')} className="mt-1 inline-flex items-center gap-1 rounded-[4px] border border-[#0b5ea2]/25 bg-white px-2 py-0.5 font-sans text-[11px] font-semibold text-[#0b5ea2] hover:bg-[#0b5ea2]/10 disabled:opacity-50"><Download size={11} />{downloadingBarcodeId === `book-${copy.physical_copy_id}` ? 'Downloading…' : 'Download barcode'}</button>
+                                  </td>
+                                  <td className="px-3 py-3 text-[#0b5ea2]">{copy.shelf_location ? `${copy.shelf_location} · C${copy.shelf_column} · R${copy.shelf_row}` : 'Unassigned shelf'}</td>
+                                  <td className="px-3 py-3"><ConditionBadge condition={copy.condition_status} label={copy.condition_detail} /></td>
+                                  <td className="px-3 py-3"><AvailabilityBadge status={copy.availability_status} /></td>
+                                  <td className="px-3 py-3 text-[#0b5ea2]/70">{formatDate(copy.last_verified_at)}</td>
+                                  <td className="px-3 py-3"><InventoryActions accession={copy.accession_number} actions={[
+                                    { label: 'Download barcode PNG', description: 'Download Code-128 barcode image', onSelect: () => void downloadSingleBarcode(copy.physical_copy_id, copy.accession_number, 'book') },
+                                    { label: 'View barcode', description: 'Preview and print barcode label', onSelect: () => setAssetModalTarget({ kind: 'book', id: copy.physical_copy_id }) },
+                                    { label: 'Move copies', description: 'Choose another shelf compartment', onSelect: () => setMoving({kind:'Book',copies:[{id:copy.physical_copy_id,accession:copy.accession_number,shelfLocation:copy.shelf_location??'',shelfColumn:copy.shelf_column,shelfRow:copy.shelf_row}]}) },
+                                    { label: 'Condition', description: 'Change physical condition', onSelect: () => setSelected(copy) },
+                                    ...(copy.condition_status !== 'Lost' ? [{ label: 'Report lost', disabled: copy.availability_status === 'Borrowed',
+                                      description: copy.availability_status === 'Borrowed' ? 'Report a borrowed copy from Circulation.' : 'Record this copy as lost.',
+                                      onSelect: () => setLostTarget(copy) }] : []),
+                                    { label: copy.availability_status === 'Available' ? 'Make unavailable' : 'Make available', disabled: availabilityLocked,
+                                      description: availabilityLocked ? 'Active circulation and Lost copies cannot be manually toggled.' : 'Toggle availability manually',
+                                      onSelect: () => requestAvailabilityChange(copy) },
+                                    { label: 'Delete', destructive: true, disabled: removalLocked, description: removalTitle,
+                                      onSelect: () => setRemovalTarget({ kind: 'book', id: copy.physical_copy_id, item_title: copy.item_title, accession_number: copy.accession_number, barcode: copy.barcode }) },
+                                  ]} /></td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            )
+          })}
       </tbody></table></ResponsiveTable>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-[#0b5ea2]/15 p-4 text-xs text-[#0b5ea2]/70"><span>{pagination.total} physical {pagination.total === 1 ? 'copy' : 'copies'}</span><div className="flex items-center gap-2"><button disabled={pagination.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: current.page - 1 }))} className="rounded-lg border border-[#0b5ea2]/20 px-3 py-2 font-bold disabled:opacity-35">Previous</button><span className="font-bold text-[#0b5ea2]">Page {pagination.page} of {Math.max(pagination.total_pages, 1)}</span><button disabled={pagination.page >= pagination.total_pages} onClick={() => setFilters((current) => ({ ...current, page: current.page + 1 }))} className="rounded-lg border border-[#0b5ea2]/20 px-3 py-2 font-bold disabled:opacity-35">Next</button></div></div>
     </SectionCard>

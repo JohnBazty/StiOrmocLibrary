@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { ArrowRight, MapPin, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
@@ -43,8 +44,8 @@ export function ChangeTitleCategoryModal({ item, categories, saving, error, onCl
           <p className="font-bold text-[#0b5ea2]">{item.title}</p>
           <p className="mt-1 text-sm text-[#0b5ea2]/65">Current: {item.categoryName ?? 'Uncategorized'} · {currentShelf}</p>
         </div>
-        <label className="block"><span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-[#0b5ea2]">Move to category</span>
-          <select aria-label="Move to category" className={selectClass} value={selected?.categoryId ?? 0} onChange={(event) => setSelectedId(Number(event.target.value))}>
+        <label className="block"><span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-[#0b5ea2]">Move to category<RequiredMark /></span>
+          <select aria-required="true" aria-label="Move to category" className={selectClass} value={selected?.categoryId ?? 0} onChange={(event) => setSelectedId(Number(event.target.value))}>
             {choices.length ? choices.map((category) => <option key={category.categoryId} value={category.categoryId}>{category.categoryName}</option>) : <option value={0}>No other {recordLabel} category available</option>}
           </select>
         </label>

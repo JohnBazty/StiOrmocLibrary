@@ -36,4 +36,37 @@ describe('RowActions', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }))
     expect(disclosure.open).toBe(false)
   })
+
+  it('renders the menu in a fixed portal outside the table row and closes other open menus', () => {
+    render(
+      <>
+        <RowActions label="Actions for Botany">
+          <button>Edit Botany</button>
+        </RowActions>
+        <RowActions label="Actions for Science">
+          <button>Edit Science</button>
+        </RowActions>
+      </>,
+    )
+
+    const botanyTrigger = screen.getByLabelText('Actions for Botany')
+    const scienceTrigger = screen.getByLabelText('Actions for Science')
+    const botanyDisclosure = botanyTrigger.closest('details')!
+    const scienceDisclosure = scienceTrigger.closest('details')!
+
+    expect(screen.queryByRole('button', { name: 'Edit Botany' })).toBeNull()
+
+    fireEvent.click(botanyTrigger)
+    const editBotany = screen.getByRole('button', { name: 'Edit Botany' })
+    const menu = editBotany.closest('[role="menu"]') as HTMLElement | null
+    expect(menu).toBeTruthy()
+    expect(botanyDisclosure.contains(menu)).toBe(false)
+    expect(menu?.style.position).toBe('fixed')
+
+    fireEvent.click(scienceTrigger)
+    expect(botanyDisclosure.open).toBe(false)
+    expect(scienceDisclosure.open).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Edit Botany' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit Science' })).toBeTruthy()
+  })
 })

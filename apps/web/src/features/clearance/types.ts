@@ -19,6 +19,13 @@ export type ClearanceRecord = {
 export type PendingLostReport = { lostBookReportId: number; userId: number; schoolId: string; borrowerName: string; role: string; title: string; reportedAt: string }
 export type ClearanceList = { summary: { totalStudents: number; cleared: number; pending: number; activeOverrides: number }; pendingLostReports: PendingLostReport[]; items: ClearanceRecord[]; pagination: { page: number; limit: number; total: number; totalPages: number } }
 
+export type CustomSettlementOption = {
+  id: string
+  label: string
+  description: string | null
+  enabled: boolean
+}
+
 export type LostBookPolicySnapshot = {
   allowReplaceCopy: boolean
   allowPayBookPrice: boolean
@@ -26,6 +33,7 @@ export type LostBookPolicySnapshot = {
   replacementDeadlineDays: number | null
   allowSupplierQuotationFallback: boolean
   borrowerInstructions: string | null
+  customSettlementOptions?: CustomSettlementOption[]
 }
 export type LostBookSettings = LostBookPolicySnapshot & {
   version: number

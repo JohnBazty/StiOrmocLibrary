@@ -1,11 +1,11 @@
 import {createHmac,timingSafeEqual} from 'node:crypto'
 import {env} from '../../config/env.js'
 import {HttpError} from '../../core/http-error.ts'
-import {isInstitutionalEmail} from '../auth/auth.validation.js'
+import {isOrmocSchoolEmail} from '../auth/auth.validation.js'
 
 export function normalizeOwnerEmail(value:unknown){
  const email=typeof value==='string'?value.trim().toLowerCase():''
- if(email.length>191||!isInstitutionalEmail(email)||!email.endsWith('@ormoc.sti.edu.ph'))throw new HttpError(422,'OWNER_EMAIL_INVALID','Enter the new administrator’s Ormoc school Microsoft email.')
+ if(!isOrmocSchoolEmail(email))throw new HttpError(422,'OWNER_EMAIL_INVALID','Enter the new administrator’s Ormoc school email (ending in @ormoc.sti.edu.ph or @ormoc.sti.edu).')
  return email
 }
 export const ownershipToken=(id:string,version:number)=>createHmac('sha256',env.jwt.secret).update(`ownership-setup:v1:${id}:${version}`).digest('hex')

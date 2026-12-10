@@ -15,7 +15,7 @@ const pricing = [
   { pricing_rule_id: 2, print_type: 'Colored' as const, paper_size: 'A4', price_per_page: 5, price_brand_stock_id: 1, paper_brand: 'PaperOne' },
 ]
 
-it('lets a borrower choose Pay cash at library or Pay online for photocopy requests', async () => {
+it('lets a borrower choose Pay at the library counter (cash) or Pay with GCash for print and photocopy requests', async () => {
   vi.mocked(printingApi.quote).mockResolvedValue({
     analysis_id: null, settings_version: 1, preview_url: null, pages: [], needs_review: true,
     pricing: { monoPages: 3, colorPages: 0, images: [], pageCount: 3, coloredPages: [], baseCentavos: 600, imageCentavos: 0, totalCentavos: 600, monoRate: 200, colorRate: 500, imageFeeMono: 0, imageFeeColor: 0, settingsVersion: 1, mode: 'Monochrome', copies: 1 },
@@ -24,9 +24,17 @@ it('lets a borrower choose Pay cash at library or Pay online for photocopy reque
   vi.mocked(printingApi.submit).mockResolvedValue({} as never)
 
   render(<PrintRequestForm service={service} pricing={pricing} onSubmitted={async () => {}} />)
+  expect(screen.getByLabelText('Print document').getAttribute('aria-required')).toBe('true')
+  expect(screen.queryByRole('spinbutton', { name: /Original pages/ })).toBeNull()
+  // Print mode also offers Pay at the library counter (cash) and Pay with GCash
+  expect(screen.getByLabelText('Pay at the library counter (cash)')).toBeTruthy()
+  expect(screen.getByLabelText('Pay with GCash')).toBeTruthy()
+
   fireEvent.click(screen.getByRole('button', { name: 'Photocopy' }))
-  const cashOption = screen.getByLabelText('Pay cash at library') as HTMLInputElement
-  const onlineOption = screen.getByLabelText('Pay online') as HTMLInputElement
+  expect(screen.queryByLabelText('Print document')).toBeNull()
+  expect(screen.getByRole('spinbutton', { name: /Original pages/ }).getAttribute('aria-required')).toBe('true')
+  const cashOption = screen.getByLabelText('Pay at the library counter (cash)') as HTMLInputElement
+  const onlineOption = screen.getByLabelText('Pay with GCash') as HTMLInputElement
   expect(cashOption).toBeTruthy()
   expect(onlineOption).toBeTruthy()
   fireEvent.click(cashOption)

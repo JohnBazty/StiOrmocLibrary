@@ -1,0 +1,1 @@
+2026-11-20T01:55:14.414Z | violation rules, fines, violation categories, library setup, conduct, paper log, violation settings, migration 076 | Goal: STI Ormoc library fines — violation rules maintenance (branch feat/violation-categories-maintenance, pushed to ori | 2026-11-20/handoff-2026-11-20T01-55-14-414Z.md

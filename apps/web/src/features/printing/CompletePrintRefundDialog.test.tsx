@@ -71,7 +71,7 @@ describe('CompletePrintRefundDialog', () => {
     const sendCheckbox = screen.getByLabelText(/Send refund proof receipt to user/i) as HTMLInputElement
     expect(sendCheckbox.checked).toBe(true)
 
-    fireEvent.click(screen.getByLabelText(/verified the borrower's STI School ID/i))
+    fireEvent.click(screen.getByLabelText(/verified the borrower's STI Student or Employee ID/i))
     expect(completeBtn.disabled).toBe(false)
 
     fireEvent.click(completeBtn)
@@ -110,8 +110,8 @@ describe('CompletePrintRefundDialog', () => {
 
     render(<CompletePrintRefundDialog refund={gcashRefund} onClose={vi.fn()} onCompleted={onCompleted} />)
 
-    const pinInput = await screen.findByLabelText(/4-digit MPIN/i)
-    fireEvent.change(screen.getByLabelText(/Library GCash mobile number/i), { target: { value: '09170000001' } })
+    const pinInput = await screen.findByLabelText(/4-digit demo MPIN/i)
+    fireEvent.change(screen.getByLabelText(/Demo GCash mobile number/i), { target: { value: '09170000001' } })
     fireEvent.change(pinInput, { target: { value: '1234' } })
 
     const payBtn = screen.getByRole('button', { name: /Send ₱25.00 via GCash/i })

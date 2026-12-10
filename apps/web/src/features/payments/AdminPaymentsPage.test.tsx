@@ -63,7 +63,9 @@ describe('AdminPaymentsPage', () => {
 
     expect(await screen.findByText('Juan Dela Cruz')).toBeTruthy()
     expect(screen.getByText('0012 345 678901')).toBeTruthy()
-    expect(screen.getByRole('tab', { name: /GCash setup/i })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: /GCash setup/i })).toBeNull()
+    expect(screen.getByPlaceholderText('Search ref #, name, or Student ID')).toBeTruthy()
+    expect(screen.queryByRole('option', { name: /Service charges/i })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /Review receipt/i }))
     expect(await screen.findByText(/Verify GCash payment receipt/i)).toBeTruthy()

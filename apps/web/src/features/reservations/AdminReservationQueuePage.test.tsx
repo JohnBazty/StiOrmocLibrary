@@ -15,7 +15,7 @@ const open=()=>render(<MemoryRouter><AdminReservationQueuePage/></MemoryRouter>)
 it('shows all active requests to Staff by default and exposes their queue position and pickup action',async()=>{
  open();await screen.findByText('Waiting title')
  expect(api.queue).toHaveBeenCalledWith(expect.objectContaining({status:'active'}),1)
- expect(screen.getByRole('heading',{name:'Book queue'})).toBeTruthy()
+ expect(screen.getByRole('heading',{name:'Reservation queue'})).toBeTruthy()
  expect(screen.getByText('Queue position #2')).toBeTruthy()
  expect(screen.getByRole('link',{name:'Start checkout'}).getAttribute('href')).toBe('/staff/circulation?requestId=82')
  expect(api.adjustStatus).not.toHaveBeenCalled()
@@ -41,17 +41,16 @@ it('lets Staff change between waiting pickups and all history without creating a
  expect(api.adjustStatus).not.toHaveBeenCalled()
 })
 const cart={...row,reservationId:90,materialTitle:'Cart title',status:'approved',requestKind:'CartHandover',queuePosition:null,assignedCopyId:5,barcode:'CART-COPY',pickupDeadline:'2026-11-18T09:00:00Z'}
-it('lists cart handovers under the kind filter with their auto-cancel time',async()=>{
+it('lists cart handovers under the kind filter and requires Mark ready before checkout',async()=>{
  open();await screen.findByText('Waiting title')
  api.queue.mockResolvedValue({items:[cart],pagination:{pages:1,total:1}})
  fireEvent.change(screen.getByLabelText('Request kind'),{target:{value:'CartHandover'}})
  await waitFor(()=>expect(api.queue).toHaveBeenLastCalledWith(expect.objectContaining({kind:'CartHandover'}),1))
  await screen.findByText('Cart title')
  expect(screen.getByText(/Auto-cancels Nov 18, 2026, 5:00 PM/)).toBeTruthy()
- expect(screen.queryByRole('button',{name:'Mark ready'})).toBeNull()
+ expect(screen.getByRole('button',{name:'Mark ready'})).toBeTruthy()
  expect(screen.queryByText(/Queue position/)).toBeNull()
- expect(screen.queryByText(/Mark ready only after/)).toBeNull()
- expect(screen.getByRole('link',{name:'Start checkout'}).getAttribute('href')).toBe('/staff/circulation?requestId=90')
+ expect(screen.queryByRole('link',{name:'Start checkout'})).toBeNull()
 })
 it('shows the empty state for an empty cart list',async()=>{
  open();await screen.findByText('Waiting title')

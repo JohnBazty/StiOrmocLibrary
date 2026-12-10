@@ -4,8 +4,9 @@ export type FieldErrors = Record<string, string>
 export type LoginPortal = 'user' | 'staff'
 
 const ROLES = new Set<JwtRole>(['Admin', 'Librarian', 'Student', 'Faculty', 'Staff'])
+import { isNumericStudentId, isOrmocSchoolEmail } from './auth.validation.js'
+
 const SCHOOL_ID_PATTERN = /^[A-Z0-9][A-Z0-9._-]{2,49}$/
-const SCHOOL_EMAIL_PATTERN = /^[^\s@]+@ormoc\.sti\.edu\.ph$/i
 const COLLEGE_PROGRAMS = new Set([
   'Bachelor of Science in Information Technology',
   'Bachelor of Science in Tourism Management',
@@ -51,8 +52,9 @@ export function validateAccountRegistration(body: unknown, officialSchoolDetails
   const requestedRole = input.role === undefined ? 'Student' : normalizeRole(input.role)
   const errors: FieldErrors = {}
 
-  if (!schoolId) errors.school_id = 'School ID is required.'
-  else if (!SCHOOL_ID_PATTERN.test(schoolId)) errors.school_id = 'School ID must contain 3 to 50 letters, numbers, dots, underscores, or hyphens.'
+  if (!schoolId) errors.school_id = requestedRole === 'Student' ? 'Student ID is required.' : 'Employee ID is required.'
+  else if (requestedRole === 'Student' && !isNumericStudentId(schoolId)) errors.school_id = 'Student ID uses numbers only (6 to 15 digits).'
+  else if (requestedRole !== 'Student' && !SCHOOL_ID_PATTERN.test(schoolId)) errors.school_id = 'Employee ID must contain 3 to 50 letters, numbers, dots, underscores, or hyphens.'
 
   if (!firstName) errors.first_name = 'First name is required.'
   else if (firstName.length > 100) errors.first_name = 'First name must not exceed 100 characters.'
@@ -60,7 +62,7 @@ export function validateAccountRegistration(body: unknown, officialSchoolDetails
   else if (lastName.length > 100) errors.last_name = 'Last name must not exceed 100 characters.'
 
   if (!schoolEmail) errors.school_email = 'School email is required.'
-  else if (schoolEmail.length > 191 || !SCHOOL_EMAIL_PATTERN.test(schoolEmail)) errors.school_email = 'Use your @ormoc.sti.edu.ph school email.'
+  else if (!isOrmocSchoolEmail(schoolEmail)) errors.school_email = 'Use your Ormoc school email (ending in @ormoc.sti.edu.ph or @ormoc.sti.edu).'
   if (requestedRole === 'Student') {
     if (!programStrand) errors.program_strand = 'Program or strand is required.'
     else if (programStrand.length>150 || (!officialSchoolDetails && !(COLLEGE_PROGRAMS.has(programStrand) || SENIOR_HIGH_PROGRAMS.has(programStrand)))) errors.program_strand = 'Select an offered Ormoc program or pathway.'
@@ -101,7 +103,7 @@ export function validateRoleLogin(body: unknown) {
 
   if (!portal) errors.portal = 'Choose a valid sign-in page.'
   if (!schoolId) errors.school_id = 'ID is required.'
-  else if (!SCHOOL_ID_PATTERN.test(schoolId) && !(portal==='staff'&&schoolId.length<=191&&SCHOOL_EMAIL_PATTERN.test(schoolId))) errors.school_id = portal==='staff'?'Enter a valid School ID or Ormoc school email.':'Enter a valid ID.'
+  else if (!SCHOOL_ID_PATTERN.test(schoolId) && !(portal==='staff'&&isOrmocSchoolEmail(schoolId))) errors.school_id = portal==='staff'?'Enter a valid Employee ID or Ormoc school email.':'Enter a valid ID.'
   if (!password) errors.password = 'Password is required.'
   else if (password.length > 72) errors.password = 'Password must not exceed 72 characters.'
 

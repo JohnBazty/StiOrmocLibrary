@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard } from '../../components/ui'
 import { useManagedShelves } from '../shelves/useManagedShelves'
 import { catalogInput } from './CatalogDetailsPanel'
 import { researchImportApi, type ResearchImportPreview, type ResearchImportResult } from './research-import-api'
@@ -45,8 +45,8 @@ export function ResearchImportPanel() {
         <p className="mt-1 max-w-3xl text-sm opacity-75">Add many research records from a CSV or Excel file. Use columns for Title, Authors (separate several with “;”), Adviser, Year, Abstract, Research code and Department or program. Shelf and Keywords are optional.</p>
       </div>
       <form onSubmit={check} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <label className="text-sm font-semibold">Research list file
-          <input type="file" accept=".csv,.xlsx" className={catalogInput} disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setPreview(null); setResult(null) }} />
+        <label className="text-sm font-semibold">Research list file<RequiredMark />
+          <input aria-required="true" type="file" accept=".csv,.xlsx" className={catalogInput} disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setPreview(null); setResult(null) }} />
         </label>
         <label className="text-sm font-semibold">Default shelf for rows without one
           <select className={catalogInput} value={shelf} disabled={busy} onChange={event => setShelf(event.target.value)}>

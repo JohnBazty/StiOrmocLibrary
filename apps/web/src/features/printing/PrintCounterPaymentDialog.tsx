@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Button, cn } from '../../components/ui'
+import { RequiredMark, Button, cn } from '../../components/ui'
 import { GcashReferenceInput, type GcashReferenceStatus } from '../payments/GcashReferenceInput'
 import { formatGcashReference } from '../payments/payments-api'
 import { notifyPaymentUpdate } from '../payments/payment-updates'
@@ -96,8 +96,8 @@ export function PrintCounterPaymentDialog({
           </div>
 
           <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
-            {method === 'Cash' ? 'Cash received now' : 'GCash amount received'}
-            <input
+            {method === 'Cash' ? 'Cash received now' : 'GCash amount received'}<RequiredMark />
+            <input aria-required="true"
               className={field}
               inputMode="decimal"
               value={amount}

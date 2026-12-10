@@ -9,6 +9,7 @@ import { ThemeProvider } from '../theme/ThemeProvider'
 describe('authentication pages', () => {
   it('retains the borrowing selection when moving between login and registration', () => {
     const loginView=render(<MemoryRouter initialEntries={['/login?catalogTitleId=42']}><ThemeProvider><LoginPage /></ThemeProvider></MemoryRouter>)
+    expect(screen.getByText(/Verify your school email and create a password to activate your account/)).toBeTruthy()
     expect(screen.getByRole('link',{name:'Activate your account'}).getAttribute('href')).toBe('/register?catalogTitleId=42')
     expect(screen.getByRole('link',{name:'Back to browsing'}).getAttribute('href')).toBe('/#catalog')
     loginView.unmount()

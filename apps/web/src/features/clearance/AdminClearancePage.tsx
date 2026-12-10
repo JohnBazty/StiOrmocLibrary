@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import {
-  Button,
+  RequiredMark, Button,
   LumoDialog,
   NoticeBanner,
   PageHeader,
@@ -803,7 +803,7 @@ export function AdminClearancePage() {
                           htmlFor="revocation-reason"
                           className="block text-xs font-semibold text-[var(--sl-text-secondary)]"
                         >
-                          Reason for removing the exception
+                          Reason for removing the exception<RequiredMark />
                         </label>
                         <textarea
                           id="revocation-reason"
@@ -850,7 +850,7 @@ export function AdminClearancePage() {
                           htmlFor="override-reason"
                           className="block text-xs font-semibold text-[var(--sl-text-secondary)]"
                         >
-                          Reason for exception
+                          Reason for exception<RequiredMark />
                         </label>
                         <textarea
                           id="override-reason"

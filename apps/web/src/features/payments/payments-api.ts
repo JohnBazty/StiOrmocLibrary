@@ -8,7 +8,17 @@ export type Payment={paymentId:string;kind:PaymentKind;targetId:number;principal
   demoWallet?:boolean;refundStatus?:string|null;refundedCentavos?:number;refundableCentavos?:number;refundEligible?:boolean;refunds?:import('./money-out-api').MoneyOutRecord[]}
 export type PaymentMethod={channelCode:string;displayName:string;minTotalCentavos:number;maxTotalCentavos:number}
 export type PaymentOptions={enabled:boolean;isSample:boolean;paymentAllowed:boolean;balanceCentavos:number;methods:PaymentMethod[];active:Payment|null;localPreview?:boolean;demoWalletEnabled?:boolean;demoAccounts?:Array<{number:string;pin:string}>}
-export type Transaction={id:string;channel:'Online'|'Onsite';kind:PaymentKind;description:string;reference:string;method:string;status:string;date:string;amountCentavos:number;principalCentavos:number;feeCentavos:number;receiptId:number|null;receiptDeliveryId?:string|null;receiptSentAt?:string|null;hasStaffProofImage?:boolean;payment:Payment|null}
+export type TransactionKind = PaymentKind | 'PrintingRefund'
+export type TransactionStatusFilter = 'all' | 'paid' | 'pending' | 'other'
+export type TransactionSummary = {
+  totalRecords: number
+  paidCount: number
+  paidCentavos: number
+  pendingCount: number
+  pendingCentavos: number
+  returnedCount: number
+}
+export type Transaction={id:string;channel:'Online'|'Onsite';kind:TransactionKind;description:string;reference:string;method:string;status:string;date:string;amountCentavos:number;principalCentavos:number;feeCentavos:number;receiptId:number|null;receiptDeliveryId?:string|null;receiptSentAt?:string|null;hasStaffProofImage?:boolean;payment:Payment|null}
 export type PaymentOperations={checkoutEnabled:boolean;needs_review:number;due_checks:number;review_events:number;pending_events:number;
   runnerStatus:{last_success_at:string;last_error:string|null}|null;events:Array<{event_id:string;payment_id:string|null;event_type:string;state:string;attempts:number;last_error_code:string|null;received_at:string;next_attempt_at:string}>}
 export type PaymentSettlement={provider_reference:string;processing_cost_centavos:string;net_centavos:string;settled_at:string;recorded_at:string}
@@ -51,7 +61,7 @@ const request=paymentRequest
 const base='user/payments'
 export const paymentsApi={
   sync:()=>request<{checked:number;failed:number}>(base+'/sync',{}),
-  transactions:(filters:{channel:string;search:string;page:number})=>request<{items:Transaction[];pagination:{page:number;limit:number;total:number}}>(base+'/transactions?'+new URLSearchParams({...filters,page:String(filters.page)})),
+  transactions:(filters:{channel?:string;status?:TransactionStatusFilter;search:string;page:number})=>request<{items:Transaction[];summary?:TransactionSummary;pagination:{page:number;limit:number;total:number}}>(base+'/transactions?'+new URLSearchParams({...(filters.channel?{channel:filters.channel}:{}),...(filters.status?{status:filters.status}:{}),search:filters.search,page:String(filters.page)})),
   mine:(view:'pending'|'history',page=1)=>request<{enabled:boolean;items:Payment[];pagination:{page:number;limit:number;total:number}}>(base+'?'+new URLSearchParams({view,page:String(page)})),
   options:(kind:PaymentKind,targetId:number)=>request<PaymentOptions>(base+'/options?'+new URLSearchParams({kind,targetId:String(targetId)})),
   quote:(input:{kind:PaymentKind;targetId:number;channelCode:string;amount?:string})=>request<Payment>(base+'/quote',input),

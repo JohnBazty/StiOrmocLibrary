@@ -52,7 +52,7 @@ export function LibraryFundsSummary({
             {paymentMoney(data.collections.cashCollectedCentavos)}
           </strong>
           <p className="mt-2 text-xs text-[var(--sl-text-secondary)]">
-            All counter cash receipts (fines, lost books, printing, and service charges).
+            All counter cash receipts (fines, lost books, and printing).
           </p>
         </article>
 

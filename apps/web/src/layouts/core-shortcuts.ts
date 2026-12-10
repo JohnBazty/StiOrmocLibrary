@@ -19,12 +19,12 @@ export function coreShortcutsFor(role: ShortcutRole, counts: { auditLogs: number
   const desk: CoreShortcut[] = [
     { title: 'Attendance monitoring', subtitle: 'QR entry gate & live headcount', icon: QrCode, path: `${prefix}/attendance`, badge: 'Core' },
     { title: 'Borrow & return counter', subtitle: 'Check out, return & renew books', icon: ArrowLeftRight, path: `${prefix}/circulation`, badge: 'Desk' },
-    { title: 'Book queue & pickups', subtitle: 'Reservations & scheduled pickups', icon: BookMarked, path: `${prefix}/reservations`, badge: counts.queued > 0 ? String(counts.queued) : '' },
+    { title: 'Reservation queue & pickups', subtitle: 'Reservations & scheduled pickups', icon: BookMarked, path: `${prefix}/reservations`, badge: counts.queued > 0 ? String(counts.queued) : '' },
   ]
   if (role === 'staff') return desk
   return [
     ...desk,
-    { title: 'Library setup', subtitle: 'Hours, rules & maintenance', icon: Settings, path: '/librarian/maintenance', badge: '' },
+    { title: 'Library maintenance', subtitle: 'Hours, rules & maintenance', icon: Settings, path: '/librarian/maintenance', badge: '' },
     { title: 'Issue fines', subtitle: 'Record a violation or fine', icon: CircleDollarSign, path: '/librarian/fines?tab=violations&record=1', badge: '' },
     { title: 'Reservation maintenance', subtitle: 'Waitlist, expiry & renewals', icon: CalendarClock, path: '/librarian/maintenance?tab=reservations', badge: '' },
     { title: 'Pickup window', subtitle: 'Days a ready book is held', icon: Clock, path: '/librarian/maintenance?tab=reservations#pickup-window', badge: '' },

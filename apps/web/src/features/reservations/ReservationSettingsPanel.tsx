@@ -1,6 +1,6 @@
 import { Clock, Users } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { catalogInput } from '../catalog/CatalogDetailsPanel'
 import { reservationApi, type ReservationSettingsView } from './reservation-api'
 
@@ -93,9 +93,9 @@ function SettingCard({
   return (
     <SectionCard className={`flex flex-col justify-between space-y-3.5 border-t-[3px] ${topBorder} p-5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${scopeClass}`}>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${scopeClass}`}>
           <Clock size={12} />
-          {scopeBadge} · {unitLabel}
+          {scopeBadge}
         </span>
         {isDirty ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-[#fef9c3] px-2.5 py-0.5 text-[11px] font-semibold text-[#92400e] dark:bg-[#854d0e]/30 dark:text-[#fde047]">
@@ -117,28 +117,44 @@ function SettingCard({
 
       <h2 className="font-display text-lg font-bold text-[var(--sl-text-header)]">{title}</h2>
 
-      <label className="block text-xs font-bold uppercase tracking-wide text-[var(--sl-text-secondary)]" id={anchor}>
-        {label}
-        <input
-          ref={field}
-          type="number"
-          min={min}
-          step={1}
-          placeholder={allowBlank ? 'Blank = never expires (or 1+ days)' : '1 or more days'}
-          className={catalogInput}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${helpId} ${errorId}` : helpId}
-        />
-      </label>
-
-      <p id={helpId} className="text-xs leading-relaxed text-[var(--sl-text-secondary)]">
-        {help}
-      </p>
+      <div>
+        <label htmlFor={`${id}-input`} className="block text-sm font-semibold text-[var(--sl-text-header)]" id={anchor}>
+          {label}{!allowBlank ? <RequiredMark /> : null}
+        </label>
+        <div className="relative mt-1.5">
+          <input aria-required={!allowBlank}
+            id={`${id}-input`}
+            ref={field}
+            type="number"
+            min={min}
+            step={1}
+            placeholder={allowBlank ? 'Leave blank for no expiry' : 'e.g. 2'}
+            className={`${catalogInput} mt-0 pr-16`}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${helpId} ${errorId}` : helpId}
+          />
+          <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sl-text-muted)]">
+            {unitLabel}
+          </span>
+        </div>
+        <p id={helpId} className="mt-2 text-xs leading-relaxed text-[var(--sl-text-secondary)]">
+          {help}
+        </p>
+        <p className="mt-2 rounded-lg border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-3 py-2 text-xs text-[var(--sl-text)]">
+          {allowBlank && value.trim() === ''
+            ? 'What this means: Waiting requests stay in line until a book is returned (never expire).'
+            : Number(value) > 0
+              ? allowBlank
+                ? `What this means: A waiting request automatically cancels after ${Number(value)} ${Number(value) === 1 ? 'day' : 'days'} if no copy becomes available.`
+                : `What this means: Once a reserved book is ready, the borrower has ${Number(value)} ${Number(value) === 1 ? 'day' : 'days'} to pick it up at the desk.`
+              : 'Enter 1 or more days.'}
+        </p>
+      </div>
 
       {error ? (
-        <p id={errorId} role="alert" className="rounded-[10px] bg-[#b42318] p-3 text-xs font-semibold text-white">
+        <p id={errorId} role="alert" className="rounded-[10px] border border-red-500/25 bg-red-500/10 p-3 text-xs font-semibold text-red-700 dark:text-red-300">
           {error}
         </p>
       ) : null}
@@ -158,9 +174,11 @@ function SettingCard({
 export function ReservationSettingsPanel({
   roleTab: controlledRole,
   onRoleTabChange,
+  hideRoleTabs = false,
 }: {
   roleTab?: 'Student' | 'Faculty'
   onRoleTabChange?: (role: 'Student' | 'Faculty') => void
+  hideRoleTabs?: boolean
 } = {}) {
   const [view, setView] = useState<ReservationSettingsView | null>(null)
   const [error, setError] = useState('')
@@ -207,50 +225,52 @@ export function ReservationSettingsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="tablist"
-          aria-label="Borrower policy role"
-          className="inline-flex gap-1 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-1 shadow-[var(--sl-shadow-xs)]"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={roleTab === 'Student'}
-            className={tabClass(roleTab === 'Student', 'Student')}
-            onClick={() => selectRole('Student')}
+      {!hideRoleTabs ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Borrower policy role"
+            className="inline-flex gap-1 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-1 shadow-[var(--sl-shadow-xs)]"
           >
-            <Users size={14} />
-            Student
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={roleTab === 'Faculty'}
-            className={tabClass(roleTab === 'Faculty', 'Faculty')}
-            onClick={() => selectRole('Faculty')}
-          >
-            <Users size={14} />
-            Faculty
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={roleTab === 'Student'}
+              className={tabClass(roleTab === 'Student', 'Student')}
+              onClick={() => selectRole('Student')}
+            >
+              <Users size={14} />
+              Student
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={roleTab === 'Faculty'}
+              className={tabClass(roleTab === 'Faculty', 'Faculty')}
+              onClick={() => selectRole('Faculty')}
+            >
+              <Users size={14} />
+              Faculty
+            </button>
+          </div>
+          <span className="text-xs text-[var(--sl-text-muted)]">
+            Pickup window is shared across all borrowers; waiting-list expiry is configured per role.
+          </span>
         </div>
-        <span className="text-xs text-[var(--sl-text-muted)]">
-          Pickup window is shared across all borrowers; waiting-list expiry is configured per role.
-        </span>
-      </div>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SettingCard
           anchor="pickup-window"
           title="Pickup window"
-          scopeBadge="Shared · Student & Faculty"
+          scopeBadge="Applies to Students & Faculty"
           scopeTone="teal"
-          unitLabel="Starts at 1 day · No max limit"
+          unitLabel="days"
           action="Save pickup window"
           label="Pickup window (days)"
           min={1}
           initial={String(view.pickupWindowDays)}
-          help="How long a book marked ready is held at the desk for the borrower, starting from 1 day with no maximum day limit."
+          help="How long a book marked ready is held at the desk before it is released to the next borrower."
           status={lastChanged(view.pickupWindowChangedBy, view.pickupWindowChangedAt)}
           onSave={async (value) => setView(await reservationApi.saveSettings({ pickupWindowDays: value }))}
         />
@@ -258,15 +278,15 @@ export function ReservationSettingsPanel({
           <SettingCard
             key="student-waiting"
             title="Waiting-list limit"
-            scopeBadge="Student queue expiry"
+            scopeBadge="Student queue expiry (time)"
             scopeTone="blue"
-            unitLabel="Starts at 1 day · No max limit"
+            unitLabel="days"
             action="Save waiting-list limit"
             label="Waiting-list limit (days)"
             min={1}
             allowBlank
             initial={view.waitingExpiryDays === null ? '' : String(view.waitingExpiryDays)}
-            help="How many days a student reservation can wait in queue for a copy before it expires, starting from 1 day with no maximum day limit. Leave it blank so waiting reservations never expire. Any save restarts the count for every waiting reservation."
+            help="How many days a student can stay in line waiting for a borrowed book. Leave blank so waiting requests never expire."
             status={lastChanged(view.waitingExpiryChangedBy, view.waitingExpiryChangedAt)}
             onSave={async (value) => setView(await reservationApi.saveSettings({ waitingExpiryDays: value }))}
           />
@@ -274,15 +294,15 @@ export function ReservationSettingsPanel({
           <SettingCard
             key="faculty-waiting"
             title="Faculty waiting-list limit"
-            scopeBadge="Faculty queue expiry"
+            scopeBadge="Faculty queue expiry (time)"
             scopeTone="indigo"
-            unitLabel="Starts at 1 day · No max limit"
+            unitLabel="days"
             action="Save faculty waiting-list limit"
             label="Faculty waiting-list limit (days)"
             min={1}
             allowBlank
             initial={view.facultyWaitingExpiryDays == null ? '' : String(view.facultyWaitingExpiryDays)}
-            help="How many days a faculty reservation can wait in queue before it expires, starting from 1 day with no maximum day limit. Leave it blank so faculty waiting requests never expire."
+            help="How many days a faculty member can stay in line waiting for a borrowed book. Leave blank so waiting requests never expire."
             status={
               view.facultyWaitingExpiryDays == null
                 ? 'Never expires (default)'

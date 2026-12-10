@@ -40,8 +40,10 @@ async function openForm() {
   fireEvent.click(await screen.findByRole('button', { name: 'Record violation' }))
   await screen.findByRole('form', { name: 'Record a violation' })
 }
-async function fillAndWait(id = 'SYNTHETIC-001') {
-  fireEvent.change(screen.getByLabelText('School ID'), { target: { value: id } })
+async function fillAndWait(id = 'SYNTHETIC-001', category = 'Noise') {
+  fireEvent.change(screen.getByLabelText('Student ID'), { target: { value: id } })
+  if (category) fireEvent.change(screen.getByLabelText('Category'), { target: { value: category } })
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Noise' } })
   fireEvent.change(screen.getByLabelText('What happened?'), { target: { value: 'Synthetic loud conversation' } })
 }
 
@@ -58,7 +60,9 @@ it('shows the steps and the step this record will be once the person and categor
   expect(screen.queryByText(/Warnings already used/)).toBeNull()
   expect(screen.queryByText(/lifetime warning history/)).toBeNull()
   const options = within(screen.getByLabelText('Category')).getAllByRole('option').map(option => option.textContent)
-  expect(options).toEqual(['Noise', 'Eating or food'])
+  expect(options).toEqual(['Select a category', 'Noise', 'Eating or food'])
+  expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('')
+  expect(screen.queryByLabelText(/From the paper log/)).toBeNull()
   expect((screen.getByRole('button', { name: 'Record violation' }) as HTMLButtonElement).disabled).toBe(true)
   await fillAndWait()
   expect(await screen.findByText('Synthetic Student · Student · 1st Year')).toBeTruthy()
@@ -94,16 +98,22 @@ it('at the fine step shows a read-only Amount to pay card and a button that name
   expect(screen.getByRole('button', { name: 'Record fine PHP 50.00' })).toBeTruthy()
 })
 
-it('"From the paper log" asks for a warning-only standing, then saves it tagged as paper log', async () => {
-  const calls = server({ '/standing': ({ url }) => url.includes('paperLog=1') ? standing({ fromPaperLog: true, reviewToken: 'paper-token' }) : standing() })
+it('searches by student name and auto-fills Student ID and profile summary, with no paper-log checkbox', async () => {
+  server({
+    '/violations/people': () => [
+      { schoolId: '02000123456', name: 'Synthetic Student', role: 'Student', program: 'BSIT', yearLevel: '1st Year' },
+    ],
+    '/standing': () => standing({ schoolId: '02000123456', warningsUsed: 0, nextStep: 'First warning' }),
+  })
   await openForm()
-  await fillAndWait()
-  await screen.findByRole('button', { name: 'Record 1st warning' })
-  fireEvent.change(screen.getByLabelText('When (Philippines)'), { target: { value: '2025-06-01T10:00' } })
-  fireEvent.click(screen.getByLabelText(/From the paper log/))
-  fireEvent.click(await screen.findByRole('button', { name: 'Record 1st warning from paper log' }))
-  await screen.findByText('Paper-log warning saved. The person was not notified.')
-  expect(JSON.parse(String(posts(calls)[0].options.body))).toMatchObject({ fromPaperLog: true, reviewToken: 'paper-token' })
+  expect(screen.queryByLabelText(/From the paper log/)).toBeNull()
+  fireEvent.change(screen.getByLabelText('Student name'), { target: { value: 'Synthetic' } })
+  const option = await screen.findByRole('option', { name: /Synthetic Student/ })
+  fireEvent.click(option)
+  expect((screen.getByLabelText('Student ID') as HTMLInputElement).value).toBe('02000123456')
+  expect(screen.getByText('Program: BSIT')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Noise' } })
+  expect(await screen.findByRole('button', { name: 'Record 1st warning' })).toBeTruthy()
 })
 
 it('shows an unknown school ID beside the field and keeps saving disabled', async () => {
@@ -192,23 +202,35 @@ it('shows a person their own warnings left per category without management actio
   expect(fetch.mock.calls.some(call => String(call[0]).includes('/api/v1/fines/violations'))).toBe(true)
 })
 
-it('turns the paper-log box off with the reason beside it when the person cannot take one', async () => {
-  server({ '/standing': () => standing({ paperLogAllowed: false, paperLogReason: 'This person is already at the fine step. Paper-log entries only add earlier warnings.' }) })
-  await openForm()
-  await fillAndWait()
-  const box = await screen.findByLabelText(/From the paper log/)
-  await screen.findByText('This person is already at the fine step. Paper-log entries only add earlier warnings.')
-  expect((box as HTMLInputElement).disabled).toBe(true)
-})
-
-it('records a paper-log entry on the day it was issued, today included', async () => {
-  server()
-  await openForm()
-  await fillAndWait()
-  await screen.findByRole('button', { name: 'Record 1st warning' })
-  fireEvent.click(screen.getByLabelText(/From the paper log/))
-  await waitFor(() => expect(screen.queryByText(/dates before today/)).toBeNull())
-  expect(screen.queryByText('Choose a time no later than now.')).toBeNull()
+it('lets Librarian add a new violation category inline from the last dropdown option', async () => {
+  const onAdded = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.includes('/api/v1/admin/violation-categories') && options?.method === 'POST') {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: { categoryId: 99, name: 'Vandalism', description: '', warningsBeforeFine: 2, fineAmount: 150, isActive: true, sortOrder: 10 },
+        }),
+      }
+    }
+    return { ok: true, json: async () => ({ success: true, data: [] }) }
+  }))
+  render(
+    <ViolationRecordForm
+      categories={['Noise']}
+      canAddCategory
+      onCategoryAdded={onAdded}
+      onSaved={() => undefined}
+      onCancel={() => undefined}
+    />,
+  )
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: '__add_new__' } })
+  fireEvent.change(screen.getByLabelText('New category name'), { target: { value: 'Vandalism' } })
+  fireEvent.change(screen.getByLabelText('Fine amount (PHP)'), { target: { value: '150.00' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add category' }))
+  await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1))
 })
 
 it('never lets an old answer for another person or category enable saving', async () => {
@@ -222,10 +244,11 @@ it('never lets an old answer for another person or category enable saving', asyn
     return { ok: true, json: async () => ({ success: true, data: { items: [], total: 0 } }) }
   }))
   await openForm()
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Noise' } })
   fireEvent.change(screen.getByLabelText('What happened?'), { target: { value: 'Synthetic loud conversation' } })
-  fireEvent.change(screen.getByLabelText('School ID'), { target: { value: 'FIRST-ID' } })
+  fireEvent.change(screen.getByLabelText('Student ID'), { target: { value: 'FIRST-ID' } })
   await waitFor(() => expect(pending.length).toBe(1))
-  fireEvent.change(screen.getByLabelText('School ID'), { target: { value: 'SECOND-ID' } })
+  fireEvent.change(screen.getByLabelText('Student ID'), { target: { value: 'SECOND-ID' } })
   await waitFor(() => expect(pending.length).toBe(2))
   pending[0](standing({ name: 'First Person', schoolId: 'FIRST-ID' }))
   await new Promise(resolve => setTimeout(resolve, 20))
@@ -235,12 +258,14 @@ it('never lets an old answer for another person or category enable saving', asyn
   expect(await screen.findByText('Second Person · Student · 1st Year')).toBeTruthy()
 })
 
-it('follows the categories when they load after the form opened', () => {
+it('keeps Select a category until staff chooses one, and clears if a chosen category disappears', () => {
   const { rerender } = render(<ViolationRecordForm categories={[]} onSaved={() => undefined} onCancel={() => undefined} />)
   rerender(<ViolationRecordForm categories={['Noise', 'Eating or food']} onSaved={() => undefined} onCancel={() => undefined} />)
+  expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('')
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Noise' } })
   expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('Noise')
   rerender(<ViolationRecordForm categories={['Eating or food']} onSaved={() => undefined} onCancel={() => undefined} />)
-  expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('Eating or food')
+  expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('')
 })
 
 it('shows why the category list could not load instead of hiding it', async () => {

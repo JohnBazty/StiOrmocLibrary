@@ -380,7 +380,7 @@ export function DashboardTaskTable({
                             className="inline-flex min-h-8 items-center text-xs font-semibold text-[#0b5ea2] underline dark:text-[#93c5fd]"
                             to="/librarian/reservations"
                           >
-                            Open book queue
+                            Open reservation queue
                           </Link>
                         </>
                       )}

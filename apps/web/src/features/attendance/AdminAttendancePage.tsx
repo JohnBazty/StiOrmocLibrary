@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import {
-  Button,
+  RequiredMark, Button,
   NoticeBanner,
   PageHeader,
   SectionCard,
@@ -78,6 +78,7 @@ export function AdminAttendancePage() {
   const [capacityOpen, setCapacityOpen] = useState(false)
   const [capacityInput, setCapacityInput] = useState('80')
   const [capacityReason, setCapacityReason] = useState('')
+  const [capacityReasonError, setCapacityReasonError] = useState('')
   const [savingCapacity, setSavingCapacity] = useState(false)
 
   const { ask, dialog: confirmSave } = useConfirmSave()
@@ -164,6 +165,11 @@ export function AdminAttendancePage() {
       return
     }
     setCapacityError('')
+    if (capacityReason.trim().length < 3) {
+      setCapacityReasonError('Enter at least 3 characters explaining the capacity change.')
+      return
+    }
+    setCapacityReasonError('')
     ask(`Set the maximum occupancy to ${capacityInput}.`, () => {
       void saveCapacity()
     })
@@ -228,8 +234,8 @@ export function AdminAttendancePage() {
           {capacityError ? <p className="field-error mt-2">{capacityError}</p> : null}
           <div className="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto]">
             <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-              Maximum occupants
-              <input
+              Maximum occupants<RequiredMark />
+              <input aria-required="true"
                 className="sl-input mt-1"
                 type="number"
                 min="1"
@@ -242,11 +248,18 @@ export function AdminAttendancePage() {
               />
             </label>
             <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-              Reason
+              Reason<RequiredMark />
               <input
+                aria-required="true"
+                aria-invalid={Boolean(capacityReasonError)}
+                aria-describedby={capacityReasonError ? 'capacity-reason-error' : undefined}
                 className="sl-input mt-1"
+                maxLength={255}
                 value={capacityReason}
-                onChange={e => setCapacityReason(e.target.value)}
+                onChange={e => {
+                  setCapacityReason(e.target.value)
+                  setCapacityReasonError('')
+                }}
                 placeholder="Example: Updated fire-safety limit"
               />
             </label>
@@ -254,6 +267,7 @@ export function AdminAttendancePage() {
               {savingCapacity ? 'Saving…' : 'Save capacity'}
             </Button>
           </div>
+          {capacityReasonError ? <p id="capacity-reason-error" role="alert" className="field-error mt-2">{capacityReasonError}</p> : null}
         </SectionCard>
       ) : null}
 

@@ -20,7 +20,9 @@ export function createEnrollmentRouter(service=enrollmentService, role: 'Student
   router.post('/semesters',run((req,actor)=>service.saveSemester(actor,req.body)))
   router.post('/semesters/:id/start',run((req,actor)=>service.start(actor,req.params.id)))
   router.post('/semesters/:id/end',run((req,actor)=>service.end(actor,req.params.id)))
-  router.get('/semesters/:id/roster',run((req,actor)=>service.roster(actor,req.params.id,req.query.page,req.query.q)))
+  router.get('/semesters/:id/roster',run((req,actor)=>service.roster(actor,req.params.id,req.query.page,req.query.q,{
+    program:req.query.program,yearLevel:req.query.year_level,accountStatus:req.query.account_status,sort:req.query.sort,
+  })))
   router.post('/semesters/:id/roster/preview',upload.single('roster'),run((req,actor)=>{
     if(!req.file)throw new HttpError(422,'ENROLLMENT_FILE_REQUIRED','Choose a CSV or Excel roster.')
     return service.preview(actor,req.params.id,req.file,req.body)

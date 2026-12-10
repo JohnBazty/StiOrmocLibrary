@@ -131,7 +131,7 @@ export async function saveManagedShelf(value: unknown, body: Record<string, unkn
     await requireLibraryActor(connection, actor, 'library.manage')
     const old = locationId ? (await rows(connection, 'SELECT * FROM catalog_locations WHERE location_id=? FOR UPDATE', [locationId]))[0] : null
     if (locationId && (!old || Number(old.row_version) !== Number(body.version))) throw new HttpError(409, 'SHELF_VERSION_CONFLICT', 'This shelf changed. Refresh before editing it again.')
-    if ((await rows(connection, 'SELECT location_id FROM catalog_locations WHERE LOWER(name)=LOWER(?) AND location_id<>? LIMIT 1', [configuration.label, locationId ?? 0])).length) throw invalid('A shelf with this name already exists.', 'SHELF_EXISTS')
+    if ((await rows(connection, "SELECT location_id FROM catalog_locations WHERE REGEXP_REPLACE(LOWER(TRIM(name)), '\\s+', ' ', 'g')=LOWER(?) AND location_id<>? LIMIT 1", [configuration.label, locationId ?? 0])).length) throw invalid('A shelf with this name already exists.', 'SHELF_EXISTS')
     if (old) {
       if (old.name !== configuration.label && (await rows(connection, 'SELECT 1 FROM physical_copies WHERE shelf_location=? UNION SELECT 1 FROM research_inventory WHERE shelf_location=? UNION SELECT 1 FROM categories WHERE shelf_location=? LIMIT 1', [old.name, old.name, old.name])).length) throw invalid('This location is used by existing holdings. Create a new location and relocate copies before renaming it.')
       const occupied = await rows(connection, `SELECT shelf_column,shelf_row,COUNT(*) AS used FROM (${occupancy}) occupied WHERE shelf_location=? GROUP BY shelf_column,shelf_row`, [old.name])

@@ -127,6 +127,24 @@ describe('STI Vaadin Lumo UI primitives', () => {
     expect(screen.getByText('Enter the 13-digit reference number.').id).toBe('gcash-ref-error')
   })
 
+  it('shows a decorative required marker only on required field labels', () => {
+    const { container } = render(
+      <>
+        <FormField id="book-title" label="Book title" required>
+          <input id="book-title" required />
+        </FormField>
+        <FormField id="book-note" label="Note">
+          <textarea id="book-note" />
+        </FormField>
+      </>,
+    )
+
+    const title = screen.getByRole('textbox', { name: 'Book title' }) as HTMLInputElement
+    expect(title.required).toBe(true)
+    expect(title.labels?.[0]?.querySelector('.sl-required-mark')?.getAttribute('aria-hidden')).toBe('true')
+    expect(container.querySelectorAll('.sl-required-mark')).toHaveLength(1)
+  })
+
   it('closes LumoDialog on Escape when not busy', () => {
     const close = vi.fn()
     render(

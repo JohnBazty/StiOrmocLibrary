@@ -15,16 +15,16 @@ afterEach(cleanup)
 
 it('keeps the existing request mounted while returning from another tab and after refresh failure',async()=>{
   renderPage()
-  const link=await screen.findByRole('link',{name:'View transaction'})
+  const link=await screen.findByRole('link',{name:'View payment record'})
   let reject!: (cause:Error)=>void
   api.mine.mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail}))
   fireEvent.focus(window)
   await waitFor(()=>expect(api.mine).toHaveBeenCalledTimes(2))
-  expect(screen.getByRole('link',{name:'View transaction'})).toBe(link)
+  expect(screen.getByRole('link',{name:'View payment record'})).toBe(link)
   expect(screen.queryByText('Loading requests…')).toBeNull()
   reject(new Error('Updates are temporarily unavailable.'))
   await screen.findByText('Updates are temporarily unavailable.')
-  expect(screen.getByRole('link',{name:'View transaction'})).toBe(link)
+  expect(screen.getByRole('link',{name:'View payment record'})).toBe(link)
 })
 
 function renderPage(){return render(<MemoryRouter><StudentPrintingPage/></MemoryRouter>)}
@@ -47,23 +47,22 @@ it('uses configured future paper sizes and keeps the draft when a selected size 
   expect((screen.getByRole('button',{name:'Submit print request'}) as HTMLButtonElement).disabled).toBe(true)
 })
 
-it('links to combined Transactions without loading duplicate receipt lists',async()=>{
+it('links to combined Payment records without loading duplicate receipt lists',async()=>{
   renderPage()
-  expect(await screen.findByRole('link',{name:'Transactions'})).toBeTruthy()
-  expect(screen.queryByText('Payment records')).toBeNull()
+  expect(await screen.findByRole('link',{name:'Payment records'})).toBeTruthy()
   expect(api.receipts).not.toHaveBeenCalled()
 })
 
-it('links a paid job to its transaction reference',async()=>{
+it('links a paid job to its payment record reference',async()=>{
   renderPage()
-  const link=await screen.findByRole('link',{name:'View transaction'})
+  const link=await screen.findByRole('link',{name:'View payment record'})
   expect(link.getAttribute('href')).toBe('/student/transactions?search=PR-20260923-000021')
 })
 
 it('reads pages automatically and requotes when copies change', async () => {
   api.quote.mockImplementation(async(form:FormData)=>({page_count:12,total_sheets:12*Number(form.get('number_of_copies')),calculated_cost:36*Number(form.get('number_of_copies')),document_sha256:'abc',printable_file_name:'course.pdf'}))
   renderPage()
-  await screen.findByRole('link',{name:'View transaction'})
+  await screen.findByRole('link',{name:'View payment record'})
   const copies = screen.getByLabelText('Copies') as HTMLInputElement
   fireEvent.change(screen.getByLabelText('Print document'), { target: { files: [new File(['%PDF-test'],'course.pdf',{type:'application/pdf'})] } })
   await waitFor(()=>expect(screen.getByLabelText('Pages in document').textContent).toBe('12'))
@@ -150,4 +149,35 @@ it('offers Request refund on a paid pending print request',async()=>{
  const button=await screen.findByRole('button',{name:'Request refund'})
  fireEvent.click(button)
  expect(await screen.findByRole('dialog',{name:'Request a printing refund'})).toBeTruthy()
+})
+
+it('paginates My print requests at 3 per page with Next and Previous controls',async()=>{
+ api.mine.mockResolvedValue(
+  Array.from({length:5},(_,i)=>({
+   request_id:100+i,
+   file_name:`doc-${i+1}.pdf`,
+   number_of_copies:1,
+   print_type:'Monochrome',
+   paper_size:'A4',
+   page_count:2,
+   total_sheets:2,
+   calculated_cost:4,
+   payment_status:'Paid',
+   job_status:'Completed',
+   created_at:'2026-09-23T09:00:00+08:00',
+  })),
+ )
+ renderPage()
+ expect((await screen.findAllByText('doc-1.pdf')).length).toBeGreaterThan(0)
+ expect(screen.getAllByText('doc-3.pdf').length).toBeGreaterThan(0)
+ expect(screen.queryByText('doc-4.pdf')).toBeNull()
+ expect(screen.getByText('Showing 1–3 of 5')).toBeTruthy()
+ expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+ fireEvent.click(screen.getByRole('button',{name:'Next'}))
+ expect(screen.getAllByText('doc-4.pdf').length).toBeGreaterThan(0)
+ expect(screen.getAllByText('doc-5.pdf').length).toBeGreaterThan(0)
+ expect(screen.queryByText('doc-1.pdf')).toBeNull()
+ expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+ fireEvent.click(screen.getByRole('button',{name:'Previous'}))
+ expect(screen.getAllByText('doc-1.pdf').length).toBeGreaterThan(0)
 })

@@ -115,3 +115,49 @@ it('shows a single Browse by category strip, syncs active nav to hash, and clear
  fireEvent.click(screen.getByRole('button',{name:'Clear search'}))
  expect((input as HTMLInputElement).value).toBe('')
 })
+
+it('supports switching to Research & thesis, toggling the APA guide, and generating APA citations in research details without borrow actions', async () => {
+ const paper = {
+  ...book,
+  id: 43,
+  title: 'SmartLib Research',
+  kind: 'Research/Thesis',
+  coverImagePath: null,
+  author: 'A. Student, B. Student',
+  department: 'BSIT · Year 4',
+  adviser: 'Dr. Adviser',
+  researchCode: 'R-43',
+  shelfLocation: 'Reference Section',
+  accessStatus: 'Available' as const,
+  abstract: 'This is the complete research abstract.',
+  keywords: 'library, automation',
+  publicationYear: 2026,
+  copyCount: 0,
+  copies: [],
+ }
+ vi.mocked(enhancedCatalog.options).mockResolvedValue({categories:[],programs:[],courses:[],types:[],locations:[]} as never)
+ vi.mocked(enhancedCatalog.search).mockResolvedValue({items:[paper],pagination:{total:1,page:1,limit:24}} as never)
+ vi.mocked(enhancedCatalog.detail).mockResolvedValue(paper as never)
+
+ render(<MemoryRouter initialEntries={['/student/library']}><ThemeProvider><PublicCatalogPage embedded/></ThemeProvider></MemoryRouter>)
+ await screen.findByRole('heading',{name:'SmartLib Research'})
+
+ fireEvent.click(screen.getByRole('button',{name:'Research & thesis'}))
+ await waitFor(()=>expect(vi.mocked(enhancedCatalog.search).mock.lastCall?.[0].get('kind')).toBe('Research/Thesis'))
+ expect(screen.getByText(/Shelf: Reference Section/)).toBeTruthy()
+ expect(screen.queryByRole('button',{name:/borrow/i})).toBeNull()
+
+ fireEvent.click(screen.getByRole('button',{name:'APA reference guide'}))
+ expect(screen.getByText(/Unpublished undergraduate thesis, Department/)).toBeTruthy()
+
+ fireEvent.click(screen.getByRole('button',{name:'View details'}))
+ expect(await screen.findByText('This is the complete research abstract.')).toBeTruthy()
+ expect(screen.getByText('Dr. Adviser')).toBeTruthy()
+ expect(screen.getByText('library, automation')).toBeTruthy()
+ expect(screen.queryByText('ISBN')).toBeNull()
+
+ expect(screen.queryByRole('button',{name:'Generate APA reference'})).toBeNull()
+ const apaField = screen.getByLabelText('APA 7th Edition reference') as HTMLTextAreaElement
+ expect(apaField.value).toContain('A. Student, B. Student. (2026). *SmartLib Research* [Unpublished undergraduate thesis, BSIT · Year 4]. STI College Ormoc.')
+ expect(screen.getByRole('button',{name:'Copy to clipboard'})).toBeTruthy()
+})

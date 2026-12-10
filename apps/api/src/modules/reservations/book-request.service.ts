@@ -145,11 +145,11 @@ export async function allocateWaitingRequests(q: PoolConnection,titleId:number,n
   return assigned
 }
 
-export async function releaseBookRequest(q: PoolConnection,r:RowDataPacket,status:'cancelled'|'expired',actor:number|null,now:Date) {
+export async function releaseBookRequest(q: PoolConnection,r:RowDataPacket,status:'cancelled'|'expired',actor:number|null,now:Date,reason?:string) {
   if(!['pending','approved','ready_for_pickup'].includes(String(r.reservation_status))) return false
   // Keep the assignment and fixed deadline as history; terminal states no longer own the copy.
   await q.execute('UPDATE reservations SET reservation_status=?,last_skip_reason=NULL,last_skipped_at=NULL,updated_at=NOW() WHERE reservation_id=?',[status,r.reservation_id])
-  await cancelPendingCounterClaim(q,Number(r.reservation_id),actor,status==='expired'?(r.request_kind==='CartHandover'?'Cart handover expired at closing.':r.assigned_physical_copy_id?'Pickup deadline expired.':'Waiting-list limit passed.'):'Book request cancelled.')
+  await cancelPendingCounterClaim(q,Number(r.reservation_id),actor,status==='expired'?(r.request_kind==='CartHandover'?'Cart handover expired at closing.':r.assigned_physical_copy_id?'Pickup deadline expired.':'Waiting-list limit passed.'):(reason?.trim()||'Book request cancelled.'))
   if(r.assigned_physical_copy_id) {
     await q.execute(`UPDATE physical_copies SET availability_status=CASE WHEN lifecycle_status='Active' AND condition_status NOT IN ('Lost','Damaged','For Repair') THEN 'Available' ELSE 'Unavailable' END,
       row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=? AND availability_status='Reserved'`,[r.assigned_physical_copy_id])
@@ -158,7 +158,7 @@ export async function releaseBookRequest(q: PoolConnection,r:RowDataPacket,statu
   }
   await q.execute(`UPDATE reservations SET queue_position=queue_position-1,updated_at=NOW()
     WHERE book_title_id=? AND request_kind='Reservation' AND reservation_status IN ${active} AND queue_position>? AND ?='Reservation'`,[r.book_title_id,r.queue_position,r.request_kind])
-  await recordRequestEvent(q,Number(r.reservation_id),status,now)
+  await recordRequestEvent(q,Number(r.reservation_id),status,now,undefined,reason)
   await allocateWaitingRequests(q,Number(r.book_title_id),now)
   return true
 }
@@ -294,8 +294,8 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
   function result(r:RowDataPacket|Record<string,any>) {
     const state=requestEventStatus(String(r.reservation_status),Boolean(r.assigned_physical_copy_id))
     return {reservationId:Number(r.reservation_id),userId:Number(r.user_id),materialId:Number(r.material_id),
-      requestKind:r.request_kind,queuePosition:r.request_kind==='CartHandover'?null:Number(r.queue_position),status:String(r.reservation_status),requestStatus:state,statusLabel:r.request_kind==='CartHandover'&&state==='preparing'?'Awaiting handover':requestLabels[state],
-      pickupDeadline:r.deadline??null,replayed:r.replayed??false,instructions:r.request_kind==='CartHandover'&&state==='preparing'?'Bring these books to the library desk. Staff will confirm handover before your loan starts.':requestInstructions(state,r.deadline?new Date(r.deadline):null)}
+      requestKind:r.request_kind,queuePosition:r.request_kind==='CartHandover'?null:Number(r.queue_position),status:String(r.reservation_status),requestStatus:state,statusLabel:requestLabels[state],
+      pickupDeadline:r.deadline??null,replayed:r.replayed??false,instructions:r.request_kind==='CartHandover'&&state==='preparing'?'Your borrow request was received. Wait for library staff to mark your book ready for pickup before going to the counter.':requestInstructions(state,r.deadline?new Date(r.deadline):null)}
   }
   return {
     async createForAccount(accountId:unknown,body:unknown) {
@@ -338,27 +338,29 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
         return {requestGroupId:key,status:'pending_claim',instructions:'Sent to the library desk. Bring the selected books to staff for handover. Your loan starts only when staff confirm.',items}
       })
     },
-    async cancel(accountId:unknown,id:unknown,staff=false) {
+    async cancel(accountId:unknown,id:unknown,staff=false,reason?:string) {
       return transaction(async q=> {
         const userId=await linkedUser(q,positiveId(accountId,'accountId'),staff)
         const r=await requestRow(q,positiveId(id,'reservationId'))
         if(!staff && Number(r.user_id)!==userId) throw new HttpError(404,'RESERVATION_NOT_FOUND','The book request does not exist.')
         if(r.reservation_status==='cancelled') return result(r)
         if(!['pending','approved','ready_for_pickup'].includes(r.reservation_status)) throw fail('RESERVATION_CANCELLATION_INVALID','Only an active request can be cancelled.')
-        await releaseBookRequest(q,r,'cancelled',userId,clock())
+        await releaseBookRequest(q,r,'cancelled',userId,clock(),reason)
         return result(await requestRow(q,Number(r.reservation_id)))
       })
     },
     async adjustStatus(accountId:unknown,id:unknown,body:unknown) {
       const input=object(body)
-      if(input.status==='cancelled') return this.cancel(accountId,id,true)
+      if(input.status==='cancelled') {
+        const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 500) : ''
+        return this.cancel(accountId,id,true,reason || undefined)
+      }
       if(!['approved','ready_for_pickup'].includes(String(input.status))) throw fail('RESERVATION_STATUS_INVALID','Choose Mark ready or Cancel request.')
       if(input.pickupDeadline) throw fail('PICKUP_DEADLINE_FIXED',`Pickup deadlines are fixed at ${dayCount((await readReservationSettings(database)).pickupWindowDays)} from Mark ready.`)
       return transaction(async q=> {
         await linkedUser(q,positiveId(accountId,'accountId'),true)
         let r=await requestRow(q,positiveId(id,'reservationId'))
         const scheduledDeadline=await requireScheduledPickup(q,r,clock())
-        if(r.request_kind==='CartHandover') throw fail('CART_HANDOVER_USE_DESK','This cart is awaiting handover. Open Borrow & return and choose Start checkout.')
         if(r.reservation_status==='ready_for_pickup') return {...result(r),replayed:true}
         if(!['pending','approved'].includes(r.reservation_status)) throw fail('RESERVATION_TRANSITION_INVALID','This request can no longer be prepared.')
         const [conflictingLoans] = await q.execute<RowDataPacket[]>(`SELECT bt.transaction_id FROM borrow_transactions bt

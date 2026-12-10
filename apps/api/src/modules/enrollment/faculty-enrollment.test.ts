@@ -59,11 +59,12 @@ test('Faculty form export recognizes explicit institutional columns and ignores 
  assert.equal(result.errors,0);assert.equal(result.rows[0].data.email,'faculty-fixture@ormoc.sti.edu.ph');assert.equal(result.rows[0].data.program,'GE Department');assert.equal(result.rows[0].data.name,'Synthetic Faculty')
 })
 test('Faculty placeholders and malformed institutional emails require correction instead of inventing identities',async()=>{
- const file={originalname:'faculty.csv',buffer:Buffer.from('Faculty ID,Name,Department,School email\nN/A,Synthetic One,GE,N/A\nNA,Synthetic Two,GE,sti.edu\nNONE,Synthetic Three,IT,wrong@ormoc.sti.edu\nFAC-004,Synthetic Four,GE,')}
+ const file={originalname:'faculty.csv',buffer:Buffer.from('Faculty ID,Name,Department,School email\nN/A,Synthetic One,GE,N/A\nNA,Synthetic Two,GE,sti.edu\nNONE,Synthetic Three,IT,wrong@gmail.com\nFAC-004,Synthetic Four,GE,\nFAC-005,Synthetic Five,IT,faculty.five@ormoc.sti.edu')}
  const result=await parseEnrollmentFile(file,{listedEnrolled:true,academicYear:'2026-2027',termName:'1st Semester',role:'Faculty'})
  assert.ok(result.rows.slice(0,3).every(row=>row.errors.some(error=>/ID/.test(error))))
  assert.ok(result.rows[1].errors.some(error=>/email/.test(error)));assert.ok(result.rows[2].errors.some(error=>/email/.test(error)))
  assert.equal(result.rows[3].errors.length,0);assert.ok(result.rows[3].warnings.length)
+ assert.equal(result.rows[4].errors.length,0);assert.equal(result.rows[4].warnings.length,0)
 })
 
 test('Faculty XLSX form ignores timestamp cells and rejects numeric IDs that could lose leading zeros',async()=>{

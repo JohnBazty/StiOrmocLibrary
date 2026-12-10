@@ -12,7 +12,7 @@ type Status = typeof statuses[number]
 const notRegistered = 'Not registered'
 const unregisteredStudents = `FROM (${currentRosterSql}) r
   WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.school_id=r.school_id)`
-export type UserFilters = { q: string; role: string; program: string; clearance: string; status: string; page: number; limit: number }
+export type UserFilters = { q: string; role: string; program: string; yearLevel: string; clearance: string; status: string; sort: string; page: number; limit: number }
 
 function id(value: unknown) {
   const number = Number(value)
@@ -29,7 +29,10 @@ export function parseUserFilters(q: Record<string, unknown>): UserFilters {
   if (status && status !== 'Inactive' && status !== notRegistered && !statuses.includes(status as Status)) throw new HttpError(422, 'USER_STATUS_INVALID', 'Choose a valid account status.')
   const page = Number(q.page), limit = Number(q.limit)
   return { q: String(q.q ?? '').trim().slice(0, 150), role: String(q.role ?? '').trim().slice(0, 30),
-    program: String(q.program ?? '').trim().slice(0, 150), clearance: String(q.clearance ?? '').trim().slice(0, 30), status,
+    program: String(q.program ?? '').trim().slice(0, 150),
+    yearLevel: String(q.year_level ?? q.yearLevel ?? '').trim().slice(0, 50),
+    clearance: String(q.clearance ?? '').trim().slice(0, 30), status,
+    sort: String(q.sort ?? '').trim().slice(0, 30),
     page: Number.isFinite(page) ? Math.max(1, Math.min(100000, Math.trunc(page))) : 1,
     limit: Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 25 }
 }
@@ -103,6 +106,7 @@ export class UsersRepository {
     if (f.q) { const q = `%${f.q}%`; clauses.push("(a.school_id ILIKE ? OR CONCAT_WS(' ',sp.first_name,sp.last_name) ILIKE ? OR u.full_name ILIKE ? OR u.email ILIKE ?)"); values.push(q, q, q, q) }
     if (f.role) { clauses.push('a.role=?'); values.push(f.role) }
     if (f.program) { clauses.push("COALESCE(sp.program_strand,u.course_or_strand,'')=?"); values.push(f.program) }
+    if (f.yearLevel) { clauses.push("LOWER(COALESCE(sp.year_grade_level,u.section,''))=LOWER(?)"); values.push(f.yearLevel) }
     if (f.clearance) { clauses.push("COALESCE(cs.standing_status,'Cleared')=?"); values.push(f.clearance) }
     return { sql: clauses.join(' AND '), values }
   }
@@ -134,11 +138,20 @@ export class UsersRepository {
     return rows.map(row => row.program)
   }
   private async rosterDirectory(filters: UserFilters) {
-    const { q, program, role, clearance, page, limit } = filters
+    const { q, program, yearLevel, role, clearance, sort, page, limit } = filters
     const pagination = { page, limit, total: 0, total_pages: 0 }
     if (clearance || (role && role !== 'Student')) return { rows: [], pagination }
     const semesterId = await this.latestImportedSemester()
     if (semesterId === null) return { rows: [], pagination }
+    const orderBy: Record<string, string> = {
+      name_asc: 'full_name ASC, school_id ASC',
+      name_desc: 'full_name DESC, school_id ASC',
+      id_asc: 'school_id ASC',
+      id_desc: 'school_id DESC',
+      year_asc: "COALESCE(year_or_unit,'') ASC, full_name ASC",
+      year_desc: "COALESCE(year_or_unit,'') DESC, full_name ASC",
+    }
+    const orderSql = orderBy[sort] ?? orderBy.name_asc
     const [results] = await this.pool.execute<RowDataPacket[]>(`WITH matches AS (
       SELECT NULL AS id, r.school_id, 'Student' AS role, 'Not registered' AS account_status,
         r.student_name AS full_name, COALESCE(r.school_email,'—') AS email,
@@ -146,25 +159,35 @@ export class UsersRepository {
       ${unregisteredStudents}
         AND STRPOS(LOWER(CONCAT_WS(' ',r.school_id,r.student_name,r.school_email)),LOWER(?))>0
         AND (?='' OR r.program=?)
+        AND (?='' OR LOWER(COALESCE(r.year_level,''))=LOWER(?))
     ), visible AS (
-      SELECT * FROM matches ORDER BY full_name,school_id LIMIT ? OFFSET ?
+      SELECT * FROM matches ORDER BY ${orderSql} LIMIT ? OFFSET ?
     )
     SELECT (SELECT COUNT(*) FROM matches) AS total,
-      COALESCE(json_agg(visible ORDER BY full_name,school_id),'[]'::json) AS rows FROM visible`,
-    [semesterId, q, program, program, limit, (page - 1) * limit])
+      COALESCE(json_agg(visible ORDER BY ${orderSql}),'[]'::json) AS rows FROM visible`,
+    [semesterId, q, program, program, yearLevel, yearLevel, limit, (page - 1) * limit])
     const total = Number(results[0]?.total ?? 0)
     return { rows: results[0]?.rows ?? [], pagination: { ...pagination, total, total_pages: Math.ceil(total / limit) } }
   }
   async directory(filters: UserFilters) {
     if (filters.status === notRegistered) return this.rosterDirectory(filters)
     const where = this.where(filters), offset = (filters.page - 1) * filters.limit
+    const orderBy: Record<string, string> = {
+      name_asc: 'full_name ASC, a.school_id ASC',
+      name_desc: 'full_name DESC, a.school_id ASC',
+      id_asc: 'a.school_id ASC',
+      id_desc: 'a.school_id DESC',
+      year_asc: 'year_or_unit ASC, full_name ASC',
+      year_desc: 'year_or_unit DESC, full_name ASC',
+    }
+    const orderSql = orderBy[filters.sort] ?? orderBy.name_asc
     const [counts] = await this.pool.execute<RowDataPacket[]>(`SELECT COUNT(*) total ${this.base()} WHERE ${where.sql}`, where.values)
     const [rows] = await this.pool.execute<RowDataPacket[]>(
       `SELECT a.account_id id,a.school_id,a.role,a.account_status,
               COALESCE(NULLIF(CONCAT_WS(' ',sp.first_name,sp.last_name),''),u.full_name,a.school_id) full_name,
               COALESCE(u.email,'—') email,COALESCE(sp.program_strand,u.course_or_strand,'—') program,
               COALESCE(sp.year_grade_level,u.section,'—') year_or_unit,COALESCE(cs.standing_status,'Cleared') clearance_status
-         ${this.base()} WHERE ${where.sql} ORDER BY full_name,a.school_id LIMIT ${filters.limit} OFFSET ${offset}`, where.values)
+         ${this.base()} WHERE ${where.sql} ORDER BY ${orderSql} LIMIT ${filters.limit} OFFSET ${offset}`, where.values)
     const total = Number(counts[0]?.total ?? 0)
     return { rows, pagination: { page: filters.page, limit: filters.limit, total, total_pages: Math.ceil(total / filters.limit) } }
   }

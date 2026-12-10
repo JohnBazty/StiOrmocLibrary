@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
-import { cn } from '../../components/ui'
+import { RequiredMark, cn } from '../../components/ui'
 import { extractGcashReference, formatGcashReference, gcashApi, type GcashReferenceCheck } from './payments-api'
 
 export type GcashReferenceStatus = 'idle' | 'checking' | 'available' | 'duplicate' | 'invalid'
@@ -34,7 +34,6 @@ export function GcashReferenceInput({
   const [touched, setTouched] = useState(false)
   const [status, setStatus] = useState<GcashReferenceStatus>('idle')
   const [checkMessage, setCheckMessage] = useState('')
-  const requestSeq = useRef(0)
 
   const clean = value.replace(/\D/g, '').slice(0, 13)
   const formatted = formatGcashReference(clean)
@@ -53,7 +52,7 @@ export function GcashReferenceInput({
       return
     }
 
-    const seq = ++requestSeq.current
+    let active = true
     setStatus('checking')
     setCheckMessage('Checking reference number…')
 
@@ -61,7 +60,7 @@ export function GcashReferenceInput({
       const checker = checkReference ?? ((ref: string) => gcashApi.checkReference(ref, scope))
       void checker(clean)
         .then(result => {
-          if (seq !== requestSeq.current) return
+          if (!active) return
           if (result.available) {
             setStatus('available')
             setCheckMessage(result.message || 'Reference number is available.')
@@ -71,14 +70,17 @@ export function GcashReferenceInput({
           }
         })
         .catch(() => {
-          if (seq !== requestSeq.current) return
+          if (!active) return
           // Do not block typing if network check fails; server enforces uniqueness on submit.
           setStatus('idle')
           setCheckMessage('')
         })
     }, 250)
 
-    return () => clearTimeout(timer)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
   }, [clean, scope, checkReference, touched])
 
   const inlineError = externalError || (status === 'duplicate' ? checkMessage : '') || incompleteError
@@ -93,7 +95,7 @@ export function GcashReferenceInput({
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={inputId} className="text-[13px] font-semibold text-[var(--sl-text)]">
-          {label} <span className="text-[#b42318]" aria-hidden="true">*</span>
+          {label}<RequiredMark />
         </label>
         <span
           className={cn(
@@ -109,7 +111,7 @@ export function GcashReferenceInput({
         </span>
       </div>
 
-      <input
+      <input aria-required="true"
         id={inputId}
         type="text"
         inputMode="numeric"

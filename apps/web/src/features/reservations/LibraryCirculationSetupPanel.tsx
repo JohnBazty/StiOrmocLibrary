@@ -3,6 +3,7 @@ import {
   BookOpenCheck,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Search,
   ShieldCheck,
   Users,
@@ -10,7 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, SectionCard, StatCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard, StatCard, StatusBadge } from '../../components/ui'
 import { borrowingPoliciesApi } from '../borrowing-policies/borrowing-policies-api'
 import type { BorrowingPolicyVersion, PublishBorrowingPolicyInput } from '../borrowing-policies/types'
 import { circulationApi } from '../circulation/circulation-api'
@@ -57,9 +58,9 @@ function draftFromPolicy(version: BorrowingPolicyVersion | null): PublishBorrowi
     borrowingDays: version?.borrowingDays ?? 1,
     dueTimeCutoff: (version?.dueTimeCutoff ?? '08:59:00').slice(0, 5),
     maxRenewals: version?.maxRenewals ?? 1,
-    renewalExtensionDays: version?.renewalExtensionDays ?? 1,
+    renewalExtensionDays: 1,
     facultyMaxRenewals: version?.facultyMaxRenewals ?? null,
-    facultyRenewalExtensionDays: version?.facultyRenewalExtensionDays ?? null,
+    facultyRenewalExtensionDays: null,
     studentMaxActiveReservations: version?.studentMaxActiveReservations ?? 2,
     facultyMaxActiveReservations: version?.facultyMaxActiveReservations ?? null,
     blockRenewalIfOverdue: version?.blockRenewalIfOverdue ?? true,
@@ -99,6 +100,7 @@ export function LibraryCirculationSetupPanel() {
   const [renewBusy, setRenewBusy] = useState(false)
   const [renewError, setRenewError] = useState('')
   const [renewNotice, setRenewNotice] = useState('')
+  const [deskOpen, setDeskOpen] = useState(false)
 
   const loadPolicyAndLoans = useCallback(async () => {
     setPolicyBusy(true)
@@ -225,6 +227,8 @@ export function LibraryCirculationSetupPanel() {
       const cutoff = draft.dueTimeCutoff.length === 5 ? `${draft.dueTimeCutoff}:00` : draft.dueTimeCutoff
       const created = await borrowingPoliciesApi.publish({
         ...draft,
+        renewalExtensionDays: 1,
+        facultyRenewalExtensionDays: null,
         dueTimeCutoff: cutoff,
         changeReason: draft.changeReason.trim(),
       })
@@ -298,9 +302,68 @@ export function LibraryCirculationSetupPanel() {
   const isFacultyTab = policyRoleTab === 'Faculty'
   const reasonLen = draft.changeReason.trim().length
   const overdueLoansCount = loans.filter((l) => l.status === 'Overdue').length
+  const activeSummaryText = isFacultyTab
+    ? `Faculty can hold ${
+        activePolicy?.facultyMaxActiveReservations == null
+          ? 'unlimited waitlist requests'
+          : `up to ${formatRequests(activePolicy.facultyMaxActiveReservations)}`
+      } and get ${formatRenewalAllowance(
+        activePolicy?.facultyMaxRenewals ?? null,
+        activePolicy?.facultyRenewalExtensionDays ?? activePolicy?.renewalExtensionDays ?? 1,
+      ).toLowerCase()} per borrowed book.`
+    : `Students can hold up to ${formatRequests(activePolicy?.studentMaxActiveReservations ?? 2)} and get ${formatRenewalAllowance(
+        activePolicy?.maxRenewals ?? 1,
+        activePolicy?.renewalExtensionDays ?? 1,
+      ).toLowerCase()} per borrowed book.`
 
   return (
     <div className="space-y-6 text-[var(--sl-text)]">
+      {/* Unified Role Switcher + Plain-English Summary */}
+      <SectionCard className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="tablist"
+              aria-label="Borrower policy role"
+              className="inline-flex gap-1 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-1"
+            >
+              {(['Student', 'Faculty'] as const).map((role) => {
+                const active = policyRoleTab === role
+                return (
+                  <button
+                    key={role}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setPolicyRoleTab(role)}
+                    className={`inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-2 text-sm font-semibold transition ${
+                      active
+                        ? role === 'Faculty'
+                          ? 'bg-[#4f46e5] text-white shadow-xs'
+                          : 'bg-[#0b5ea2] text-white shadow-xs'
+                        : 'text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-elevated)]'
+                    }`}
+                  >
+                    <Users size={14} />
+                    {role}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs text-[var(--sl-text-secondary)]">
+              <strong className="text-[var(--sl-text-header)]">Current {policyRoleTab.toLowerCase()} rule:</strong>{' '}
+              {activeSummaryText}
+            </p>
+          </div>
+          <RefreshButton
+            label="Refresh policy"
+            onRefresh={() => loadPolicyAndLoans()}
+            variant="secondary"
+            disabled={policyBusy}
+          />
+        </div>
+      </SectionCard>
+
       {/* Top Role-Aware KPI Summary Strip */}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
@@ -338,22 +401,26 @@ export function LibraryCirculationSetupPanel() {
           icon={CalendarClock}
           tone="green"
         />
-        <div
-          onClick={() => document.getElementById('student-renewal-desk')?.scrollIntoView?.({ behavior: 'smooth' })}
-          className="cursor-pointer rounded-[10px] transition-transform hover:-translate-y-0.5"
+        <button
+          type="button"
+          onClick={() => {
+            setDeskOpen(true)
+            setTimeout(() => document.getElementById('student-renewal-desk')?.scrollIntoView?.({ behavior: 'smooth' }), 50)
+          }}
+          className="w-full cursor-pointer rounded-[10px] text-left transition-transform hover:-translate-y-0.5"
         >
           <StatCard
             label="Active borrowed books"
             value={String(loans.length)}
             note={
               overdueLoansCount > 0
-                ? `${overdueLoansCount} overdue · Click to jump to renewal desk ↓`
-                : 'Loans eligible for counter renewal review ↓'
+                ? `${overdueLoansCount} overdue · Open counter renewal desk ↓`
+                : 'Open counter renewal desk ↓'
             }
             icon={BookOpenCheck}
             tone={overdueLoansCount > 0 ? 'amber' : 'info'}
           />
-        </div>
+        </button>
       </div>
 
       {/* Section 1: Reservation Pickup Window & Waiting-List Expiry Maintenance */}
@@ -364,14 +431,14 @@ export function LibraryCirculationSetupPanel() {
               Step 1 · Hold &amp; queue timers
             </p>
             <h2 className="mt-0.5 font-display text-lg font-bold text-[var(--sl-text-header)]">
-              Reservation expiry maintenance
+              Reservation hold &amp; expiry timers
             </h2>
             <p className="text-sm text-[var(--sl-text-secondary)]">
-              Control how many days a ready book is held for pickup and when unclaimed waiting-list requests automatically expire.
+              Choose how many days a ready book waits at the desk and when unclaimed waiting-list requests expire.
             </p>
           </div>
         </div>
-        <ReservationSettingsPanel roleTab={policyRoleTab} onRoleTabChange={setPolicyRoleTab} />
+        <ReservationSettingsPanel roleTab={policyRoleTab} onRoleTabChange={setPolicyRoleTab} hideRoleTabs />
       </div>
 
       {/* Section 2: Waitlist Capacity & Student Renewal Rules Maintenance */}
@@ -389,21 +456,15 @@ export function LibraryCirculationSetupPanel() {
                   : 'text-[#0b5ea2] dark:text-[#93c5fd]'
               }`}
             >
-              Step 2 · Capacity &amp; renewal limits
+              Step 2 · Capacity &amp; renewal limits ({policyRoleTab})
             </p>
             <h2 className="mt-0.5 font-display text-lg font-bold text-[var(--sl-text-header)]">
-              Waitlist limit &amp; book renewal policy maintenance
+              Waitlist &amp; book renewal limits
             </h2>
             <p className="text-xs text-[var(--sl-text-secondary)]">
-              Adjust maximum waitlist reservations per borrower, maximum renewals for borrowed books, extension days, and automatic renewal blockers.
+              Set how many reservations and renewals {isFacultyTab ? 'faculty' : 'students'} get. Both Student and Faculty changes save together.
             </p>
           </div>
-          <RefreshButton
-            label="Refresh policy"
-            onRefresh={() => loadPolicyAndLoans()}
-            variant="secondary"
-            disabled={policyBusy}
-          />
         </div>
 
         {policyError ? (
@@ -416,40 +477,6 @@ export function LibraryCirculationSetupPanel() {
             {policyNotice}
           </NoticeBanner>
         ) : null}
-
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="tablist"
-            aria-label="Waitlist and renewal policy role"
-            className="inline-flex gap-1 rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] p-1 shadow-[var(--sl-shadow-xs)]"
-          >
-            {(['Student', 'Faculty'] as const).map((role) => {
-              const active = policyRoleTab === role
-              return (
-                <button
-                  key={role}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setPolicyRoleTab(role)}
-                  className={`inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-2 text-sm font-semibold transition ${
-                    active
-                      ? role === 'Faculty'
-                        ? 'bg-[#4f46e5] text-white shadow-xs'
-                        : 'bg-[#0b5ea2] text-white shadow-xs'
-                      : 'text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-subtle)]'
-                  }`}
-                >
-                  <Users size={14} />
-                  {role}
-                </button>
-              )
-            })}
-          </div>
-          <span className="text-xs text-[var(--sl-text-muted)]">
-            Editing <strong>{policyRoleTab}</strong> limits · Both Student and Faculty rules publish together.
-          </span>
-        </div>
 
         <form onSubmit={saveWaitlistAndRenewalRules} className="space-y-5">
           {/* Group A: Role-Specific Waitlist & Renewal Limits */}
@@ -467,145 +494,147 @@ export function LibraryCirculationSetupPanel() {
             >
               {policyRoleTab} borrowing &amp; waitlist limits
             </p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               {policyRoleTab === 'Student' ? (
                 <>
-                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-                    Student waitlist &amp; reservation limit (1–20)
-                    <input
-                      required
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={draft.studentMaxActiveReservations}
-                      onChange={(event) => updateDraft({ studentMaxActiveReservations: Number(event.target.value) })}
-                      className={`${fieldClass} mt-1.5`}
-                    />
-                    <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                      Maximum queued + ready reservations a student can hold at once.
+                  <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                    Student waitlist &amp; reservation limit (1–20)<RequiredMark />
+                    <div className="relative mt-1.5">
+                      <input
+                        required
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={draft.studentMaxActiveReservations}
+                        onChange={(event) => updateDraft({ studentMaxActiveReservations: Number(event.target.value) })}
+                        className={`${fieldClass} pr-16`}
+                      />
+                      <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sl-text-muted)]">
+                        books
+                      </span>
+                    </div>
+                    <span className="mt-1.5 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                      How many books a student can reserve or wait for at the same time.
                     </span>
                   </label>
 
-                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-                    Max renewals per borrowed book (0–10)
-                    <input
-                      required
-                      type="number"
-                      min={0}
-                      max={10}
-                      value={draft.maxRenewals}
-                      onChange={(event) => updateDraft({ maxRenewals: Number(event.target.value) })}
-                      className={`${fieldClass} mt-1.5`}
-                    />
-                    <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                      Set to 0 to disable student renewals, or 1–10 renewals per checkout.
-                    </span>
-                  </label>
-
-                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-                    Extra days per renewal (1–60)
-                    <input
-                      required
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={draft.renewalExtensionDays}
-                      onChange={(event) => updateDraft({ renewalExtensionDays: Number(event.target.value) })}
-                      className={`${fieldClass} mt-1.5`}
-                    />
-                    <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                      How many extra operating days are added to the due date each time a book is renewed.
+                  <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+                    Max renewals per borrowed book (0–10)<RequiredMark />
+                    <div className="relative mt-1.5">
+                      <input
+                        required
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={draft.maxRenewals}
+                        onChange={(event) => updateDraft({ maxRenewals: Number(event.target.value) })}
+                        className={`${fieldClass} pr-16`}
+                      />
+                      <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sl-text-muted)]">
+                        times
+                      </span>
+                    </div>
+                    <span className="mt-1.5 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                      How many times a student can extend one checkout (+1 open library day each). Enter 0 to turn renewals off.
                     </span>
                   </label>
                 </>
               ) : (
                 <>
-                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
+                  <label className="text-sm font-semibold text-[var(--sl-text-header)]">
                     Faculty waitlist &amp; reservation limit
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      placeholder="Unlimited"
-                      value={draft.facultyMaxActiveReservations ?? ''}
-                      onChange={(event) =>
-                        updateDraft({
-                          facultyMaxActiveReservations:
-                            event.target.value === '' ? null : Number(event.target.value),
-                        })
-                      }
-                      className={`${fieldClass} mt-1.5`}
-                    />
-                    <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                      Leave blank for unlimited faculty waitlist requests (or set 1–100).
+                    <div className="relative mt-1.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        placeholder="Unlimited"
+                        value={draft.facultyMaxActiveReservations ?? ''}
+                        onChange={(event) =>
+                          updateDraft({
+                            facultyMaxActiveReservations:
+                              event.target.value === '' ? null : Number(event.target.value),
+                          })
+                        }
+                        className={`${fieldClass} pr-16`}
+                      />
+                      <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sl-text-muted)]">
+                        books
+                      </span>
+                    </div>
+                    <span className="mt-1.5 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                      How many books faculty can reserve at once. Leave blank for unlimited.
                     </span>
                   </label>
 
-                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
+                  <label className="text-sm font-semibold text-[var(--sl-text-header)]">
                     Faculty max renewals (0–50)
-                    <input
-                      type="number"
-                      min={0}
-                      max={50}
-                      placeholder="Unlimited"
-                      value={draft.facultyMaxRenewals ?? ''}
-                      onChange={(event) =>
-                        updateDraft({
-                          facultyMaxRenewals: event.target.value === '' ? null : Number(event.target.value),
-                        })
-                      }
-                      className={`${fieldClass} mt-1.5`}
-                    />
-                    <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                      Leave blank for unlimited faculty renewals, or set 0–50 per checkout.
-                    </span>
-                  </label>
-
-                  <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-                    Faculty extra days per renewal (1–120)
-                    <input
-                      type="number"
-                      min={1}
-                      max={120}
-                      placeholder={`Same as students (${draft.renewalExtensionDays})`}
-                      value={draft.facultyRenewalExtensionDays ?? ''}
-                      onChange={(event) =>
-                        updateDraft({
-                          facultyRenewalExtensionDays:
-                            event.target.value === '' ? null : Number(event.target.value),
-                        })
-                      }
-                      className={`${fieldClass} mt-1.5`}
-                    />
-                    <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                      Leave blank to match student extra days, or set 1–120 extra operating days per renewal.
+                    <div className="relative mt-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        placeholder="Unlimited"
+                        value={draft.facultyMaxRenewals ?? ''}
+                        onChange={(event) =>
+                          updateDraft({
+                            facultyMaxRenewals: event.target.value === '' ? null : Number(event.target.value),
+                          })
+                        }
+                        className={`${fieldClass} pr-16`}
+                      />
+                      <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sl-text-muted)]">
+                        times
+                      </span>
+                    </div>
+                    <span className="mt-1.5 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                      How many times faculty can extend one checkout (+1 open library day each). Leave blank for unlimited.
                     </span>
                   </label>
                 </>
               )}
             </div>
+            <p className="mt-3.5 rounded-lg border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-3 py-2 text-xs text-[var(--sl-text)]">
+              <strong className="text-[var(--sl-text-header)]">Draft preview ({policyRoleTab}):</strong>{' '}
+              {policyRoleTab === 'Student'
+                ? `Up to ${draft.studentMaxActiveReservations} reserved ${draft.studentMaxActiveReservations === 1 ? 'book' : 'books'} at once · ${
+                    draft.maxRenewals === 0
+                      ? 'Renewals disabled'
+                      : `Up to ${draft.maxRenewals} ${draft.maxRenewals === 1 ? 'renewal' : 'renewals'} (+1 open library day each)`
+                  }.`
+                : `${
+                    draft.facultyMaxActiveReservations == null
+                      ? 'Unlimited reserved books'
+                      : `Up to ${draft.facultyMaxActiveReservations} reserved ${draft.facultyMaxActiveReservations === 1 ? 'book' : 'books'} at once`
+                  } · ${formatRenewalAllowance(draft.facultyMaxRenewals ?? null, 1)}.`}
+            </p>
           </div>
 
           {/* Group B: Global Escalation & Effective Schedule */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-              Long-overdue threshold (days)
-              <input
-                required
-                type="number"
-                min={1}
-                max={365}
-                value={draft.longOverdueAfterDays}
-                onChange={(event) => updateDraft({ longOverdueAfterDays: Number(event.target.value) })}
-                className={`${fieldClass} mt-1.5`}
-              />
-              <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                Days past due before a loan escalates to a long-overdue case.
+            <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+              Days overdue before flagging as long-overdue<RequiredMark />
+              <div className="relative mt-1.5">
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={draft.longOverdueAfterDays}
+                  onChange={(event) => updateDraft({ longOverdueAfterDays: Number(event.target.value) })}
+                  className={`${fieldClass} pr-16`}
+                />
+                <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--sl-text-muted)]">
+                  days
+                </span>
+              </div>
+              <span className="mt-1.5 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                A borrowed book {draft.longOverdueAfterDays} {draft.longOverdueAfterDays === 1 ? 'day' : 'days'} past its due date will be flagged as long-overdue.
               </span>
             </label>
 
-            <label className="text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-              Effective start date
+            <label className="text-sm font-semibold text-[var(--sl-text-header)]">
+              Effective start date<RequiredMark />
               <input
                 required
                 type="date"
@@ -614,8 +643,8 @@ export function LibraryCirculationSetupPanel() {
                 onChange={(event) => updateDraft({ effectiveOn: event.target.value })}
                 className={`${fieldClass} mt-1.5`}
               />
-              <span className="mt-1 block text-[11px] font-normal normal-case text-[var(--sl-text-secondary)]">
-                Campus date when these waitlist &amp; renewal limits take effect.
+              <span className="mt-1.5 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                The date when these updated limits start applying to new loans and reservations.
               </span>
             </label>
           </div>
@@ -623,7 +652,7 @@ export function LibraryCirculationSetupPanel() {
           {/* Group C: Safety Validations & Blockers */}
           <fieldset className="rounded-[10px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 p-4">
             <legend className="px-1.5 text-xs font-bold uppercase tracking-wide text-[#0f766e] dark:text-[#5eead4]">
-              Renewal safety validations &amp; blockers
+              When to block renewals automatically
             </legend>
             <div className="mt-1 grid gap-3 sm:grid-cols-3">
               {[
@@ -663,11 +692,28 @@ export function LibraryCirculationSetupPanel() {
             </div>
           </fieldset>
 
-          {/* Change Reason with Live 10-Char Readiness Pill */}
-          <div>
+          {/* Change Reason with Live 10-Char Readiness Pill + Quick Presets */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[var(--sl-text-muted)]">Quick reason:</span>
+              {[
+                'Updated semester reservation and renewal limits',
+                'Adjusted renewal extension for exam week',
+                'Aligned limits with updated library memo',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => updateDraft({ changeReason: preset })}
+                  className="rounded-md border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--sl-text-secondary)] transition hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
             <label className="block text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
               <span className="flex flex-wrap items-center justify-between gap-2">
-                <span>Reason for waitlist / renewal policy change (min 10 characters)</span>
+                <span>Reason for waitlist / renewal policy change (min 10 characters)<RequiredMark /></span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold normal-case tabular-nums ${
                     reasonLen === 0
@@ -677,7 +723,7 @@ export function LibraryCirculationSetupPanel() {
                         : 'bg-[#fef9c3] text-[#92400e] dark:bg-[#854d0e]/30 dark:text-[#fde047]'
                   }`}
                 >
-                  {reasonLen >= 10 ? `Ready to review (${reasonLen} chars)` : `${reasonLen} / 10 chars minimum`}
+                  {reasonLen >= 10 ? `Ready to save (${reasonLen} chars)` : `${reasonLen} / 10 chars minimum`}
                 </span>
               </span>
               <input
@@ -733,39 +779,50 @@ export function LibraryCirculationSetupPanel() {
         </form>
       </SectionCard>
 
-      {/* Section 3: Student Borrowed-Book Renewal Desk */}
+      {/* Section 3: Student Borrowed-Book Renewal Desk (collapsible so setup stays calm) */}
       <SectionCard id="student-renewal-desk" className="overflow-hidden border-t-[3px] border-t-[#0f766e]">
         <div className="flex flex-col gap-3 border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f766e] dark:text-[#5eead4]">
-              Counter assistance
+              Counter assistance · {loans.length} active {loans.length === 1 ? 'loan' : 'loans'}
             </p>
             <h2 className="mt-0.5 font-display text-lg font-bold text-[var(--sl-text-header)]">
               Student borrowed-book renewal desk
             </h2>
             <p className="text-xs text-[var(--sl-text-secondary)]">
-              Search active borrowed books and renew loans on behalf of students after checking renewal eligibility and waitlist blockers.
+              Renew a student&apos;s borrowed book at the counter after checking eligibility and waitlist blockers.
             </p>
           </div>
-          <label className="relative block w-full sm:w-96">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--sl-text-muted)]"
-            />
-            <input
-              aria-label="Search borrowed books to renew"
-              placeholder="Search student, ID, book title, or accession #..."
-              value={loanSearch}
-              onChange={(event) => setLoanSearch(event.target.value)}
-              className="sl-input !pl-10 pr-3"
-            />
-          </label>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-expanded={deskOpen}
+            onClick={() => setDeskOpen((open) => !open)}
+          >
+            {deskOpen ? 'Hide renewal desk' : 'Open renewal desk'}
+            <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${deskOpen ? 'rotate-180' : ''}`} />
+          </Button>
         </div>
 
-        <div className="space-y-4 p-5">
-          {loansError ? <NoticeBanner tone="error">{loansError}</NoticeBanner> : null}
-          {renewError ? <NoticeBanner tone="error">{renewError}</NoticeBanner> : null}
-          {renewNotice ? <NoticeBanner tone="success">{renewNotice}</NoticeBanner> : null}
+        {deskOpen ? (
+          <div className="space-y-4 p-5">
+            <label className="relative block w-full sm:max-w-md">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--sl-text-muted)]"
+              />
+              <input
+                aria-label="Search borrowed books to renew"
+                placeholder="Search student, ID, book title, or accession #..."
+                value={loanSearch}
+                onChange={(event) => setLoanSearch(event.target.value)}
+                className="sl-input !pl-10 pr-3"
+              />
+            </label>
+            {loansError ? <NoticeBanner tone="error">{loansError}</NoticeBanner> : null}
+            {renewError ? <NoticeBanner tone="error">{renewError}</NoticeBanner> : null}
+            {renewNotice ? <NoticeBanner tone="success">{renewNotice}</NoticeBanner> : null}
 
           <ResponsiveTable>
             <table aria-label="Borrowed books for renewal" className="w-full min-w-[820px] text-left text-sm">
@@ -846,11 +903,24 @@ export function LibraryCirculationSetupPanel() {
                           <Button
                             variant={isSelected ? 'primary' : 'secondary'}
                             size="sm"
-                            disabled={preflightBusy || renewBusy}
+                            disabled={preflightBusy || renewBusy || isOverdueBlocked || noRenewalsLeft}
+                            title={
+                              isOverdueBlocked
+                                ? 'Cannot renew while this book is overdue'
+                                : noRenewalsLeft
+                                  ? 'This loan has no renewals left'
+                                  : 'Check eligibility and renew this book'
+                            }
                             onClick={() => void inspectRenewalEligibility(loan.transactionId)}
                           >
                             <ShieldCheck size={15} />
-                            {isSelected && preflightBusy ? 'Checking…' : 'Renew book'}
+                            {isSelected && preflightBusy
+                              ? 'Checking…'
+                              : isOverdueBlocked
+                                ? 'Overdue'
+                                : noRenewalsLeft
+                                  ? 'Limit reached'
+                                  : 'Renew book'}
                           </Button>
                         </td>
                       </tr>
@@ -916,8 +986,25 @@ export function LibraryCirculationSetupPanel() {
                 </div>
               ) : (
                 <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--sl-text-muted)]">Quick note:</span>
+                    {[
+                      'Student requested renewal at the counter',
+                      'Ongoing thesis / research chapter',
+                      'Extended study period for upcoming exam',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setStaffNote(preset)}
+                        className="rounded-md border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--sl-text-secondary)] transition hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
                   <label className="block text-xs font-bold uppercase tracking-wide text-[var(--sl-text-header)]">
-                    Staff note for student renewal *
+                    Staff note for student renewal<RequiredMark />
                     <input
                       required
                       minLength={5}
@@ -930,7 +1017,7 @@ export function LibraryCirculationSetupPanel() {
                   </label>
                   <div className="flex justify-end gap-2">
                     <Button
-                      disabled={renewBusy || !preflight.canRequestRenewal}
+                      disabled={renewBusy || !preflight.canRequestRenewal || staffNote.trim().length < 5}
                       onClick={() => void confirmStudentRenewal(preflight.transactionId)}
                     >
                       {renewBusy ? 'Renewing borrowed book…' : 'Confirm student book renewal'}
@@ -940,7 +1027,8 @@ export function LibraryCirculationSetupPanel() {
               )}
             </div>
           ) : null}
-        </div>
+          </div>
+        ) : null}
       </SectionCard>
     </div>
   )

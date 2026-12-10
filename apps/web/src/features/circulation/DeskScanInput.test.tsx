@@ -42,7 +42,7 @@ it.each([true,false])('opens a large camera dialog with a fitting guide (QR=%s),
 
 it('borrower ID scanning uses a barcode camera guide, not a QR guide',async()=>{
  render(<DeskScanInput label="Borrower barcode or School ID" value="" onChange={()=>{}} onScan={()=>{}} disabled={false} qr allowIdBarcode/>)
- expect(screen.getByPlaceholderText('Scan the School ID barcode or type the School ID')).toBeTruthy()
+ expect(screen.getByPlaceholderText('Scan the ID barcode or type the Student or Employee ID')).toBeTruthy()
  fireEvent.click(screen.getByRole('button',{name:'Scan with camera'}))
  await screen.findByRole('dialog',{name:'Scan borrower barcode'})
  await waitFor(()=>expect(cameraStart).toHaveBeenCalledOnce())

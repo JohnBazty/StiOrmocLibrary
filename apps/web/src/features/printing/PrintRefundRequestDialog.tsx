@@ -109,7 +109,7 @@ export function PrintRefundRequestDialog({ request, onClose, onSubmitted }: Prop
               required
               error={gcashName.length > 0 && trimmedName.length < 1 ? 'Enter the GCash account name.' : undefined}
             >
-              <input
+              <input aria-required="true"
                 id="refund-gcash-name"
                 type="text"
                 maxLength={120}
@@ -132,7 +132,7 @@ export function PrintRefundRequestDialog({ request, onClose, onSubmitted }: Prop
               }
               helperText="Your number is masked in staff lists and shown only to the Librarian sending your refund."
             >
-              <input
+              <input aria-required="true"
                 id="refund-gcash-mobile"
                 type="tel"
                 inputMode="numeric"
@@ -148,7 +148,7 @@ export function PrintRefundRequestDialog({ request, onClose, onSubmitted }: Prop
           </div>
         ) : (
           <p className="text-xs text-[var(--sl-text-secondary)]">
-            Bring your STI School ID to the library counter once your refund is approved.
+            Bring your STI Student or Employee ID to the library counter once your refund is approved.
           </p>
         )}
 
@@ -162,7 +162,7 @@ export function PrintRefundRequestDialog({ request, onClose, onSubmitted }: Prop
               : undefined
           }
         >
-          <textarea
+          <textarea aria-required="true"
             id="refund-reason"
             rows={3}
             maxLength={1000}

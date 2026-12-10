@@ -33,6 +33,7 @@ catalogMaintenanceRouter.get('/options',run(()=>service.catalogOptions()))
 catalogMaintenanceRouter.post('/foundation/:kind',run((req,res)=>service.saveFoundation(String(req.params.kind),null,req.body,Number(res.locals.authenticatedUser.accountId))))
 catalogMaintenanceRouter.patch('/foundation/:kind/:id',run((req,res)=>service.saveFoundation(String(req.params.kind),req.params.id,req.body,Number(res.locals.authenticatedUser.accountId))))
 catalogMaintenanceRouter.put('/titles/:id/details',run((req,res)=>service.saveDetails(req.params.id,req.body,Number(res.locals.authenticatedUser.accountId))))
+catalogMaintenanceRouter.post('/titles/:id/cover',upload.single('cover'),run((req,res)=>service.uploadCover(req.params.id,req.file,Number(res.locals.authenticatedUser.accountId))))
 catalogMaintenanceRouter.post('/titles/:id/files',upload.single('digital'),run((req,res)=>service.uploadDigital(req.params.id,req.file,req.body,Number(res.locals.authenticatedUser.accountId))))
 catalogMaintenanceRouter.post('/files/:id/archive',run((req,res)=>service.archiveDigital(req.params.id,Number(res.locals.authenticatedUser.accountId))))
 // Bulk research import: check a research list file, then add the rows that pass (each on its own).

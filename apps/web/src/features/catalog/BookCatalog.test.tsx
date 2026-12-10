@@ -144,7 +144,7 @@ it('adds from details while preserving the selected catalog filters', async () =
   setup('/student/library?titleId=42&request=1&q=Computing&programId=1')
   await screen.findByText('Active books + requests: 0 / 2')
   const dialog=await screen.findByRole('dialog')
-  fireEvent.click(within(dialog).getByRole('button',{name:'Generate APA reference'}))
+  expect(within(dialog).queryByRole('button',{name:'Generate APA reference'})).toBeNull()
   expect(within(dialog).getByRole('textbox',{name:'APA 7th Edition reference'})).toHaveProperty('value',expect.stringContaining('Example book'))
   fireEvent.click(within(dialog).getByRole('button',{name:'Borrow book'}))
   await accept('Add to cart')

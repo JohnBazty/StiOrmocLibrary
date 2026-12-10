@@ -238,7 +238,7 @@ export async function refreshClearance(connection: PoolConnection, userId: numbe
        EXISTS(SELECT 1 FROM borrow_transactions WHERE user_id=? AND transaction_status IN ('Borrowed','Overdue') AND lost_confirmed_at IS NULL) AS has_loan,
        EXISTS(SELECT 1 FROM fines WHERE user_id=? AND payment_status IN ('Accruing','Unpaid','Partially Paid') AND fine_amount>0) AS has_fine,
        EXISTS(SELECT 1 FROM lost_book_reports WHERE user_id=? AND report_status='Confirmed' AND charge_resolution IN ('Quoted','Book Price') AND replacement_charge>0 AND payment_status='Unpaid') AS has_loss,
-       EXISTS(SELECT 1 FROM library_service_charges WHERE user_id=? AND payment_status IN ('Unpaid','Partially Paid') AND amount>0) AS has_charge,
+       EXISTS(SELECT 1 FROM library_service_charges c WHERE c.user_id=? AND c.charge_status='Active' AND c.amount_assessed > COALESCE((SELECT SUM(p.amount_paid) FROM library_service_cash_payments p WHERE p.charge_id=c.charge_id AND p.receipt_status='Issued'), 0)) AS has_charge,
        EXISTS(SELECT 1 FROM in_library_uses WHERE user_id=? AND status='Review' AND ended_at IS NULL) AS has_in_library,
        (SELECT override_status FROM clearance_overrides WHERE user_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY applied_at DESC,clearance_override_id DESC LIMIT 1) AS override_status,
        (SELECT reason FROM clearance_overrides WHERE user_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY applied_at DESC,clearance_override_id DESC LIMIT 1) AS override_reason`,

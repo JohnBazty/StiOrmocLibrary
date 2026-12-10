@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { catalogInput } from '../catalog/CatalogDetailsPanel'
 import { BASE_CONDITIONS, CopyConditionError, copyConditionsApi, type BaseCondition, type CopyCondition } from './copy-conditions-api'
 
@@ -68,12 +68,12 @@ export function CopyConditionsPanel() {
 
       {draft ? (
         <form onSubmit={save} aria-label={draft.conditionId ? 'Edit condition' : 'Add condition'} className="grid gap-3 rounded-[8px] border border-[var(--sl-border)] p-4 sm:grid-cols-2">
-          <label className="text-sm font-semibold">Condition name
-            <input className={catalogInput} maxLength={40} disabled={busy || Boolean(editing?.isBase)} value={draft.name} aria-invalid={errors.name ? true : undefined} onChange={event => setDraft({ ...draft, name: event.target.value })} />
+          <label className="text-sm font-semibold">Condition name{!editing?.isBase ? <RequiredMark /> : null}
+            <input aria-required={!editing?.isBase} className={catalogInput} maxLength={40} disabled={busy || Boolean(editing?.isBase)} value={draft.name} aria-invalid={errors.name ? true : undefined} onChange={event => setDraft({ ...draft, name: event.target.value })} />
             {errors.name ? <span role="alert" className="mt-1 block text-xs text-[#b42318]">{errors.name}</span> : null}
           </label>
-          <label className="text-sm font-semibold">Behaves like
-            <select className={catalogInput} disabled={busy || Boolean(editing?.isBase) || Boolean(editing && editing.copies > 0)} value={draft.behavesAs} onChange={event => setDraft({ ...draft, behavesAs: event.target.value as BaseCondition })}>
+          <label className="text-sm font-semibold">Behaves like{!editing?.isBase && !editing?.copies ? <RequiredMark /> : null}
+            <select aria-required={!editing?.isBase && !editing?.copies} className={catalogInput} disabled={busy || Boolean(editing?.isBase) || Boolean(editing && editing.copies > 0)} value={draft.behavesAs} onChange={event => setDraft({ ...draft, behavesAs: event.target.value as BaseCondition })}>
               {BASE_CONDITIONS.filter(value => value !== 'Lost').map(value => <option key={value} value={value}>{value} ({BEHAVIOUR_HINT[value]})</option>)}
             </select>
             {editing && editing.copies > 0 && !editing.isBase ? <span className="mt-1 block text-xs opacity-75">Copies use this condition, so its behaviour stays. Retire it and add a new one instead.</span> : null}

@@ -1,6 +1,6 @@
 import { CheckCircle2, FileImage, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button, NoticeBanner, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, StatusBadge } from '../../components/ui'
 import { getCsrfToken } from '../auth/auth-storage'
 import { notifyPaymentUpdate } from './payment-updates'
 import { paymentRequest } from './payments-api'
@@ -227,8 +227,8 @@ export function PaymentProofPanel({
                 {admin && proof.review_status === 'Pending' ? (
                   <div className="mt-4 border-t border-[var(--sl-border)] pt-3.5">
                     <label className="block text-xs font-semibold text-[var(--sl-text-header)]">
-                      Review note
-                      <textarea
+                      Review note<RequiredMark />
+                      <textarea aria-required="true"
                         className="sl-input mt-1.5 min-h-20 resize-none"
                         value={reason}
                         maxLength={1000}
@@ -267,8 +267,8 @@ export function PaymentProofPanel({
           </summary>
           <div className="mt-3 space-y-3.5">
             <label className="block text-xs font-semibold text-[var(--sl-text-header)]">
-              Receipt image <span className="font-normal text-[var(--sl-text-muted)]">(PNG or JPEG, up to 3 MB)</span>
-              <input
+              Receipt image<RequiredMark /> <span className="font-normal text-[var(--sl-text-muted)]">(PNG or JPEG, up to 3 MB)</span>
+              <input aria-required="true"
                 className="mt-1.5 block w-full rounded-[8px] border border-dashed border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] p-2.5 text-xs text-[var(--sl-text-secondary)] file:mr-3 file:rounded-[6px] file:border-0 file:bg-[#0b5ea2] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#094e87]"
                 type="file"
                 accept="image/png,image/jpeg"

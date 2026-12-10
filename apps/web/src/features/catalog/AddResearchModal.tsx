@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { type FormEvent, useState } from 'react'
 import { QrCode, X } from 'lucide-react'
 import { ApiError, catalogApi } from './catalog-api'
@@ -12,7 +13,7 @@ import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 const fieldClass = 'h-11 w-full rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] px-3 text-sm text-[#0b5ea2] outline-none focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/10'
 const labelClass = 'mb-1.5 block text-xs font-bold uppercase tracking-wide text-[#0b5ea2]'
 function Input({ label, name, required }: { label: string; name: string; required?: boolean }) {
-  return <label><span className={labelClass}>{label}{required ? ' *' : ''}</span><input name={name} required={required} className={fieldClass} /></label>
+  return <label><span className={labelClass}>{label}{required ? <RequiredMark /> : null}</span><input name={name} required={required} className={fieldClass} /></label>
 }
 
 export function AddResearchModal({ locations, onCreated, onClose }: { locations: string[]; onCreated: () => Promise<void> | void; onClose: () => void }) {
@@ -57,7 +58,7 @@ export function AddResearchModal({ locations, onCreated, onClose }: { locations:
       <Input label="Keywords" name="keywords" />
       <ShelfPlacementFields shelves={shelfData.shelves} value={placement} onChange={setPlacement} quantity={1} disabled={saving || Boolean(batch)} loading={shelfData.loading} error={shelfData.error} />
       <div className="rounded-xl border border-[#0b5ea2]/15 bg-[#FFF200] p-3 text-xs font-semibold text-[#0b5ea2] sm:col-span-2">New publications start in Good condition. Accession number, inventory barcode, and QR code are generated automatically.</div>
-      <label className="sm:col-span-2"><span className={labelClass}>Abstract *</span><textarea name="abstract" required minLength={20} rows={6} className={`${fieldClass} h-auto py-3`} /></label>
+      <label className="sm:col-span-2"><span className={labelClass}>Abstract<RequiredMark /></span><textarea name="abstract" required minLength={20} rows={6} className={`${fieldClass} h-auto py-3`} /></label>
       <div className="flex justify-end gap-2 sm:col-span-2">{!batch ? <><button type="button" disabled={saving} onClick={() => confirmLeave(onClose)} className="h-11 rounded-xl border border-[#0b5ea2] bg-[#FFFFFF] px-5 font-bold text-[#0b5ea2]">Cancel</button><button disabled={saving || !locations.length || !canPlace} type="submit" className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0b5ea2] px-5 font-bold text-[#FFFFFF] disabled:opacity-50"><QrCode size={17} />{saving ? 'Publishing and generating codes…' : 'Publish and generate codes'}</button></> : <button type="button" onClick={() => confirmLeave(onClose)} className="h-11 rounded-xl bg-[#0b5ea2] px-5 font-bold text-[#FFFFFF]">Close and view inventory</button>}</div>
     </form></UnsavedGuard>{confirmSave}
     {batch ? <div className="border-t border-[#0b5ea2]/15 p-5"><BookLabelSheet batch={batch} /></div> : null}

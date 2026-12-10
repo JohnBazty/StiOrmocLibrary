@@ -88,7 +88,7 @@ it('sends an older linked request to preparation until it is ready instead of of
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('shows available cart handovers at the desk with direct checkout and cancellation',async()=>{
+it('shows available cart handovers at the desk with direct checkout and requires a cancellation reason',async()=>{
  api.monitor.mockResolvedValue({...monitor,items:[],requests:[{requestKind:'CartHandover',reservationId:45,title:'Available cart book',userName:'A Student',schoolId:'STI-4',barcode:'BOOK-45',pickupDeadline:null}]})
  render(<AdminCirculationMonitor/>);await screen.findByText('Available cart book')
  expect(screen.getByText('Awaiting handover')).toBeTruthy()
@@ -97,7 +97,13 @@ it('shows available cart handovers at the desk with direct checkout and cancella
  expect(screen.getByText('Scan desk Pickup 45 loaded')).toBeTruthy()
  reservations.adjustStatus.mockResolvedValue({})
  fireEvent.click(screen.getByRole('button',{name:'Cancel handover'}))
- await waitFor(()=>expect(reservations.adjustStatus).toHaveBeenCalledWith(45,'cancelled'))
+ const dialog = screen.getByRole('dialog')
+ const confirmBtn = dialog.querySelector('footer button:last-child') as HTMLButtonElement
+ expect(confirmBtn.disabled).toBe(true)
+ fireEvent.change(screen.getByLabelText(/Reason for cancellation/i), { target: { value: 'Borrower did not show up' } })
+ expect(confirmBtn.disabled).toBe(false)
+ fireEvent.click(confirmBtn)
+ await waitFor(()=>expect(reservations.adjustStatus).toHaveBeenCalledWith(45,'cancelled','Borrower did not show up'))
 })
 
 it('renders open loans in a scannable table and offers Clear filters on empty search', async () => {
@@ -123,4 +129,21 @@ it('separates Ready for counter handover and Overdue accounts into two distinct 
  expect(screen.getByRole('heading', { name: /Ready for counter handover \(1\)/i })).toBeTruthy()
  expect(screen.getByRole('heading', { name: /Overdue accounts \(1\)/i })).toBeTruthy()
  expect(screen.getAllByRole('table')).toHaveLength(2)
+})
+
+it('excludes confirmed Lost loans from the active queue and shows Reported lost without Return or Report lost actions', async () => {
+ api.monitor.mockResolvedValue({
+  ...monitor,
+  items: [
+   { ...monitor.items[0], transactionId: 13, title: 'The Hobbit', status: 'Lost' },
+   { ...monitor.items[0], transactionId: 14, title: 'Dune', status: 'Reported lost' },
+  ],
+ })
+ render(<AdminCirculationMonitor />)
+ await screen.findByText('Dune')
+ expect(screen.queryByText('The Hobbit')).toBeNull()
+ expect(screen.getAllByText('Reported lost').length).toBeGreaterThanOrEqual(1)
+ expect(screen.queryByRole('button', { name: 'Return book' })).toBeNull()
+ expect(screen.queryByRole('button', { name: 'Report lost' })).toBeNull()
+ expect(screen.queryByText('More actions')).toBeNull()
 })

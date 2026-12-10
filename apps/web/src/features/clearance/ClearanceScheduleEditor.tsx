@@ -1,10 +1,11 @@
 import { CalendarDays, Plus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Button, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, StatusBadge } from '../../components/ui'
 import { clearanceApi } from './clearance-api'
 import { ClearanceDayPicker } from './ClearanceDayPicker'
 import type { ClearanceGroup, ClearanceSchedule, ClearanceWindow } from './types'
 import { RefreshButton } from '../../components/RefreshButton'
+import { intervalsOverlap, validateDateTimeRange, validateTimeRange } from '../../lib/date-time-validation'
 
 const groups: ClearanceGroup[] = ['All', 'BSIT', 'BSHM', 'BSTM', 'Grade 11', 'Grade 12']
 const field = 'mt-1 min-h-11 w-full rounded-xl border bg-transparent px-3 py-2 text-sm'
@@ -33,6 +34,23 @@ export function ClearanceScheduleEditor() {
   const [busy, setBusy] = useState(false), [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(''), [notice, setNotice] = useState('')
   const changed = Boolean(editing && data && !data.windows?.some(window => window.id === editing.id && window.version === editing.version))
+  const liveScheduleError = (() => {
+    if (!opened) return null
+    const rangeErr = mode === 'days'
+      ? validateTimeRange(opens, closes, { label: 'Clearance hours' })
+      : validateDateTimeRange(startsAt, endsAt, 'Clearance period')
+    if (rangeErr) return rangeErr
+    const existingForGroup = (data?.windows ?? []).filter(w => w.group === group && w.id !== editing?.id)
+    for (const period of periods) {
+      if (!period.startsAt || !period.endsAt) continue
+      const pStart = Date.parse(`${period.startsAt}:00+08:00`)
+      const pEnd = Date.parse(`${period.endsAt}:00+08:00`)
+      if (existingForGroup.some(w => intervalsOverlap(pStart, pEnd, Date.parse(w.startsAt), Date.parse(w.endsAt)))) {
+        return `This schedule overlaps an existing period for ${label(group)}. Choose another time or edit the existing schedule.`
+      }
+    }
+    return null
+  })()
   const generation = useRef(0), inFlight = useRef(false), reading = useRef<number | null>(null)
   useEffect(() => {
     let active = true
@@ -114,7 +132,7 @@ export function ClearanceScheduleEditor() {
       <div className="flex flex-wrap gap-2"><RefreshButton label="Refresh schedules" onRefresh={() => reload()} variant="secondary" disabled={!termId || busy || refreshing} /><Button disabled={!data || busy || opened || Boolean(cancelTarget)} onClick={() => open(null)}><Plus size={16} />Add schedule</Button></div>
     </div>
     <div className="p-4 sm:p-5">
-      <label className="block max-w-sm text-sm font-semibold">Semester<select className={field} disabled={busy || opened || Boolean(cancelTarget)} value={termId} onChange={event => setTermId(event.target.value)}><option value="">Choose semester</option>{terms.map(term => <option key={term.id} value={term.id}>{term.academic_year} — {term.term_name}</option>)}</select></label>
+      <label className="block max-w-sm text-sm font-semibold">Semester<RequiredMark /><select aria-required="true" className={field} disabled={busy || opened || Boolean(cancelTarget)} value={termId} onChange={event => setTermId(event.target.value)}><option value="">Choose semester</option>{terms.map(term => <option key={term.id} value={term.id}>{term.academic_year} — {term.term_name}</option>)}</select></label>
       <p className="mt-3 text-pretty text-xs leading-5 opacity-70">A group with its own schedule uses those periods instead of All groups for this semester. Requirements remain based on books and unpaid charges.</p>
       {error ? <p role="alert" className="auth-error mt-3 rounded-xl p-3 text-sm">{error}</p> : null}
       {notice ? <p role="status" data-tone="success" className="mt-3 rounded-xl border border-green-600/30 p-3 text-sm">{notice}</p> : null}
@@ -123,18 +141,19 @@ export function ClearanceScheduleEditor() {
       {opened ? <form onSubmit={reviewSchedule} className="mt-4 rounded-xl border bg-[#0b5ea2]/5 p-4"><h3 className="font-bold">{editing ? 'Edit schedule' : 'Add clearance schedule'}</h3>
         <fieldset disabled={busy || review || changed} className="mt-3 grid gap-3 sm:grid-cols-3">
           {!editing ? <fieldset className="flex flex-wrap gap-4 sm:col-span-3"><legend className="mb-2 text-sm font-semibold">Schedule days</legend><label className="flex min-h-11 items-center gap-2 text-sm"><input type="radio" name="clearance-mode" checked={mode === 'days'} onChange={() => setMode('days')} />Choose multiple days</label><label className="flex min-h-11 items-center gap-2 text-sm"><input type="radio" name="clearance-mode" checked={mode === 'period'} onChange={() => setMode('period')} />Continuous period</label></fieldset> : null}
-          <label className="text-sm font-semibold">Group<select value={group} onChange={event => setGroup(event.target.value as ClearanceGroup)} className={field}>{groups.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></label>
+          <label className="text-sm font-semibold">Group<RequiredMark /><select aria-required="true" value={group} onChange={event => setGroup(event.target.value as ClearanceGroup)} className={field}>{groups.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></label>
           {mode === 'days' ? <>
-            <label className="text-sm font-semibold">Opening time (Manila time)<input type="time" required value={opens} onChange={event => setOpens(event.target.value)} className={field} /></label>
-            <label className="text-sm font-semibold">Closing time (Manila time)<input type="time" required value={closes} onChange={event => setCloses(event.target.value)} className={field} /></label>
+            <label className="text-sm font-semibold">Opening time (Manila time)<RequiredMark /><input type="time" required value={opens} onChange={event => setOpens(event.target.value)} className={field} /></label>
+            <label className="text-sm font-semibold">Closing time (Manila time)<RequiredMark /><input type="time" required value={closes} onChange={event => setCloses(event.target.value)} className={field} /></label>
             <ClearanceDayPicker days={days} onChange={setDays} />
           </> : <>
-            <label className="text-sm font-semibold">Opens (Manila time)<input type="datetime-local" required value={startsAt} onChange={event => setStartsAt(event.target.value)} className={field} /></label>
-            <label className="text-sm font-semibold">Closes (Manila time)<input type="datetime-local" required value={endsAt} onChange={event => setEndsAt(event.target.value)} className={field} /></label>
+            <label className="text-sm font-semibold">Opens (Manila time)<RequiredMark /><input type="datetime-local" required value={startsAt} onChange={event => setStartsAt(event.target.value)} className={field} /></label>
+            <label className="text-sm font-semibold">Closes (Manila time)<RequiredMark /><input type="datetime-local" required value={endsAt} onChange={event => setEndsAt(event.target.value)} className={field} /></label>
           </>}
         </fieldset>
+        {liveScheduleError ? <p role="alert" className="mt-3 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">{liveScheduleError}</p> : null}
         {changed ? <div className="mt-3 rounded-xl border p-3 text-sm"><p>This schedule changed. Your draft is preserved. Open the latest version before editing again.</p><Button variant="secondary" disabled={busy} onClick={() => { const latest = data?.windows?.find(window => window.id === editing?.id); if (latest) open(latest); else setOpened(false) }}>Open latest version</Button></div> : null}
-        {review ? <div className="mt-4 rounded-xl border bg-white/5 p-3"><h4 className="font-semibold">Review schedule</h4><p className="mt-1 text-sm">{mode === 'days' ? `${days.length} ${days.length === 1 ? 'day' : 'days'} · ${label(group)}` : label(group)}</p><ul className="mt-2 space-y-1 text-sm">{periods.map(period => <li key={period.startsAt}>{date(instant(period.startsAt))} — {date(instant(period.endsAt))}</li>)}</ul><div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Confirm schedule'}</Button><Button variant="secondary" disabled={busy} onClick={() => setReview(false)}>Change details</Button></div></div> : <div className="mt-4"><Button type="submit" disabled={busy || changed}>Review schedule</Button></div>}
+        {review ? <div className="mt-4 rounded-xl border bg-white/5 p-3"><h4 className="font-semibold">Review schedule</h4><p className="mt-1 text-sm">{mode === 'days' ? `${days.length} ${days.length === 1 ? 'day' : 'days'} · ${label(group)}` : label(group)}</p><ul className="mt-2 space-y-1 text-sm">{periods.map(period => <li key={period.startsAt}>{date(instant(period.startsAt))} — {date(instant(period.endsAt))}</li>)}</ul><div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Confirm schedule'}</Button><Button variant="secondary" disabled={busy} onClick={() => setReview(false)}>Change details</Button></div></div> : <div className="mt-4"><Button type="submit" disabled={busy || changed || Boolean(liveScheduleError)}>Review schedule</Button></div>}
         <button type="button" className="mt-3 min-h-11 px-2 text-sm underline" disabled={busy} onClick={() => { setOpened(false); setReview(false); setError('') }}>Close form</button>
       </form> : null}
       {loadingTerms ? <p role="status" className="mt-3 text-sm">Loading semesters…</p> : null}

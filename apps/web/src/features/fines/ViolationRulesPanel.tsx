@@ -297,7 +297,7 @@ export function ViolationRulesPanel() {
             <div className="space-y-3">
               {formError ? <NoticeBanner tone="error">{formError}</NoticeBanner> : null}
               <p className="text-sm text-[var(--sl-text)]">
-                <strong>{existing.name}</strong> will be removed from Library setup and from the Fines filters. It has no violation records, so no history is lost. This cannot be undone.
+                <strong>{existing.name}</strong> will be removed from Library maintenance and from the Fines filters. It has no violation records, so no history is lost. This cannot be undone.
               </p>
               <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => { setConfirmingDelete(false); setFormError('') }}>Keep category</Button>
@@ -310,16 +310,16 @@ export function ViolationRulesPanel() {
           ) : (
           <form onSubmit={save} noValidate className="space-y-3">
             {formError && !Object.keys(errors).some(key => errors[key as keyof Errors]) ? <NoticeBanner tone="error">{formError}</NoticeBanner> : null}
-            <FormField id="vc-name" label="Category name" required error={errors.name}
+            <FormField id="vc-name" label="Category name" required={!existing?.used} error={errors.name}
               helperText={existing?.used ? 'The name cannot change because violation records already use it.' : undefined}>
-              <input id="vc-name" className="sl-input" value={draft.name} onChange={set('name')} maxLength={80}
+              <input aria-required={!existing?.used} id="vc-name" className="sl-input" value={draft.name} onChange={set('name')} maxLength={80}
                 disabled={Boolean(existing?.used)} aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? 'vc-name-error' : undefined} />
             </FormField>
             <FormField id="vc-description" label="Short description (optional)" error={errors.description}>
               <textarea id="vc-description" className="sl-input h-20 py-2.5" value={draft.description} onChange={set('description')} maxLength={300} />
             </FormField>
             <FormField id="vc-amount" label="Fine amount (PHP)" required error={errors.fineAmount} helperText={`Up to PHP ${formatFine(settings.maxFine)}`}>
-              <input id="vc-amount" className="sl-input" inputMode="decimal" value={draft.fineAmount} onChange={set('fineAmount')} maxLength={7}
+              <input aria-required="true" id="vc-amount" className="sl-input" inputMode="decimal" value={draft.fineAmount} onChange={set('fineAmount')} maxLength={7}
                 aria-invalid={Boolean(errors.fineAmount)} aria-describedby={errors.fineAmount ? 'vc-amount-error' : undefined} />
             </FormField>
             <fieldset className="space-y-2 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3">
@@ -376,8 +376,8 @@ export function ViolationRulesPanel() {
           description="Warnings are counted across all violation categories combined. Set one limit for everyone or customize by year and grade level.">
           <form onSubmit={saveWarningRules} noValidate className="space-y-4">
             {rulesError ? <NoticeBanner tone="error">{rulesError}</NoticeBanner> : null}
-            <FormField id="vc-default-warnings" label="Default warnings before fine" helperText="Enter any whole number from 0 to 99. 0 means the 1st violation is already a fine.">
-              <input id="vc-default-warnings" type="number" min={0} max={99} step={1} inputMode="numeric" className="sl-input"
+            <FormField required id="vc-default-warnings" label="Default warnings before fine" helperText="Enter any whole number from 0 to 99. 0 means the 1st violation is already a fine.">
+              <input aria-required="true" id="vc-default-warnings" type="number" min={0} max={99} step={1} inputMode="numeric" className="sl-input"
                 value={defaultWarningsDraft} onChange={event => { setDefaultWarningsDraft(event.target.value); setRulesError('') }} />
             </FormField>
             <label className="flex items-center gap-2 text-sm font-medium text-[var(--sl-text-header)]">
@@ -387,8 +387,8 @@ export function ViolationRulesPanel() {
             {customByLevel ? (
               <div className="grid gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3 sm:grid-cols-2">
                 {STUDENT_LEVELS.map(level => (
-                  <FormField key={level} id={`vc-level-${level.replace(/\s+/g, '-').toLowerCase()}`} label={level}>
-                    <input id={`vc-level-${level.replace(/\s+/g, '-').toLowerCase()}`} type="number" min={0} max={99} step={1} inputMode="numeric"
+                  <FormField required key={level} id={`vc-level-${level.replace(/\s+/g, '-').toLowerCase()}`} label={level}>
+                    <input aria-required="true" id={`vc-level-${level.replace(/\s+/g, '-').toLowerCase()}`} type="number" min={0} max={99} step={1} inputMode="numeric"
                       className="sl-input" value={levelDraft[level]}
                       onChange={event => { setLevelDraft(value => ({ ...value, [level]: event.target.value })); setRulesError('') }} />
                   </FormField>
@@ -408,7 +408,7 @@ export function ViolationRulesPanel() {
           description="No violation category can have a fine above this. Fines already issued are not changed.">
           <form onSubmit={saveLimit} noValidate className="space-y-3">
             <FormField id="vc-limit" label="Highest fine (PHP)" required error={limitError}>
-              <input id="vc-limit" className="sl-input" inputMode="decimal" value={limitDraft} maxLength={9}
+              <input aria-required="true" id="vc-limit" className="sl-input" inputMode="decimal" value={limitDraft} maxLength={9}
                 onChange={event => { setLimitDraft(event.target.value); setLimitError('') }}
                 aria-invalid={Boolean(limitError)} aria-describedby={limitError ? 'vc-limit-error' : undefined} />
             </FormField>

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Download, Eye, Printer, ReceiptText, Search } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Clock, Download, Eye, Printer, ReceiptText, Search } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, LumoDialog, NoticeBanner, PageHeader, SectionCard, StatusBadge, cn } from '../../components/ui'
+import { Button, LumoDialog, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge, cn } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { finesApi } from '../fines/fines-api'
 import { fineDate } from '../fines/fine-format'
@@ -16,14 +16,37 @@ import {
   receiptDeliveryApi,
   type ReceiptDelivery,
   type Transaction,
+  type TransactionStatusFilter,
 } from './payments-api'
 import { downloadServiceReceipt } from './ServiceChargesPanel'
 
-function txStatusBadge(row: Transaction): { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' } {
-  if (row.status === 'Issued' || row.status === 'Succeeded' || row.status === 'Verified') {
-    return { label: 'Recorded', tone: 'success' }
+function rowStatusGroup(row: Transaction): Exclude<TransactionStatusFilter, 'all'> {
+  if (['Issued', 'Succeeded', 'Verified', 'Completed'].includes(row.status)) return 'paid'
+  if (['Pending', 'ReceiptGenerated', 'Requested', 'Approved', 'Active', 'Creating', 'Prepared', 'Review', 'Unpaid', 'Partially Paid', 'Accruing'].includes(row.status)) {
+    return 'pending'
   }
-  if (row.status === 'Pending') return { label: 'Awaiting review', tone: 'warning' }
+  return 'other'
+}
+
+function txStatusBadge(row: Transaction): { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' } {
+  if (row.kind === 'PrintingRefund') {
+    if (row.status === 'Completed') return { label: 'Refunded', tone: 'success' }
+    if (row.status === 'Requested' || row.status === 'Approved') return { label: 'Pending review', tone: 'warning' }
+    if (row.status === 'Rejected') return { label: 'Returned', tone: 'error' }
+    return { label: row.status, tone: 'neutral' }
+  }
+  if (row.status === 'Unpaid' || row.status === 'Partially Paid' || row.status === 'Accruing') {
+    return {
+      label: row.status === 'Partially Paid' ? 'Partially paid' : row.status === 'Accruing' ? 'Accruing' : 'Unpaid',
+      tone: 'warning',
+    }
+  }
+  if (row.status === 'Issued' || row.status === 'Succeeded' || row.status === 'Verified' || row.status === 'Completed') {
+    return { label: 'Paid', tone: 'success' }
+  }
+  if (['Pending', 'ReceiptGenerated', 'Requested', 'Approved', 'Active', 'Creating', 'Prepared', 'Review'].includes(row.status)) {
+    return { label: 'Pending review', tone: 'warning' }
+  }
   if (row.status === 'Rejected') return { label: 'Returned', tone: 'error' }
   if (row.status === 'Reversed') return { label: 'Reversed', tone: 'neutral' }
   return { label: row.status, tone: 'neutral' }
@@ -37,7 +60,7 @@ function methodLabel(method: string): string {
 export function UserPaymentsPage() {
   const [params] = useSearchParams()
   const [search, setSearch] = useState(params.get('search') ?? '')
-  const [channel, setChannel] = useState('all')
+  const [statusFilter, setStatusFilter] = useState<TransactionStatusFilter>('all')
   const [page, setPage] = useState(1)
   const [version, setVersion] = useState(0)
   const [data, setData] = useState<Awaited<ReturnType<typeof paymentsApi.transactions>> | null>(null)
@@ -48,18 +71,18 @@ export function UserPaymentsPage() {
   const [deliveries, setDeliveries] = useState<ReceiptDelivery[]>([])
   const [viewingProof, setViewingProof] = useState<{ row: Transaction; delivery: ReceiptDelivery | null } | null>(null)
 
-  const filterKey = `${channel}|${search}|${page}`
+  const filterKey = `${statusFilter}|${search}|${page}`
   const prefix = getCurrentIdentity()?.role === 'Faculty' ? '/faculty' : '/student'
   const refresh = useCallback(() => setVersion(value => value + 1), [])
   usePaymentUpdates(refresh)
 
   useEffect(() => {
     let active = true
-    const currentKey = `${channel}|${search}|${page}`
+    const currentKey = `${statusFilter}|${search}|${page}`
     setError('')
     const timer = setTimeout(() => {
       void paymentsApi
-        .transactions({ channel, search, page })
+        .transactions({ status: statusFilter, search, page })
         .then(value => {
           if (active) {
             setData(value)
@@ -80,7 +103,7 @@ export function UserPaymentsPage() {
       active = false
       clearTimeout(timer)
     }
-  }, [channel, search, page, version])
+  }, [statusFilter, search, page, version])
 
   async function download(row: Transaction) {
     if (downloading || !row.receiptId) return
@@ -101,16 +124,42 @@ export function UserPaymentsPage() {
     }
   }
 
-  const pages = Math.max(1, Math.ceil((data?.pagination.total ?? 0) / (data?.pagination.limit ?? 12)))
+  const visibleItems = data
+    ? statusFilter === 'all'
+      ? data.items
+      : data.items.filter(row => rowStatusGroup(row) === statusFilter)
+    : []
+  const pages = Math.max(1, Math.ceil((data?.pagination.total ?? 0) / (data?.pagination.limit ?? 25)))
+  const summary = data?.summary
 
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Payment history"
-        title="Transactions"
-        description="View your recorded Cash and GCash payment receipts and track pending GCash submissions."
+        eyebrow="Payments & clearance"
+        title="Payment records"
+        description="Complete record of all your paid balances, pending payments for review, and refund records."
         action={<RefreshButton label="Refresh" onRefresh={refresh} variant="secondary" />}
       />
+
+      {summary ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard label="All records" value={String(summary.totalRecords)} icon={ReceiptText} tone="info" />
+          <StatCard
+            label="Paid & recorded"
+            value={paymentMoney(summary.paidCentavos)}
+            note={`${summary.paidCount} record${summary.paidCount === 1 ? '' : 's'}`}
+            icon={CheckCircle2}
+            tone="success"
+          />
+          <StatCard
+            label="Pending review"
+            value={paymentMoney(summary.pendingCentavos)}
+            note={`${summary.pendingCount} awaiting review`}
+            icon={Clock}
+            tone={summary.pendingCount > 0 ? 'warning' : 'neutral'}
+          />
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-[var(--sl-text-secondary)]">Need to settle a charge?</span>
@@ -127,7 +176,7 @@ export function UserPaymentsPage() {
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-3 py-1.5 font-semibold text-[#0b5ea2] hover:bg-[var(--sl-surface-subtle)]"
         >
           <ReceiptText size={15} aria-hidden="true" />
-          Fines & Clearance
+          Fines &amp; Clearance
           <ArrowRight size={14} aria-hidden="true" />
         </Link>
       </div>
@@ -140,37 +189,48 @@ export function UserPaymentsPage() {
 
       <SectionCard className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sl-border)] p-4">
-          <div role="group" aria-label="Transaction filters" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label="Payment record filters" className="flex flex-wrap gap-1.5">
             {(
               [
-                ['all', 'All'],
-                ['Online', 'GCash submissions'],
-                ['Onsite', 'Recorded receipts'],
+                ['all', 'All records', summary?.totalRecords],
+                ['paid', 'Paid / Recorded', summary?.paidCount],
+                ['pending', 'Pending review', summary?.pendingCount],
+                ['other', 'Returned / Reversed', summary?.returnedCount],
               ] as const
-            ).map(([value, label]) => (
+            ).map(([value, label, count]) => (
               <button
                 key={value}
                 type="button"
-                aria-pressed={channel === value}
+                aria-pressed={statusFilter === value}
                 onClick={() => {
-                  setChannel(value)
+                  setStatusFilter(value)
                   setPage(1)
                 }}
                 className={cn(
-                  'min-h-[38px] rounded-[6px] px-3 py-1.5 text-xs font-semibold transition',
-                  channel === value
+                  'inline-flex min-h-[38px] items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-semibold transition',
+                  statusFilter === value
                     ? 'bg-[#0b5ea2] text-white'
                     : 'border border-[var(--sl-border)] bg-[var(--sl-surface)] text-[var(--sl-text)] hover:bg-[var(--sl-surface-subtle)]',
                 )}
               >
-                {label}
+                <span>{label}</span>
+                {typeof count === 'number' ? (
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[11px] tabular-nums',
+                      statusFilter === value ? 'bg-white/20 text-white' : 'bg-[var(--sl-surface-subtle)] text-[var(--sl-text-secondary)]',
+                    )}
+                  >
+                    {count}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
 
           <label className="relative flex min-w-[220px] flex-1 items-center sm:max-w-xs">
             <Search size={16} className="pointer-events-none absolute left-3 text-[var(--sl-text-secondary)]" aria-hidden="true" />
-            <span className="sr-only">Search transactions</span>
+            <span className="sr-only">Search payment records</span>
             <input
               type="search"
               placeholder="Search reference or service"
@@ -187,7 +247,7 @@ export function UserPaymentsPage() {
 
         {error ? (
           <div className="p-5">
-            <NoticeBanner tone="error" title="Could not load transactions">
+            <NoticeBanner tone="error" title="Could not load payment records">
               <p>{error}</p>
               <Button variant="secondary" className="mt-3" onClick={refresh}>
                 Try again
@@ -196,28 +256,32 @@ export function UserPaymentsPage() {
           </div>
         ) : !data || loadedKey !== filterKey ? (
           <div role="status" className="p-6 text-sm text-[var(--sl-text-secondary)]">
-            Loading transactions…
+            Loading payment records…
           </div>
-        ) : data.items.length === 0 ? (
+        ) : visibleItems.length === 0 ? (
           <div className="space-y-3 p-8 text-center">
             <h2 className="text-base font-semibold text-[var(--sl-text)]">
-              {channel === 'Online' && !search
-                ? 'No pending or returned GCash submissions'
-                : search || channel !== 'all'
-                  ? 'No matching transactions'
-                  : 'No transactions yet'}
+              {statusFilter === 'pending' && !search
+                ? 'No payments pending review'
+                : statusFilter === 'paid' && !search
+                  ? 'No paid records yet'
+                  : statusFilter === 'other' && !search
+                    ? 'No returned or reversed records'
+                    : search || statusFilter !== 'all'
+                      ? 'No matching payment records'
+                      : 'No payment records yet'}
             </h2>
             <p className="mx-auto max-w-md text-sm text-[var(--sl-text-secondary)]">
-              {channel === 'Online' && !search
-                ? 'Verified GCash payments appear under Recorded receipts. New GCash submissions waiting for staff verification appear here.'
-                : 'Recorded counter payments and submitted GCash receipts appear here.'}
+              {statusFilter === 'pending' && !search
+                ? 'Submitted GCash payments, generated GCash receipts, and refund requests waiting for staff review appear here.'
+                : 'All paid Cash and GCash balances, pending GCash payments, and refund records appear here.'}
             </p>
-            {search || channel !== 'all' ? (
+            {search || statusFilter !== 'all' ? (
               <Button
                 variant="secondary"
                 onClick={() => {
                   setSearch('')
-                  setChannel('all')
+                  setStatusFilter('all')
                   setPage(1)
                 }}
               >
@@ -227,7 +291,7 @@ export function UserPaymentsPage() {
           </div>
         ) : (
           <>
-            <ResponsiveTable label="Payment transactions">
+            <ResponsiveTable label="Payment records">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="h-[44px] border-b border-[var(--sl-border)] bg-[var(--sl-surface-subtle)] text-xs font-semibold text-[var(--sl-text-secondary)]">
@@ -241,10 +305,27 @@ export function UserPaymentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--sl-border)]">
-                  {data.items.map(row => {
+                  {visibleItems.map(row => {
                     const badge = txStatusBadge(row)
-                    const submissionMeta = row.payment as unknown as { gcashSubmission?: boolean; submissionId?: string } | null
-                    const submissionId = submissionMeta?.gcashSubmission ? submissionMeta.submissionId : null
+                    const meta = row.payment as unknown as {
+                      gcashSubmission?: boolean
+                      submissionId?: string
+                      mockGcashCheckout?: boolean
+                      kind?: string
+                      targetId?: number
+                      printingRefund?: boolean
+                      printRequest?: boolean
+                      requestId?: number
+                      openCharge?: boolean
+                    } | null
+                    const submissionId = meta?.gcashSubmission ? meta.submissionId : null
+                    const mockCheckoutTarget =
+                      meta?.mockGcashCheckout && meta.kind && meta.targetId
+                        ? `/payments/gcash?kind=${encodeURIComponent(meta.kind)}&targetId=${encodeURIComponent(String(meta.targetId))}`
+                        : null
+                    const isPrintingRefund = Boolean(meta?.printingRefund || row.kind === 'PrintingRefund')
+                    const isOpenPrintRequest = Boolean(meta?.printRequest)
+                    const isOpenCharge = Boolean(meta?.openCharge)
                     return (
                       <tr key={row.id} className="hover:bg-[var(--sl-surface-subtle)]/60">
                         <td className="px-3 py-2.5 text-xs tabular-nums text-[var(--sl-text-secondary)] first:pl-4">
@@ -298,6 +379,30 @@ export function UserPaymentsPage() {
                                 View status <ArrowRight size={13} aria-hidden="true" />
                               </Link>
                             ) : null}
+                            {mockCheckoutTarget ? (
+                              <Link
+                                to={mockCheckoutTarget}
+                                className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] px-2.5 py-1 text-xs font-semibold text-[#0b5ea2] hover:bg-[var(--sl-surface-subtle)]"
+                              >
+                                Open receipt <ArrowRight size={13} aria-hidden="true" />
+                              </Link>
+                            ) : null}
+                            {isPrintingRefund || isOpenPrintRequest ? (
+                              <Link
+                                to={`${prefix}/printing`}
+                                className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] px-2.5 py-1 text-xs font-semibold text-[#0b5ea2] hover:bg-[var(--sl-surface-subtle)]"
+                              >
+                                View print request <ArrowRight size={13} aria-hidden="true" />
+                              </Link>
+                            ) : null}
+                            {isOpenCharge ? (
+                              <Link
+                                to={`${prefix}/fines`}
+                                className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] px-2.5 py-1 text-xs font-semibold text-[#0b5ea2] hover:bg-[var(--sl-surface-subtle)]"
+                              >
+                                View charge <ArrowRight size={13} aria-hidden="true" />
+                              </Link>
+                            ) : null}
                             {row.receiptId ? (
                               <Button
                                 variant="secondary"
@@ -319,11 +424,11 @@ export function UserPaymentsPage() {
               </table>
             </ResponsiveTable>
 
-            {pages > 1 ? (
-              <nav aria-label="Transaction pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] px-4 py-3 text-xs">
-                <span className="tabular-nums text-[var(--sl-text-secondary)]">
-                  {data.pagination.total} matching transaction{data.pagination.total === 1 ? '' : 's'}
-                </span>
+            <nav aria-label="Payment record pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sl-border)] px-4 py-3 text-xs">
+              <span className="tabular-nums text-[var(--sl-text-secondary)]">
+                {data.pagination.total} matching record{data.pagination.total === 1 ? '' : 's'}
+              </span>
+              {pages > 1 ? (
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
                     Previous
@@ -335,8 +440,8 @@ export function UserPaymentsPage() {
                     Next
                   </Button>
                 </div>
-              </nav>
-            ) : null}
+              ) : null}
+            </nav>
           </>
         )}
       </SectionCard>

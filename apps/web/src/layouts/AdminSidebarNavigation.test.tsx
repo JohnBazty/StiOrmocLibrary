@@ -32,9 +32,9 @@ it('uses the requested order as visible sections, with only Books, Accounts and 
  const accounts=group('Accounts',section('File maintenance'))
  expect(within(accounts).getAllByRole('link',{hidden:true}).map(link=>link.textContent)).toEqual(['Users','QR Roster'])
  const routes=librarianNav.map(item=>item.to)
- expect(routes).toHaveLength(22)
- expect(new Set(routes).size).toBe(22)
- expect(routes.map(route=>route.replace('/librarian/','')).sort()).toEqual(['audit-logs','borrowing-policies','dashboard','reports','book-archive','categories','circulation','reservations','fines','payments','maintenance','inventory','floor-plan','printing','attendance','clearance','announcements','users','student-qr-roster','catalog','notifications','profile'].sort())
+ expect(routes).toHaveLength(21)
+ expect(new Set(routes).size).toBe(21)
+ expect(routes.map(route=>route.replace('/librarian/','')).sort()).toEqual(['audit-logs','borrowing-policies','dashboard','reports','book-archive','circulation','reservations','fines','payments','maintenance','inventory','floor-plan','printing','attendance','clearance','announcements','users','student-qr-roster','catalog','notifications','profile'].sort())
 })
 
 it('opens only the active payment branch and highlights the current page',()=>{

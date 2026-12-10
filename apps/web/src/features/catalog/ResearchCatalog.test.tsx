@@ -29,7 +29,8 @@ describe('ResearchCatalog view-only UI', () => {
     expect(await screen.findByText('This is the complete research abstract.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /borrow/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /add to cart/i })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Generate APA reference' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Generate APA reference' })).toBeNull()
+    expect(screen.getByLabelText('APA 7th Edition reference')).toBeTruthy()
   })
 
   it('keeps the drawer mounted and shows a localized error when detail loading fails', async () => {

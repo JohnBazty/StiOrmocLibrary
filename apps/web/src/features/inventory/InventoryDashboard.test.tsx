@@ -38,6 +38,8 @@ describe('InventoryDashboard', () => {
     expect(screen.queryByText('Scanner listening')).toBeNull()
     expect(screen.queryByText('CSV')).toBeNull()
     expect(screen.getByRole('button', { name: 'Export book inventory PDF' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Bulk export PDF \(0\)/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Bulk export PNG \(0\)/i })).toBeTruthy()
     fireEvent.click(screen.getByRole('button',{name:'Research & thesis'}))
     expect(screen.getByRole('button', { name: 'Export research inventory PDF' })).toBeTruthy()
   })
@@ -122,6 +124,39 @@ describe('InventoryDashboard', () => {
     expect((screen.getByRole('combobox', { name: 'Filter research by condition' }) as HTMLSelectElement).value).toBe('for_repair')
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/inventory/thesis?') && String(url).includes('condition_state=for_repair'))).toBe(true)
     window.history.replaceState({}, '', '/librarian/inventory')
+  })
+
+  it('groups multiple copies of the same title into one row and reveals copy details via Show more details', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/inventory/thesis/summary')) return json({ success: true, data: { total_thesis_materials: 0, damaged_thesis_count: 0, lost_thesis_count: 0 } })
+      if (url.includes('/inventory/thesis?')) return json({ success: true, data: [], meta: { pagination: { page: 1, limit: 25, total: 0, total_pages: 0 } } })
+      if (url.includes('/summary')) return json({ success: true, data: { total_catalog_materials: 1, total_physical_copies: 3, damaged_copies_count: 0, lost_copies_count: 0 } })
+      if (url.includes('/copies?')) return json({
+        success: true,
+        data: [
+          { physical_copy_id: 10, title_id: 7, item_title: 'Clean Code', authors: ['Robert C. Martin'], category_name: 'Programming', accession_number: 'ACC-010', barcode: 'BC-010', shelf_location: 'Shelf A', shelf_column: 1, shelf_row: 1, condition_status: 'Good', availability_status: 'Available', last_verified_at: null, row_version: 1 },
+          { physical_copy_id: 11, title_id: 7, item_title: 'Clean Code', authors: ['Robert C. Martin'], category_name: 'Programming', accession_number: 'ACC-011', barcode: 'BC-011', shelf_location: 'Shelf A', shelf_column: 1, shelf_row: 1, condition_status: 'Good', availability_status: 'Borrowed', last_verified_at: null, row_version: 1 },
+          { physical_copy_id: 12, title_id: 7, item_title: 'Clean Code', authors: ['Robert C. Martin'], category_name: 'Programming', accession_number: 'ACC-012', barcode: 'BC-012', shelf_location: 'Shelf A', shelf_column: 1, shelf_row: 1, condition_status: 'Good', availability_status: 'Available', last_verified_at: null, row_version: 1 },
+        ],
+        meta: { pagination: { page: 1, limit: 25, total: 3, total_pages: 1 } },
+      })
+      throw new Error(`Unexpected request: ${url}`)
+    }))
+
+    render(<InventoryDashboard />)
+    await screen.findByText('Clean Code')
+    expect(screen.getAllByText('Clean Code')).toHaveLength(1)
+    expect(screen.getByText('3 copies')).toBeTruthy()
+    expect(screen.queryByText('ACC-010')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Show more details \(3\)/i }))
+    expect(screen.getByText('ACC-010')).toBeTruthy()
+    expect(screen.getByText('ACC-011')).toBeTruthy()
+    expect(screen.getByText('ACC-012')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Hide details/i }))
+    expect(screen.queryByText('ACC-010')).toBeNull()
   })
 })
 

@@ -1,8 +1,9 @@
 import { TimeField12, formatTime12 } from '../../components/TimeField12'
+import { validateTimeRange } from '../../lib/date-time-validation'
 import { AlertTriangle, CheckCircle2, CircleDollarSign, Clock, ShieldAlert, SlidersHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, PageHeader, SectionCard, StatCard, StatusBadge } from '../../components/ui'
 import { finePoliciesApi, FinePolicyError, type FinePolicyInput, type FinePolicyList, type FinePolicyVersion } from './fine-policies-api'
 import { RefreshButton } from '../../components/RefreshButton'
 
@@ -126,8 +127,10 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
     if (!Number.isFinite(m) || m <= 0 || m > CAP_CEILING) return `Maximum fine cap must be between PHP 0.01 and PHP ${CAP_CEILING.toFixed(2)}.`
     if (h > d) return 'Hourly rate cannot exceed the daily rate.'
     if (d > m) return 'Daily rate cannot exceed the maximum fine cap.'
+    const hoursErr = validateTimeRange(inlineDraft.hourlyStartsAt, inlineDraft.hourlyEndsAt, { label: 'Fine hours', allowBothBlank: true })
+    if (hoursErr) return hoursErr
     return ''
-  }, [inlineDraft.hourlyRate, inlineDraft.dailyRate, inlineDraft.maximumPenalty])
+  }, [inlineDraft.hourlyRate, inlineDraft.dailyRate, inlineDraft.maximumPenalty, inlineDraft.hourlyStartsAt, inlineDraft.hourlyEndsAt])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -304,7 +307,7 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
 
           <form onSubmit={submitInline} className="grid gap-4 sm:grid-cols-3">
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              New hourly rate (PHP)
+              New hourly rate (PHP)<RequiredMark />
               <input
                 required
                 type="number"
@@ -318,7 +321,7 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
               />
             </label>
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              New daily rate (PHP)
+              New daily rate (PHP)<RequiredMark />
               <input
                 required
                 type="number"
@@ -332,7 +335,7 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
               />
             </label>
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              New maximum cap (PHP)
+              New maximum cap (PHP)<RequiredMark />
               <input
                 required
                 type="number"
@@ -347,7 +350,7 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
             </label>
 
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-              Effective start date
+              Effective start date<RequiredMark />
               <input
                 required
                 type="date"
@@ -358,12 +361,12 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
               />
             </label>
             <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
-              <TimeField12 label="Fine hours start" optional value={inlineDraft.hourlyStartsAt} onChange={(value) => editInline({ hourlyStartsAt: value })} />
-              <TimeField12 label="Fine hours end" optional value={inlineDraft.hourlyEndsAt} onChange={(value) => editInline({ hourlyEndsAt: value })} />
+              <TimeField12 label="Fine hours start" optional required={Boolean(inlineDraft.hourlyEndsAt)} value={inlineDraft.hourlyStartsAt} onChange={(value) => editInline({ hourlyStartsAt: value })} />
+              <TimeField12 label="Fine hours end" optional required={Boolean(inlineDraft.hourlyStartsAt)} value={inlineDraft.hourlyEndsAt} onChange={(value) => editInline({ hourlyEndsAt: value })} />
               <p className="text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">Optional fine hours: hourly fines count only between these times. Leave both empty to count until the library closes.</p>
             </div>
             <label className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200 sm:col-span-2">
-              Reason for policy update (min 10 characters)
+              Reason for policy update (min 10 characters)<RequiredMark />
               <input
                 required
                 minLength={10}
@@ -459,22 +462,27 @@ export function AdminFinePoliciesPage({ embedded = false }: { embedded?: boolean
             </header>
             <form onSubmit={submit} className="grid gap-4 p-5 sm:grid-cols-3">
               {amountFields.map(([key, label]) => (
-                <label key={key} className="text-sm font-bold text-slate-800 dark:text-slate-200">{label} (PHP)
+                <label key={key} className="text-sm font-bold text-slate-800 dark:text-slate-200">{label} (PHP)<RequiredMark />
                   <input required type="number" inputMode="decimal" min={key === 'maximumPenalty' ? 0.01 : 0} max={CAP_CEILING} step="0.01" name={key} value={draft[key]} onChange={(event) => edit({ [key]: event.target.value })} className={`${field} mt-1`} {...invalid(key)} />
                   {fieldHint(key)}
                 </label>
               ))}
               <div className="grid gap-3 sm:col-span-3 sm:grid-cols-2">
-                <TimeField12 label="Fine hours start" optional value={draft.hourlyStartsAt} onChange={(value) => edit({ hourlyStartsAt: value })} />
-                <TimeField12 label="Fine hours end" optional value={draft.hourlyEndsAt} onChange={(value) => edit({ hourlyEndsAt: value })} />
+                <TimeField12 label="Fine hours start" optional required={Boolean(draft.hourlyEndsAt)} value={draft.hourlyStartsAt} onChange={(value) => edit({ hourlyStartsAt: value })} />
+                <TimeField12 label="Fine hours end" optional required={Boolean(draft.hourlyStartsAt)} value={draft.hourlyEndsAt} onChange={(value) => edit({ hourlyEndsAt: value })} />
+                {validateTimeRange(draft.hourlyStartsAt, draft.hourlyEndsAt, { label: 'Fine hours', allowBothBlank: true }) ? (
+                  <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 sm:col-span-2 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+                    {validateTimeRange(draft.hourlyStartsAt, draft.hourlyEndsAt, { label: 'Fine hours', allowBothBlank: true })}
+                  </p>
+                ) : null}
                 <p className="text-xs text-slate-600 sm:col-span-2 dark:text-slate-300">Optional. Hourly fines count only between these times on the due date. Leave both empty to count until the library closes.</p>
                 {fieldHint('hourlyStartsAt')}{fieldHint('hourlyEndsAt')}
               </div>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200 sm:col-span-3">Starts on
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200 sm:col-span-3">Starts on<RequiredMark />
                 <input required name="effectiveOn" type="date" min={todayCampusDate()} value={draft.effectiveOn} onChange={(event) => edit({ effectiveOn: event.target.value })} className={`${field} mt-1`} {...invalid('effectiveOn')} />
                 {fieldHint('effectiveOn')}
               </label>
-              <label className="text-sm font-bold text-slate-800 dark:text-slate-200 sm:col-span-3">Reason for the change
+              <label className="text-sm font-bold text-slate-800 dark:text-slate-200 sm:col-span-3">Reason for the change<RequiredMark />
                 <textarea required name="changeReason" minLength={10} maxLength={500} rows={3} value={draft.changeReason} onChange={(event) => edit({ changeReason: event.target.value })} className={`${field} mt-1 h-auto py-2`} {...invalid('changeReason')} />
                 {fieldHint('changeReason')}
               </label>

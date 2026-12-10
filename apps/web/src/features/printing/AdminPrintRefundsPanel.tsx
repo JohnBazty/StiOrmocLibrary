@@ -303,7 +303,7 @@ export function AdminPrintRefundsPanel() {
                 : undefined
             }
           >
-            <textarea
+            <textarea aria-required="true"
               id="reject-refund-reason"
               rows={3}
               maxLength={1000}

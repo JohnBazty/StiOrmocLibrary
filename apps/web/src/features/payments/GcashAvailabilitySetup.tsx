@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { QrCode, Upload } from 'lucide-react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { Button, NoticeBanner, SectionCard, cn } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard, cn } from '../../components/ui'
 import { gcashApi, type GcashAdminConfig, type GcashCheckoutMode } from './payments-api'
 
 const MAX_BYTES = 3 * 1024 * 1024
@@ -160,9 +160,9 @@ export function GcashAvailabilitySetup() {
 
             <div className="space-y-1.5">
               <label htmlFor={nameId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
-                Library GCash account name
+                Library GCash account name<RequiredMark />
               </label>
-              <input
+              <input aria-required="true"
                 id={nameId}
                 type="text"
                 maxLength={120}
@@ -223,9 +223,9 @@ export function GcashAvailabilitySetup() {
 
               <div className="space-y-1">
                 <label htmlFor="gcash-checkout-mode" className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
-                  GCash checkout mode
+                  GCash checkout mode<RequiredMark />
                 </label>
-                <select
+                <select aria-required="true"
                   id="gcash-checkout-mode"
                   value={checkoutMode}
                   disabled={busy}
@@ -263,9 +263,9 @@ export function GcashAvailabilitySetup() {
 
             <div className="space-y-1.5">
               <label htmlFor={reasonId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
-                Reason for this change <span className="text-[#b42318]" aria-hidden="true">*</span>
+                Reason for this change<RequiredMark />
               </label>
-              <input
+              <input aria-required="true"
                 id={reasonId}
                 type="text"
                 maxLength={1000}
@@ -309,9 +309,9 @@ export function GcashAvailabilitySetup() {
 
         <div className="space-y-2">
           <label htmlFor={qrId} className="block text-[13px] font-semibold text-[var(--sl-text)]">
-            Select QR image
+            Select QR image<RequiredMark />
           </label>
-          <input
+          <input aria-required="true"
             ref={fileInputRef}
             id={qrId}
             type="file"

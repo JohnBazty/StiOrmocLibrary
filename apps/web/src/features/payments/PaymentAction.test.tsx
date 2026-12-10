@@ -125,4 +125,22 @@ describe('PaymentAction', () => {
     const statusLink = screen.getByRole('link', { name: /View GCash status/i })
     expect(statusLink.getAttribute('href')).toBe('/payments/result?submission=00000000-0000-4000-8000-000000000011')
   })
+
+  it('shows N/A with the blocked reason when payment is not yet allowed (e.g. accruing fine)', async () => {
+    vi.spyOn(gcashApi, 'options').mockResolvedValue({
+      ...baseOptions,
+      kind: 'Fine',
+      targetId: 202,
+      paymentAllowed: false,
+      blockedReason: 'Return the overdue book first before paying this fine.',
+    })
+    render(
+      <MemoryRouter>
+        <PaymentAction kind="Fine" targetId={202} title="Clean Code" allowNew={false} />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('N/A')).toBeTruthy()
+    expect(screen.getByText(/Return the overdue book first before paying this fine\./i)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Pay with GCash/i })).toBeNull()
+  })
 })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2, Download, Eye, EyeOff, Smartphone, Upload } from 'lucide-react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { Button, FormField, LumoDialog, NoticeBanner, cn } from '../../components/ui'
+import { RequiredMark, Button, FormField, LumoDialog, NoticeBanner, cn } from '../../components/ui'
 import { GcashReferenceInput, type GcashReferenceStatus } from '../payments/GcashReferenceInput'
 import { notifyPaymentUpdate } from '../payments/payment-updates'
 import { formatGcashReference, gcashApi, receiptDeliveryApi } from '../payments/payments-api'
@@ -285,7 +285,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <FormField
                     id="mock-refund-mobile"
-                    label="Library GCash mobile number"
+                    label="Demo GCash mobile number"
                     required
                     helperText="11-digit number starting with 09."
                   >
@@ -295,7 +295,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                         aria-hidden="true"
                         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sl-text-secondary)]"
                       />
-                      <input
+                      <input aria-required="true"
                         id="mock-refund-mobile"
                         type="tel"
                         inputMode="numeric"
@@ -311,12 +311,12 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
 
                   <FormField
                     id="mock-refund-pin"
-                    label="4-digit MPIN"
+                    label="4-digit demo MPIN"
                     required
-                    helperText="Enter your 4-digit GCash MPIN."
+                    helperText="Use the demo PIN. Keep your real GCash MPIN private."
                   >
                     <div className="relative">
-                      <input
+                      <input aria-required="true"
                         id="mock-refund-pin"
                         type={showMockPin ? 'text' : 'password'}
                         inputMode="numeric"
@@ -366,7 +366,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
                     <Upload size={16} aria-hidden="true" />
                     {proofFile ? 'Choose another screenshot' : 'Choose refund screenshot'}
                   </label>
-                  <input
+                  <input aria-required="true"
                     id="refund-proof-upload"
                     type="file"
                     accept="image/png,image/jpeg"
@@ -390,7 +390,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
           </>
         ) : (
           <label className="flex cursor-pointer items-start gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3.5 text-sm">
-            <input
+            <input aria-required="true"
               type="checkbox"
               checked={cashConfirmed}
               disabled={busy}
@@ -398,7 +398,7 @@ export function CompletePrintRefundDialog({ refund, onClose, onCompleted }: Prop
               className="mt-0.5 h-4 w-4 accent-[#0b5ea2]"
             />
             <span className="font-medium text-[var(--sl-text-header)]">
-              I verified the borrower&apos;s STI School ID and handed back ₱{Number(detail.refundAmountPhp).toFixed(2)} in cash.
+              I verified the borrower&apos;s STI Student or Employee ID and handed back ₱{Number(detail.refundAmountPhp).toFixed(2)} in cash.<RequiredMark />
             </span>
           </label>
         )}

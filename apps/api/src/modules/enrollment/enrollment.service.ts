@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
@@ -309,6 +310,20 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
       if (!['Complete','Partial'].includes(scope)) throw fail('Choose complete or partial roster.')
       const initial=await run(actor,false,q=>semester(q,semesterId))
       const roster=await parseEnrollmentFile(file,{academicYear:initial.academic_year,termName:initial.term_name,listedEnrolled:true,role})
+      const excluded = new Set<string>()
+      if (typeof input.excludedRows === 'string' && input.excludedRows.trim()) {
+        let parsedExcluded: unknown
+        try { parsedExcluded = JSON.parse(input.excludedRows) } catch { throw fail('Invalid excluded rows list.') }
+        if (!Array.isArray(parsedExcluded) || parsedExcluded.length > 5000) throw fail('Invalid excluded rows list.')
+        for (const item of parsedExcluded) if (typeof item === 'string' && item.length <= 200) excluded.add(item)
+      }
+      if (excluded.size > 0) {
+        roster.rows = roster.rows.filter(r => !excluded.has(`${r.sheet}:${r.row}`))
+        roster.errors = roster.rows.filter(r => r.errors.length > 0).length
+        roster.warnings = roster.rows.filter(r => r.warnings.length > 0).length
+        roster.fingerprint = createHash('sha256').update(`${roster.fingerprint}|${[...excluded].sort().join(',')}`).digest('hex')
+      }
+      if (!roster.rows.length) throw fail('At least one roster row must remain to import.')
       if (roster.errors) throw new HttpError(422,'ROSTER_ROWS_INVALID',`Fix ${roster.errors} roster row(s) and upload again. The existing roster was kept.`, {
         rows: roster.rows.filter(r=>r.errors.length).slice(0,25).map(r=>({sheet:r.sheet,row:r.row,errors:r.errors})),
       })
@@ -425,11 +440,31 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
         return { ended:true }
       })
     },
-    async roster(actor: number, semesterId: unknown, pageValue: unknown, query: unknown) {
+    async roster(actor: number, semesterId: unknown, pageValue: unknown, query: unknown, filters?: { program?: unknown; yearLevel?: unknown; accountStatus?: unknown; sort?: unknown }) {
       return run(actor,true,async q => {
         await closeDue(q)
         const term=await semester(q,semesterId)
         const page=pageValue===undefined?1:id(pageValue), search=text(query).slice(0,100)
+        const program=text(filters?.program).slice(0,150)
+        const yearLevel=text(filters?.yearLevel).slice(0,50)
+        const accountStatus=text(filters?.accountStatus).slice(0,30)
+        const sortKey=text(filters?.sort)
+        const orderBy: Record<string, string> = {
+          id_asc: 'school_id ASC',
+          id_desc: 'school_id DESC',
+          name_asc: 'LOWER(student_name) ASC, school_id ASC',
+          name_desc: 'LOWER(student_name) DESC, school_id ASC',
+          year_asc: 'COALESCE(year_level, \'\') ASC, LOWER(student_name) ASC',
+          year_desc: 'COALESCE(year_level, \'\') DESC, LOWER(student_name) ASC',
+        }
+        const orderSql = orderBy[sortKey] ?? orderBy.id_asc
+        const where: string[] = ["STRPOS(LOWER(CONCAT_WS(' ',school_id,student_name)),LOWER(?))>0"]
+        const params: unknown[] = [term.semester_id,term.semester_id,!term.ended_at,search]
+        if (program) { where.push('LOWER(COALESCE(program,\'\'))=LOWER(?)'); params.push(program) }
+        if (yearLevel) { where.push('LOWER(COALESCE(year_level,\'\'))=LOWER(?)'); params.push(yearLevel) }
+        if (accountStatus === 'Registered') where.push('account_id IS NOT NULL')
+        else if (accountStatus === 'Not registered') where.push('account_id IS NULL')
+        params.push((page-1)*50)
         const [rows]=await q.execute<RowDataPacket[]>(`WITH roster AS (${currentRosterSql}), students AS (
           SELECT COALESCE(r.school_id,m.school_id) AS school_id,COALESCE(m.student_name,r.student_name) AS student_name,
           r.program,r.year_level,m.closed_status,m.closed_auth_version IS NOT NULL AS deactivated_at_end,
@@ -439,8 +474,8 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
           FROM roster r FULL JOIN (SELECT m.* FROM enrollment_semester_members m JOIN accounts member_account USING(account_id) WHERE semester_id=? AND member_account.role='${role}') m USING(school_id)
           LEFT JOIN accounts a ON a.school_id=r.school_id AND a.role='${role}' AND ?::boolean
           LEFT JOIN users u ON u.user_id=a.user_id
-        ) SELECT * FROM students WHERE STRPOS(LOWER(CONCAT_WS(' ',school_id,student_name)),LOWER(?))>0
-          ORDER BY school_id LIMIT 51 OFFSET ?`,[term.semester_id,term.semester_id,!term.ended_at,search,(page-1)*50])
+        ) SELECT * FROM students WHERE ${where.join(' AND ')}
+          ORDER BY ${orderSql} LIMIT 51 OFFSET ?`,params)
         return { rows:rows.slice(0,50), more:rows.length>50, page, archived:Boolean(term.ended_at) }
       })
     },

@@ -4,7 +4,7 @@ import { UserAccountTotals } from './UserAccountTotals'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { BadgeCheck, Search, UserCheck, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button, PageHeader, SectionCard, StatCard } from '../../components/ui'
+import { RequiredMark, Button, PageHeader, SectionCard, StatCard } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { StaffAccountForm } from './StaffAccountForm'
 import { SignInAccessPanel } from './SignInAccessPanel'
@@ -12,7 +12,7 @@ import { usersApi, type AccountStatus, type ActiveUser, type DirectoryUser, type
 import { RefreshButton } from '../../components/RefreshButton'
 
 const field = 'h-10 w-full rounded-xl border border-[#0b5ea2]/20 bg-white px-3 text-sm text-[#0b5ea2] outline-none focus:border-[#0b5ea2]'
-const initial: UserFilters = { q: '', role: '', program: '', clearance: '', status: 'Active', page: 1, limit: 25 }
+const initial: UserFilters = { q: '', role: '', program: '', yearLevel: '', clearance: '', status: 'Active', sort: 'name_asc', page: 1, limit: 25 }
 
 export function AdminUsersPage() {
   const role = getCurrentIdentity()?.role
@@ -98,18 +98,20 @@ export function AdminUsersPage() {
       setRefresh(value => value + 1)
     }} />}
     <UserAccountTotals refreshKey={refresh} accounts={summary}/>
-    <SectionCard className="mb-5 p-4"><div className="grid gap-3 md:grid-cols-5">
+    <SectionCard className="mb-5 p-4"><div className="grid gap-3 md:grid-cols-4 xl:grid-cols-7">
       <label className={`${field} flex items-center gap-2`}><Search size={15} /><input aria-label="Search users" className="w-full outline-none" placeholder="Name, ID, or email" value={filters.q} onChange={event => update({ q: event.target.value })} /></label>
       <select aria-label="Account status" className={field} value={filters.status} onChange={event => {
         const status = event.target.value
-        update(status === 'Not registered' || unregistered ? { status, role: '', program: '', clearance: '' } : { status })
+        update(status === 'Not registered' || unregistered ? { status, role: '', program: '', yearLevel: '', clearance: '' } : { status })
       }}><option>Active</option><option value="">All statuses</option><option>Not registered</option><option>Deactivated</option><option>Archived</option></select>
       <select aria-label="User role" className={field} disabled={unregistered} value={unregistered ? 'Student' : filters.role} onChange={event => update({ role: event.target.value })}><option value="">All roles</option>{['Student', 'Faculty', 'Librarian', 'Staff', 'Admin'].map(role => <option key={role}>{role}</option>)}</select>
-      <select aria-label="Program" className={field} value={filters.program} onChange={event => update({ program: event.target.value })}><option value="">All programs</option>{programs.map(program => <option key={program}>{program}</option>)}</select>
+      <select aria-label="Program or department" className={field} value={filters.program} onChange={event => update({ program: event.target.value })}><option value="">All programs / departments</option>{programs.map(program => <option key={program}>{program}</option>)}</select>
+      <select aria-label="Year level" className={field} value={filters.yearLevel} onChange={event => update({ yearLevel: event.target.value })}><option value="">All year levels</option><option value="Grade 11">Grade 11</option><option value="Grade 12">Grade 12</option><option value="1st Year">1st Year</option><option value="2nd Year">2nd Year</option><option value="3rd Year">3rd Year</option><option value="4th Year">4th Year</option></select>
       <select aria-label="Clearance" className={field} disabled={unregistered} value={filters.clearance} onChange={event => update({ clearance: event.target.value })}><option value="">{unregistered ? 'Clearance does not apply' : 'All clearance states'}</option><option>Cleared</option><option>Not Cleared</option></select>
+      <select aria-label="Sort users" className={field} value={filters.sort} onChange={event => update({ sort: event.target.value })}><option value="name_asc">Name (A–Z)</option><option value="name_desc">Name (Z–A)</option><option value="id_asc">ID (A–Z)</option><option value="id_desc">ID (Z–A)</option><option value="year_asc">Year level (low–high)</option><option value="year_desc">Year level (high–low)</option></select>
     </div></SectionCard>
     <SectionCard><div className="border-b border-[#0b5ea2]/15 p-5"><h2 className="font-bold text-[#0b5ea2]">{unregistered ? 'Students without accounts' : 'Account directory'}</h2><p className="text-xs text-[#0b5ea2]/65">{loading ? 'Loading…' : unregistered ? `${pagination.total.toLocaleString('en-PH')} matching students from the most recently imported open semester` : `${pagination.total} matching accounts · Profile details are edited by account owners`}</p></div>
-      <ResponsiveTable><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#0b5ea2] text-white"><tr>{['User', 'School ID', 'Role', 'Program / unit', 'Year / level', 'Clearance', 'Status', 'Action'].map(label => <th key={label} className="px-5 py-3 text-xs">{label}</th>)}</tr></thead><tbody>
+      <ResponsiveTable><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#0b5ea2] text-white"><tr>{['User', 'Student / Employee ID', 'Role', 'Program / unit', 'Year / level', 'Clearance', 'Status', 'Action'].map(label => <th key={label} className="px-5 py-3 text-xs">{label}</th>)}</tr></thead><tbody>
         {loading ? <tr><td colSpan={8} className="p-10 text-center text-[#0b5ea2]">Loading users…</td></tr> : rows.length === 0 ? <tr><td colSpan={8} className="p-10 text-center text-[#0b5ea2]">{unregistered ? 'No unregistered students match these filters.' : 'No accounts match these filters.'}</td></tr> : rows.map(user => <tr key={user.school_id} className="border-b border-[#0b5ea2]/10 text-[#0b5ea2]"><td className="px-5 py-4"><b>{user.full_name}</b><p className="text-xs opacity-70">{user.email}</p></td><td className="px-5 py-4 font-mono text-xs">{user.school_id}</td><td className="px-5 py-4">{user.role}</td><td className="px-5 py-4">{user.program}</td><td className="px-5 py-4">{user.year_or_unit}</td><td className="px-5 py-4">{user.clearance_status}</td><td className="px-5 py-4"><span className="rounded-full bg-[#0b5ea2] px-2 py-1 text-xs font-bold text-white">{user.account_status}</span></td><td className="px-5 py-4">{user.id === null ? <span className="text-xs">Account not created</span> : <button className="font-bold underline" onClick={() => void open(user)}>View record</button>}</td></tr>)}
       </tbody></table></ResponsiveTable><div className="flex justify-end gap-2 p-4"><Button variant="secondary" disabled={filters.page <= 1} onClick={() => update({ page: filters.page - 1 })}>Previous</Button><span className="self-center text-xs font-bold text-[#0b5ea2]">Page {pagination.page} of {Math.max(1, pagination.total_pages)}</span><Button variant="secondary" disabled={filters.page >= pagination.total_pages} onClick={() => update({ page: filters.page + 1 })}>Next</Button></div>
     </SectionCard>
@@ -121,7 +123,7 @@ export function AdminUsersPage() {
       {role==='Librarian'&&detail.role==='Faculty'&&<FacultyDepartment key={detail.id} accountId={detail.id}/>}
       {canManage && detail.role !== 'Admin' ? <>
         <div className="mt-6 border-t border-[#0b5ea2]/15 pt-5"><h3 className="font-bold">Account status</h3><p className="mt-1 text-sm">Deactivating prevents sign-in. Find this account in Library users by selecting Deactivated under Account status. All records remain available here.</p><div className="mt-3 flex flex-wrap gap-2">{(detail.account_status === 'Active' ? ['Deactivated'] : ['Active']).map(status => <button key={status} onClick={() => { setNextStatus(status as AccountStatus); setStatusReason('') }} className="rounded-xl border border-[#0b5ea2] px-3 py-2 text-sm font-bold">{status === 'Active' ? 'Reactivate' : 'Deactivate'}</button>)}</div>
-          {nextStatus && <div className="mt-4 rounded-xl border border-[#0b5ea2]/20 p-4"><p className="font-bold">Confirm {nextStatus.toLowerCase()} status</p><label className="mt-2 block text-xs font-bold">Audit reason<input className={`${field} mt-1`} value={statusReason} onChange={event => setStatusReason(event.target.value)} placeholder="Why is this status changing?" /></label><div className="mt-3 flex gap-2"><Button disabled={saving || statusReason.trim().length < 3} onClick={() => void saveStatus()}>Confirm</Button><Button variant="secondary" onClick={() => setNextStatus(null)}>Cancel</Button></div></div>}
+          {nextStatus && <div className="mt-4 rounded-xl border border-[#0b5ea2]/20 p-4"><p className="font-bold">Confirm {nextStatus.toLowerCase()} status</p><label className="mt-2 block text-xs font-bold">Audit reason<RequiredMark /><input aria-required="true" className={`${field} mt-1`} value={statusReason} onChange={event => setStatusReason(event.target.value)} placeholder="Why is this status changing?" /></label><div className="mt-3 flex gap-2"><Button disabled={saving || statusReason.trim().length < 3} onClick={() => void saveStatus()}>Confirm</Button><Button variant="secondary" onClick={() => setNextStatus(null)}>Cancel</Button></div></div>}
         </div>
         {detail.id !== getCurrentIdentity()?.userId && <SignInAccessPanel key={detail.id} accountId={detail.id} onChanged={() => void reloadDetail(detail.id).catch(() => undefined)} />}
       </> : <p className="mt-5 text-sm">This account is view-only here. Account owners edit their own profile details.</p>}

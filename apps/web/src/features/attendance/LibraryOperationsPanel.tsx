@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
-import { Button, FieldTooltip, LumoDialog, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, FieldTooltip, LumoDialog, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { attendanceApi, type AttendancePurposeOption, type LibraryEvent, type OperationalState } from './attendance-api'
 import { RefreshButton } from '../../components/RefreshButton'
@@ -172,7 +172,7 @@ export function LibraryOperationsPanel({
           }}
         >
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-            Event title
+            Event title<RequiredMark />
             <FieldTooltip label="Event title help" text="Name of the class, meeting, or seminar shown on the library schedule." />
             <input
               className="sl-input mt-1"
@@ -183,9 +183,9 @@ export function LibraryOperationsPanel({
             />
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-            Event type
+            Event type<RequiredMark />
             <FieldTooltip label="Event type help" text="Categorize the booking as a Class, Meeting, or Seminar." />
-            <select
+            <select aria-required="true"
               className="sl-input mt-1"
               value={form.kind}
               onChange={e => patchForm({ kind: e.target.value })}
@@ -196,7 +196,7 @@ export function LibraryOperationsPanel({
             </select>
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-            Affected space
+            Affected space<RequiredMark />
             <FieldTooltip label="Affected space help" text="Library area reserved for this event, such as the Main reading area or AVR." />
             <input
               className="sl-input mt-1"
@@ -208,7 +208,7 @@ export function LibraryOperationsPanel({
             />
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-            Seats this event uses
+            Seats this event uses<RequiredMark />
             <FieldTooltip label="Seats used help" text="Seats reserved by the event. Remaining seats for walk-ins are calculated automatically." />
             <input
               className="sl-input mt-1"
@@ -226,7 +226,7 @@ export function LibraryOperationsPanel({
             ) : null}
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-            Starts at (Manila)
+            Starts at (Manila)<RequiredMark />
             <input
               className="sl-input mt-1"
               type="datetime-local"
@@ -237,7 +237,7 @@ export function LibraryOperationsPanel({
             />
           </label>
           <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-            Ends at (Manila)
+            Ends at (Manila)<RequiredMark />
             <input
               className="sl-input mt-1"
               type="datetime-local"
@@ -352,8 +352,8 @@ export function LibraryOperationsPanel({
             <div className="mt-3 space-y-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3.5">
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[200px] flex-1 text-xs font-semibold text-[var(--sl-text-secondary)]">
-                  Add attendance purpose
-                  <input
+                  Add attendance purpose<RequiredMark />
+                  <input aria-required="true"
                     className="sl-input mt-1"
                     maxLength={80}
                     placeholder="Example: Group study"
@@ -362,8 +362,8 @@ export function LibraryOperationsPanel({
                   />
                 </label>
                 <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                  Service type
-                  <select
+                  Service type<RequiredMark />
+                  <select aria-required="true"
                     className="sl-input mt-1"
                     value={newPurposeKind}
                     onChange={(event) => setNewPurposeKind(event.target.value as 'General' | 'Borrowing' | 'Printing')}
@@ -458,7 +458,7 @@ export function LibraryOperationsPanel({
                 }}
               >
                 <label className="text-xs font-semibold text-[var(--sl-text-secondary)]">
-                  Minutes before closing
+                  Minutes before closing<RequiredMark />
                   <input
                     className="sl-input mt-1 w-36"
                     type="number"

@@ -81,3 +81,25 @@ it('blocks early closure and shows ended semesters and their records in the dedi
   expect(screen.getByRole('button', { name: 'View saved records' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'End Semester' })).toBeNull()
 })
+
+it('shows Remove and Undo controls on RosterPreviewTable when row exclusion is enabled', () => {
+  const onToggle = vi.fn()
+  const preview = {
+    studentCount: 2, errorCount: 1, warningCount: 0,
+    sheets: [{
+      name: 'Roster', headings: ['Student ID'],
+      rows: [
+        { row: 2, cells: ['02000123456'], errors: [], warnings: [] },
+        { row: 3, cells: ['BAD-ID'], errors: ['Student ID uses numbers only.'], warnings: [] },
+      ],
+    }],
+  }
+  const { rerender } = render(<RosterPreviewTable preview={preview} excludedRows={new Set()} onToggleExcludeRow={onToggle} />)
+  const removeButtons = screen.getAllByRole('button', { name: 'Remove' })
+  expect(removeButtons).toHaveLength(2)
+  fireEvent.click(removeButtons[1])
+  expect(onToggle).toHaveBeenCalledWith('Roster:3')
+  rerender(<RosterPreviewTable preview={preview} excludedRows={new Set(['Roster:3'])} onToggleExcludeRow={onToggle} />)
+  expect(screen.getByText(/1 students to import\./)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
+})

@@ -44,7 +44,7 @@ export function StudentDashboard() {
             <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">Search the collection before you arrive, track your transactions, and keep your clearance on schedule.</p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link to="/student/library"><Button className="bg-[#FFF200] text-[#0b5ea2] hover:bg-[#FFF200]">Explore catalog <ArrowRight size={16} /></Button></Link>
-              <Link to="/student/research"><Button variant="ghost" className="bg-white/10 text-white hover:bg-white/15 hover:text-white">Browse research</Button></Link>
+              <Link to="/student/library?kind=Research%2FThesis"><Button variant="ghost" className="bg-white/10 text-white hover:bg-white/15 hover:text-white">Browse research</Button></Link>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3 lg:w-72">

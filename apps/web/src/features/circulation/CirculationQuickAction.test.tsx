@@ -48,8 +48,8 @@ it('a different user clears previous choices and subsequent scans in Return only
 it('School ID fallback preserves leading zeros and offers requested books and selected active returns without a QR',async()=>{
  vi.mocked(deskCirculationApi.quickManualBorrower).mockImplementation(async(_id,mode)=>({borrower,loans:{page:1,more:false,rows:mode==='Return'?[{id:42,kind:'TakeHome',title:'Manual active loan',barcode:'COPY-2',borrowedAt:'2026-11-17T08:00:00+08:00',dueAt:'2026-11-18T08:59:00+08:00',status:'Borrowed',cover:null}]:[]}}))
  render(<CirculationQuickAction onClose={()=>{}}/>)
- fireEvent.click(screen.getByRole('button',{name:'Enter School ID manually'}))
- fireEvent.change(screen.getByLabelText('School ID'),{target:{value:'00012345'}})
+ fireEvent.click(screen.getByRole('button',{name:'Enter Student / Employee ID manually'}))
+ fireEvent.change(screen.getByLabelText('Student or Employee ID'),{target:{value:'00012345'}})
  fireEvent.click(screen.getByRole('button',{name:'Find borrower'}))
  expect(await screen.findByText('Requested book')).toBeTruthy()
  expect(deskCirculationApi.quickManualBorrower).toHaveBeenCalledWith('00012345','Borrow',1)
@@ -62,8 +62,8 @@ it('School ID fallback preserves leading zeros and offers requested books and se
 it('invalid School ID lookup clears the previous borrower and displays the server explanation',async()=>{
  vi.mocked(deskCirculationApi.quickManualBorrower).mockRejectedValue(new Error('No active library account matches this School ID.'))
  render(<CirculationQuickAction onClose={()=>{}}/>)
- fireEvent.click(screen.getByRole('button',{name:'Enter School ID manually'}))
- fireEvent.change(screen.getByLabelText('School ID'),{target:{value:'UNKNOWN'}})
+ fireEvent.click(screen.getByRole('button',{name:'Enter Student / Employee ID manually'}))
+ fireEvent.change(screen.getByLabelText('Student or Employee ID'),{target:{value:'UNKNOWN'}})
  fireEvent.click(screen.getByRole('button',{name:'Find borrower'}))
  expect((await screen.findByRole('alert')).textContent).toContain('No active library account matches this School ID.')
  expect(screen.queryByText('Shared checkout review')).toBeNull()

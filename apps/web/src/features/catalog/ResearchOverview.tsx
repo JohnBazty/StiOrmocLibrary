@@ -1,6 +1,6 @@
 import { Check, Clipboard, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, NoticeBanner, StatusBadge } from '../../components/ui'
+import { NoticeBanner, StatusBadge } from '../../components/ui'
 import { CatalogDetailsPanel } from './CatalogDetailsPanel'
 import { ResearchCover } from './ResearchCover'
 import { fetchResearchOverview } from './research-catalog-api'
@@ -12,7 +12,6 @@ export function ResearchOverview({ researchId, onClose }: { researchId: number; 
   const [loading, setLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
-  const [citationVisible, setCitationVisible] = useState(false)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -169,30 +168,22 @@ export function ResearchOverview({ researchId, onClose }: { researchId: number; 
                 </section>
 
                 <section className="rounded-[10px] border border-[var(--sl-border)] p-4">
-                  <Button variant="secondary" onClick={() => setCitationVisible((value) => !value)}>
-                    <Clipboard size={16} aria-hidden="true" />
-                    Generate APA reference
-                  </Button>
-                  {citationVisible ? (
-                    <div className="mt-3">
-                      <label htmlFor="research-apa" className="text-xs font-semibold text-[var(--sl-text-header)]">
-                        APA 7th Edition reference
-                      </label>
-                      <textarea
-                        id="research-apa"
-                        readOnly
-                        value={citation}
-                        className="sl-input mt-1.5 min-h-28 resize-none"
-                      />
-                      <button
-                        onClick={copy}
-                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b5ea2] hover:underline dark:text-[#93c5fd]"
-                      >
-                        {copied ? <Check size={15} /> : <Clipboard size={15} />}
-                        {copied ? 'Copied' : 'Copy to clipboard'}
-                      </button>
-                    </div>
-                  ) : null}
+                  <label htmlFor="research-apa" className="text-xs font-semibold text-[var(--sl-text-header)]">
+                    APA 7th Edition reference
+                  </label>
+                  <textarea
+                    id="research-apa"
+                    readOnly
+                    value={citation}
+                    className="sl-input mt-1.5 min-h-28 resize-none"
+                  />
+                  <button
+                    onClick={copy}
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b5ea2] hover:underline dark:text-[#93c5fd]"
+                  >
+                    {copied ? <Check size={15} /> : <Clipboard size={15} />}
+                    {copied ? 'Copied' : 'Copy to clipboard'}
+                  </button>
                 </section>
               </>
             ) : null}

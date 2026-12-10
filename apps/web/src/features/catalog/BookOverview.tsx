@@ -69,7 +69,6 @@ export function BookOverview({
 }: Props) {
   const [book, setBook] = useState<BookCatalogItem | null>(null)
   const [error, setError] = useState('')
-  const [citationVisible, setCitationVisible] = useState(false)
   const [copied, setCopied] = useState(false)
   const [pending, setPending] = useState<'borrow' | 'reserve' | null>(null)
   const [scheduling, setScheduling] = useState(false)
@@ -518,33 +517,25 @@ export function BookOverview({
                   </section>
 
                   <div className="rounded-[10px] border border-[var(--sl-border)] p-4">
-                    <Button variant="secondary" onClick={() => setCitationVisible((value) => !value)}>
-                      <Clipboard size={16} aria-hidden="true" />
-                      Generate APA reference
-                    </Button>
-                    {citationVisible ? (
-                      <div className="mt-3">
-                        <label
-                          htmlFor="apa-reference"
-                          className="text-xs font-semibold text-[var(--sl-text-header)]"
-                        >
-                          APA 7th Edition reference
-                        </label>
-                        <textarea
-                          id="apa-reference"
-                          readOnly
-                          value={citation}
-                          className="sl-input mt-1.5 min-h-24 resize-none"
-                        />
-                        <button
-                          onClick={copyCitation}
-                          className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b5ea2] hover:underline dark:text-[#93c5fd]"
-                        >
-                          {copied ? <Check size={15} /> : <Clipboard size={15} />}
-                          {copied ? 'Copied' : 'Copy to clipboard'}
-                        </button>
-                      </div>
-                    ) : null}
+                    <label
+                      htmlFor="apa-reference"
+                      className="text-xs font-semibold text-[var(--sl-text-header)]"
+                    >
+                      APA 7th Edition reference
+                    </label>
+                    <textarea
+                      id="apa-reference"
+                      readOnly
+                      value={citation}
+                      className="sl-input mt-1.5 min-h-24 resize-none"
+                    />
+                    <button
+                      onClick={copyCitation}
+                      className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b5ea2] hover:underline dark:text-[#93c5fd]"
+                    >
+                      {copied ? <Check size={15} /> : <Clipboard size={15} />}
+                      {copied ? 'Copied' : 'Copy to clipboard'}
+                    </button>
                   </div>
 
                   <div className="flex flex-col gap-3 border-t border-[var(--sl-border)] pt-5 sm:flex-row sm:items-center sm:justify-between">

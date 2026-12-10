@@ -8,7 +8,7 @@ it('requests the hosted secure email link without storing recovery secrets or re
   const fetchMock = vi.fn(async () => new Response(JSON.stringify({success:true,data:{message:'Check your registered school email.'}}), {headers:{'Content-Type':'application/json'}}))
   vi.stubGlobal('fetch', fetchMock)
   render(<MemoryRouter><PasswordRecoveryPage /></MemoryRouter>)
-  fireEvent.change(screen.getByLabelText('School ID or registered school email'), {target:{value:'FIXTURE-STUDENT'}})
+  fireEvent.change(screen.getByLabelText('Student or Employee ID or registered school email'), {target:{value:'FIXTURE-STUDENT'}})
   fireEvent.click(screen.getByRole('button', {name:'Send reset link'}))
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Check your registered school email.'))
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/password-recovery/link',expect.objectContaining({method:'POST',body:JSON.stringify({identifier:'FIXTURE-STUDENT'})}))
@@ -23,7 +23,7 @@ it('requests the hosted secure email link without storing recovery secrets or re
 it('shows a readable error for an empty/non-JSON recovery response and allows retry', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('', {status:502})))
   render(<MemoryRouter><PasswordRecoveryPage /></MemoryRouter>)
-  fireEvent.change(screen.getByLabelText('School ID or registered school email'), {target:{value:'FIXTURE-STUDENT'}})
+  fireEvent.change(screen.getByLabelText('Student or Employee ID or registered school email'), {target:{value:'FIXTURE-STUDENT'}})
   fireEvent.click(screen.getByRole('button', {name:'Send reset link'}))
   expect((await screen.findByRole('alert')).textContent).toContain('temporarily unavailable')
   expect(screen.getByRole('button', {name:'Send reset link'}).hasAttribute('disabled')).toBe(false)

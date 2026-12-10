@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {AuthMessage} from './AuthMessage'
@@ -29,8 +30,8 @@ export function ResetPasswordPage(){
    <p className="mt-3 text-sm">Choose a new password for your library account. Saving signs out your other sessions.</p>
    {error&&<AuthMessage>{error}</AuthMessage>}
    <form className="mt-6 space-y-5" onSubmit={submit}>
-    <label className="block text-sm font-bold">New password<input type="password" required minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={password} onChange={e=>setPassword(e.target.value)}/></label>
-    <label className="block text-sm font-bold">Confirm new password<input type="password" required minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>
+    <label className="block text-sm font-bold">New password<RequiredMark /><input type="password" required minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+    <label className="block text-sm font-bold">Confirm new password<RequiredMark /><input type="password" required minLength={8} maxLength={72} autoComplete="new-password" disabled={busy} className={field} value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>
     <button disabled={busy} className="min-h-12 w-full rounded-xl bg-[#0b5ea2] px-4 font-bold text-white disabled:opacity-60">{busy?'Saving…':'Save new password'}</button>
    </form>
   </>}

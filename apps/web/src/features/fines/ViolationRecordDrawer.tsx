@@ -105,8 +105,8 @@ export function ViolationRecordDrawer({ item, base, admin, onClose, onSaved }: {
             <form onSubmit={addEvent} className="space-y-3 border-t border-[var(--sl-border)] pt-4">
               <h3 className="font-semibold">Add a review note</h3>
               {error ? <NoticeBanner tone="error">{error}</NoticeBanner> : null}
-              <FormField id="vd-action" label="Review action">
-                <select id="vd-action" value={eventType} onChange={event => setEventType(event.target.value)} className="sl-input">
+              <FormField required id="vd-action" label="Review action">
+                <select aria-required="true" id="vd-action" value={eventType} onChange={event => setEventType(event.target.value)} className="sl-input">
                   <option>Correction</option><option>Resolved</option><option>Voided</option>
                 </select>
               </FormField>

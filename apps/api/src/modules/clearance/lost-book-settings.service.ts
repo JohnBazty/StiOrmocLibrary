@@ -5,6 +5,13 @@ import { positiveId } from './clearance.validation.ts'
 
 export type LostBookSettingsActor = { accountId?: number; role?: string }
 
+export type CustomSettlementOption = {
+  id: string
+  label: string
+  description: string | null
+  enabled: boolean
+}
+
 export type LostBookPolicySnapshot = {
   allowReplaceCopy: boolean
   allowPayBookPrice: boolean
@@ -12,6 +19,7 @@ export type LostBookPolicySnapshot = {
   replacementDeadlineDays: number | null
   allowSupplierQuotationFallback: boolean
   borrowerInstructions: string | null
+  customSettlementOptions: CustomSettlementOption[]
 }
 
 export type LostBookSettings = LostBookPolicySnapshot & {
@@ -45,9 +53,32 @@ export const DEFAULT_LOST_BOOK_SETTINGS: LostBookSettings = {
   replacementDeadlineDays: null,
   allowSupplierQuotationFallback: true,
   borrowerInstructions: null,
+  customSettlementOptions: [],
   version: 1,
   updatedAt: null,
   updatedByName: null,
+}
+
+function parseCustomOptions(raw: unknown): CustomSettlementOption[] {
+  const list = typeof raw === 'string'
+    ? (() => { try { return JSON.parse(raw) } catch { return [] } })()
+    : raw
+  if (!Array.isArray(list)) return []
+  const result: CustomSettlementOption[] = []
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue
+    const entry = item as Record<string, unknown>
+    const id = typeof entry.id === 'string' ? entry.id.trim() : ''
+    const label = typeof entry.label === 'string' ? entry.label.trim() : ''
+    if (!id || !label) continue
+    result.push({
+      id,
+      label,
+      description: typeof entry.description === 'string' && entry.description.trim() ? entry.description.trim() : null,
+      enabled: entry.enabled !== false,
+    })
+  }
+  return result
 }
 
 function isMissingTableError(error: unknown): boolean {
@@ -75,6 +106,7 @@ function mapSettingsRow(row: RowDataPacket | undefined): LostBookSettings {
     borrowerInstructions: row.borrower_instructions === null || row.borrower_instructions === undefined
       ? null
       : String(row.borrower_instructions),
+    customSettlementOptions: parseCustomOptions(row.custom_settlement_options),
     version: Number(row.version ?? 1),
     updatedAt: toIsoString(row.updated_at),
     updatedByName: row.updated_by_name ? String(row.updated_by_name) : null,
@@ -97,6 +129,7 @@ function mapEventRow(row: RowDataPacket): LostBookSettingEvent {
         : Number(raw.replacementDeadlineDays),
       allowSupplierQuotationFallback: Boolean(raw.allowSupplierQuotationFallback),
       borrowerInstructions: raw.borrowerInstructions ? String(raw.borrowerInstructions) : null,
+      customSettlementOptions: parseCustomOptions(raw.customSettlementOptions),
     },
     reason: String(row.reason ?? ''),
     actorName: row.actor_name ? String(row.actor_name) : null,
@@ -109,6 +142,7 @@ export async function readLostBookSettings(executor: Pool | PoolConnection): Pro
     const [rows] = await executor.execute<RowDataPacket[]>(
       `SELECT s.allow_replace_copy, s.allow_pay_book_price, s.require_same_title_edition,
               s.replacement_deadline_days, s.allow_supplier_quotation_fallback, s.borrower_instructions,
+              s.custom_settlement_options,
               s.version, s.updated_at, u.full_name AS updated_by_name
          FROM lost_book_settings s
          LEFT JOIN users u ON u.user_id = s.updated_by_user_id
@@ -160,7 +194,56 @@ function validateUpdateBody(body: unknown) {
     throw new HttpError(422, 'LOST_BOOK_SETTINGS_INVALID', 'All lost-book rule toggles must be true or false.')
   }
 
-  if (!allowReplaceCopy && !allowPayBookPrice) {
+  const rawCustomOptions = input.customSettlementOptions
+  const customSettlementOptions: CustomSettlementOption[] = []
+  if (rawCustomOptions !== undefined && rawCustomOptions !== null) {
+    if (!Array.isArray(rawCustomOptions)) {
+      throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTIONS_INVALID', 'Custom settlement options must be a list.')
+    }
+    if (rawCustomOptions.length > 10) {
+      throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTIONS_LIMIT', 'You can add up to 10 custom settlement options.')
+    }
+    const seenIds = new Set<string>()
+    const seenLabels = new Set<string>()
+    for (let index = 0; index < rawCustomOptions.length; index += 1) {
+      const item = rawCustomOptions[index]
+      if (!item || typeof item !== 'object') {
+        throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTIONS_INVALID', 'Each custom settlement option must include a name.')
+      }
+      const entry = item as Record<string, unknown>
+      const label = typeof entry.label === 'string' ? entry.label.trim().replace(/\s+/g, ' ') : ''
+      if (label.length < 2 || label.length > 100) {
+        throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTION_LABEL_INVALID', 'Each custom settlement option name must be 2 to 100 characters.')
+      }
+      const normalizedLabel = label.toLocaleLowerCase('en-US')
+      if (seenLabels.has(normalizedLabel)) {
+        throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTION_DUPLICATE', `Duplicate custom settlement option “${label}”.`)
+      }
+      seenLabels.add(normalizedLabel)
+      const rawId = typeof entry.id === 'string' ? entry.id.trim() : ''
+      const slug = rawId || label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `option-${index + 1}`
+      let id = slug.slice(0, 60)
+      let suffix = 2
+      while (seenIds.has(id)) {
+        id = `${slug.slice(0, 54)}-${suffix}`
+        suffix += 1
+      }
+      seenIds.add(id)
+      const description = typeof entry.description === 'string' ? entry.description.trim().replace(/\s+/g, ' ') : ''
+      if (description.length > 240) {
+        throw new HttpError(422, 'LOST_BOOK_CUSTOM_OPTION_DESCRIPTION_TOO_LONG', 'Custom settlement option descriptions must be 240 characters or fewer.')
+      }
+      customSettlementOptions.push({
+        id,
+        label,
+        description: description.length ? description : null,
+        enabled: entry.enabled !== false,
+      })
+    }
+  }
+
+  const hasEnabledCustom = customSettlementOptions.some((opt) => opt.enabled)
+  if (!allowReplaceCopy && !allowPayBookPrice && !hasEnabledCustom) {
     throw new HttpError(
       422,
       'LOST_BOOK_OPTION_REQUIRED',
@@ -220,6 +303,7 @@ function validateUpdateBody(body: unknown) {
     replacementDeadlineDays,
     allowSupplierQuotationFallback,
     borrowerInstructions,
+    customSettlementOptions,
     reason,
     version,
   }
@@ -280,6 +364,7 @@ export function createLostBookSettingsService(database: Pool = db) {
                   replacement_deadline_days = ?,
                   allow_supplier_quotation_fallback = ?,
                   borrower_instructions = ?,
+                  custom_settlement_options = ?::jsonb,
                   version = ?,
                   updated_by_user_id = ?,
                   updated_at = NOW()
@@ -291,6 +376,7 @@ export function createLostBookSettingsService(database: Pool = db) {
             input.replacementDeadlineDays,
             input.allowSupplierQuotationFallback,
             input.borrowerInstructions,
+            JSON.stringify(input.customSettlementOptions),
             nextVersion,
             staffUserId,
           ],
@@ -303,6 +389,7 @@ export function createLostBookSettingsService(database: Pool = db) {
           replacementDeadlineDays: input.replacementDeadlineDays,
           allowSupplierQuotationFallback: input.allowSupplierQuotationFallback,
           borrowerInstructions: input.borrowerInstructions,
+          customSettlementOptions: input.customSettlementOptions,
         }
 
         await connection.execute(
@@ -335,6 +422,7 @@ export function createLostBookSettingsService(database: Pool = db) {
         replacementDeadlineDays: settings.replacementDeadlineDays,
         allowSupplierQuotationFallback: settings.allowSupplierQuotationFallback,
         borrowerInstructions: settings.borrowerInstructions,
+        customSettlementOptions: settings.customSettlementOptions,
         updatedAt: settings.updatedAt,
       }
     },

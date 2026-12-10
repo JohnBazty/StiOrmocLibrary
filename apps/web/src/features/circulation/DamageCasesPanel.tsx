@@ -1,6 +1,6 @@
 import { formatLoanDate } from './loan-time'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, SectionCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, SectionCard, StatusBadge } from '../../components/ui'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { circulationApi } from './circulation-api'
 import type { DamageCaseDetail, DamageCaseListItem, DamageDisposition } from './types'
@@ -82,22 +82,22 @@ function CaseReview({ caseId, canDecide, onChanged, revision }: { caseId: number
       {event.reason || event.notes ? <p className="mt-1 opacity-80">{[event.reason, event.notes].filter(Boolean).join(' — ')}</p> : null}
     </li>)}</ol>
     {!closed ? <div>
-      <label className="block font-semibold">Note<textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={1000} className={fieldClass} /></label>
+      <label className="block font-semibold">Note<RequiredMark /><textarea aria-required="true" value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={1000} className={fieldClass} /></label>
       <Button variant="secondary" className="mt-2" disabled={busy || !note.trim()} onClick={() => ask('Add this note to the case.', () => { void run(() => circulationApi.addCaseNote(caseId, note.trim()), 'Note added.', () => setNote('')) })}>Add note</Button>
     </div> : null}
     {canDecide && !closed && !charged && detail.case.caseType !== 'Long Overdue' ? <div className="space-y-2 rounded-xl border border-[#003399]/15 p-4 dark:border-white/15">
-      <label className="block font-semibold">Decision<select value={decision} onChange={(event) => { setDecision(event.target.value as DamageDisposition); setConfirmWriteOff(false) }} className={fieldClass}>{DECISIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label className="block font-semibold">Decision<RequiredMark /><select aria-required="true" value={decision} onChange={(event) => { setDecision(event.target.value as DamageDisposition); setConfirmWriteOff(false) }} className={fieldClass}>{DECISIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       {decision === 'lost' ? (price === null
-        ? <label className="block font-semibold">Replacement charge (PHP)<input type="number" min="0.01" step="0.01" value={charge} onChange={(event) => setCharge(event.target.value)} className={fieldClass} /></label>
+        ? <label className="block font-semibold">Replacement charge (PHP)<RequiredMark /><input aria-required="true" type="number" min="0.01" step="0.01" value={charge} onChange={(event) => setCharge(event.target.value)} className={fieldClass} /></label>
         : <p>The borrower will be charged the book price, {peso(price)}. No extra fee is added.</p>) : null}
-      <label className="block font-semibold">Decision reason<input value={decisionReason} onChange={(event) => setDecisionReason(event.target.value)} maxLength={500} className={fieldClass} /></label>
+      <label className="block font-semibold">Decision reason<RequiredMark /><input aria-required="true" value={decisionReason} onChange={(event) => setDecisionReason(event.target.value)} maxLength={500} className={fieldClass} /></label>
       {confirmWriteOff && decision === 'lost' && detail.loan ? <div role="group" aria-label="Confirm write-off" className="rounded-xl bg-[#FFF200] p-3 font-semibold text-[#003399]">
         <p>Write off {detail.loan.barcode} and charge {detail.loan.borrowerName} {peso(price ?? Number(charge))}?</p>
         <div className="mt-2 flex flex-wrap gap-2"><Button disabled={busy} onClick={submitDecision}>Confirm write-off</Button><Button variant="secondary" disabled={busy} onClick={() => setConfirmWriteOff(false)}>Back</Button></div>
       </div> : <Button disabled={busy} onClick={submitDecision}>Record decision</Button>}
     </div> : null}
     {canDecide ? <div className="space-y-2">
-      <label className="block font-semibold">Closing reason<input value={closingReason} onChange={(event) => setClosingReason(event.target.value)} maxLength={500} className={fieldClass} /></label>
+      <label className="block font-semibold">Closing reason<RequiredMark /><input aria-required="true" value={closingReason} onChange={(event) => setClosingReason(event.target.value)} maxLength={500} className={fieldClass} /></label>
       <div className="flex flex-wrap gap-2">{closed
         ? <Button variant="secondary" disabled={busy} onClick={reopen}>Reopen</Button>
         : <><Button disabled={busy} onClick={() => close('resolve')}>Resolve</Button><Button variant="secondary" disabled={busy} onClick={() => close('dismiss')}>Dismiss</Button></>}</div>

@@ -55,7 +55,7 @@ export function PaymentResultPage() {
     setError('')
     if (!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(submissionId)) {
       setSubmission(null)
-      setError('Choose a GCash payment from your Transactions, Printing, or Fines page.')
+      setError('Choose a GCash payment from your Payment records, Printing, or Fines page.')
       setLoading(false)
       return
     }
@@ -128,7 +128,7 @@ export function PaymentResultPage() {
           className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#0b5ea2] hover:underline sm:min-h-0"
         >
           <ArrowLeft size={16} aria-hidden="true" />
-          Back to Transactions
+          Back to Payment records
         </Link>
       </div>
 

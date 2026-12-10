@@ -23,3 +23,17 @@ it('validates capacity range inline before opening the confirmation dialog',asyn
   expect(screen.getByText('Enter a whole maximum occupancy between 1 and 5,000.')).toBeTruthy()
   expect(screen.queryByRole('button',{name:'Yes, save'})).toBeNull()
 })
+
+it('requires a short audit reason before reviewing a capacity change', async () => {
+  render(<AdminAttendancePage />)
+  await screen.findByText('80')
+  fireEvent.click(screen.getByRole('button', { name: /Capacity/i }))
+  const reason = screen.getByRole('textbox', { name: 'Reason' })
+  fireEvent.change(reason, { target: { value: '  a  ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save capacity' }))
+
+  expect(reason.getAttribute('aria-required')).toBe('true')
+  expect(reason.getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByText('Enter at least 3 characters explaining the capacity change.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Yes, save' })).toBeNull()
+})

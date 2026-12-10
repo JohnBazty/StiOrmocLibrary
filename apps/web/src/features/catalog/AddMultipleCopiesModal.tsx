@@ -1,7 +1,7 @@
 import { AlertCircle, CheckCircle2, ImagePlus, Plus, ScanBarcode, X } from 'lucide-react'
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { FieldTooltip } from '../../components/ui'
+import { RequiredMark, FieldTooltip } from '../../components/ui'
 import { confirmLeave, UnsavedGuard } from '../../components/UnsavedChanges'
 import { CategoryApiError, categoryApi } from '../categories/category-api'
 import { CreateCategoryModal } from '../categories/CreateCategoryModal'
@@ -9,6 +9,7 @@ import type { CategoryPayload } from '../categories/types'
 import { ShelfPlacementFields, placementFits } from '../shelves/ShelfPlacementFields'
 import type { ManagedShelf } from '../shelves/types'
 import { useManagedShelves } from '../shelves/useManagedShelves'
+import { todayManilaIsoDate } from '../../lib/date-time-validation'
 import { BookLabelSheet } from './BookLabelSheet'
 import { ApiError, catalogApi } from './catalog-api'
 import { CategorySuggestion } from './CategorySuggestion'
@@ -78,11 +79,14 @@ function Field({
     <label>
       <span className={labelClass}>
         {label}
-        {required ? ' *' : ''}
+        {required ? <RequiredMark /> : null}
         {readOnly ? (
-          <span className="ml-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#0b5ea2] dark:bg-sky-900/40 dark:text-sky-300">
-            Auto-filled
-          </span>
+          <>
+            {' '}
+            <span className="ml-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#0b5ea2] dark:bg-sky-900/40 dark:text-sky-300">
+              Auto-filled
+            </span>
+          </>
         ) : null}
         {tooltip ? <FieldTooltip text={tooltip} label={`${label} help`} /> : null}
       </span>
@@ -103,6 +107,10 @@ function Field({
       />
     </label>
   )
+}
+
+export function sanitizeCopyQuantityInput(raw: string): string {
+  return raw.replace(/\D/g, '').replace(/^0+/, '').slice(0, 3)
 }
 
 export function AddMultipleCopiesModal({
@@ -133,7 +141,8 @@ export function AddMultipleCopiesModal({
   const [bookLocation, setBookLocation] = useState('')
   const [shelfColumn, setShelfColumn] = useState(1)
   const [shelfRow, setShelfRow] = useState(1)
-  const [copyQuantity, setCopyQuantity] = useState(2)
+  const [copyQuantityInput, setCopyQuantityInput] = useState('2')
+  const copyQuantity = Number(copyQuantityInput) || 0
   const shelfData = useManagedShelves()
   const shownShelves: ManagedShelf[] = shelfData.shelves.length
     ? shelfData.shelves
@@ -152,7 +161,7 @@ export function AddMultipleCopiesModal({
         compartments: [{ column: 1, row: 1, capacity: 200, used: 0, remaining: 200, status: 'Available' }],
       }))
   const placement = { shelfLocation: bookLocation, shelfColumn, shelfRow }
-  const canPlace = placementFits(shownShelves, placement, copyQuantity)
+  const canPlace = placementFits(shownShelves, placement, Math.max(1, copyQuantity))
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
@@ -238,7 +247,7 @@ export function AddMultipleCopiesModal({
   const metadataRef = useRef(metadata)
   metadataRef.current = metadata
   const [autoFilledFields, setAutoFilledFields] = useState<
-    Partial<Record<'author' | 'publisher' | 'publicationYear' | 'abstract', boolean>>
+    Partial<Record<'title' | 'author' | 'publisher' | 'publicationYear' | 'abstract', boolean>>
   >({})
   const [titleCandidates, setTitleCandidates] = useState<TitleCandidate[]>([])
   const [titleLookupBusy, setTitleLookupBusy] = useState(false)
@@ -294,7 +303,7 @@ export function AddMultipleCopiesModal({
       return next
     })
   }, [])
-  const applyLookup = useCallback((result: { title?: string | null; author?: string | null; publisher?: string | null; publicationYear?: number | string | null; abstract?: string | null }) => {
+  const applyLookup = useCallback((result: { title?: string | null; author?: string | null; publisher?: string | null; publicationYear?: number | string | null; abstract?: string | null }, lockTitle = false) => {
     const found: Partial<Record<keyof typeof metadata, string>> = {
       title: result.title?.trim() || undefined,
       author: result.author?.trim() || undefined,
@@ -315,6 +324,7 @@ export function AddMultipleCopiesModal({
     autoFilled.current = written
     setMetadata(next)
     setAutoFilledFields({
+      title: lockTitle && Boolean(written.title),
       author: Boolean(written.author),
       publisher: Boolean(written.publisher),
       publicationYear: Boolean(written.publicationYear),
@@ -356,7 +366,7 @@ export function AddMultipleCopiesModal({
             : result.source === 'google_books'
               ? 'Google Books'
               : 'Open Library'
-        applyLookup(result)
+        applyLookup(result, true)
         linkedLookup.current = { isbn: normalized, title: result.title?.trim() || '' }
         setLookupStatus({
           state: 'found',
@@ -569,6 +579,7 @@ export function AddMultipleCopiesModal({
     if (!metadata.author.trim()) list.push('Enter an Author name')
     if (liveIsbnError) list.push(`Fix ISBN: ${liveIsbnError}`)
     if (!categoryId) list.push('Select a Category')
+    if (copyQuantity < 1 || copyQuantity > 100) list.push('Enter a valid Number of copies (1 to 100)')
     if (!bookLocation) list.push('Choose a Book location (shelf)')
     else if (!canPlace) list.push('Choose a shelf compartment with enough remaining space')
     if (dewey?.code && !dewey.reviewed) list.push("Tick 'I reviewed this Dewey number' (or click Leave Dewey unassigned)")
@@ -897,6 +908,7 @@ export function AddMultipleCopiesModal({
                       list="title-predictions"
                       placeholder="e.g. Clean Code"
                       value={metadata.title}
+                      readOnly={Boolean(autoFilledFields.title)}
                       onChange={handleTitleChange}
                     />
                     {isDuplicateTitleInCatalog ? (
@@ -1011,7 +1023,7 @@ export function AddMultipleCopiesModal({
                   <div className="sm:col-span-2">
                     <label className="block">
                       <span className={labelClass}>
-                        Category *
+                        Category<RequiredMark />
                         <FieldTooltip
                           label="Category help"
                           text="Library subject category. Selecting a category automatically fills its default shelf location."
@@ -1068,7 +1080,7 @@ export function AddMultipleCopiesModal({
 
                   <label>
                     <span className={labelClass}>
-                      Number of copies *
+                      Number of copies<RequiredMark />
                       <FieldTooltip
                         label="Number of copies help"
                         text="How many physical copies of this book are being added now (1 to 100). Each copy receives a unique barcode and accession number."
@@ -1077,11 +1089,24 @@ export function AddMultipleCopiesModal({
                     <input
                       name="numberOfCopies"
                       required
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={copyQuantity}
-                      onChange={(event) => setCopyQuantity(Number(event.target.value))}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[1-9][0-9]*"
+                      value={copyQuantityInput}
+                      onKeyDown={(event) => {
+                        if (['-', '+', 'e', 'E', '.', ','].includes(event.key)) {
+                          event.preventDefault()
+                          return
+                        }
+                        if (event.key === '0') {
+                          const input = event.currentTarget
+                          const selStart = input.selectionStart ?? 0
+                          const selEnd = input.selectionEnd ?? 0
+                          const nextValue = copyQuantityInput.slice(0, selStart) + '0' + copyQuantityInput.slice(selEnd)
+                          if (nextValue.startsWith('0')) event.preventDefault()
+                        }
+                      }}
+                      onChange={(event) => setCopyQuantityInput(sanitizeCopyQuantityInput(event.target.value))}
                       className={fieldClass}
                     />
                     <span className="mt-1.5 block text-xs text-slate-500 dark:text-slate-400">
@@ -1092,7 +1117,7 @@ export function AddMultipleCopiesModal({
                   <ShelfPlacementFields
                     shelves={shownShelves}
                     value={placement}
-                    quantity={copyQuantity}
+                    quantity={Math.max(1, copyQuantity)}
                     disabled={saving || Boolean(batch)}
                     label="Book location"
                     name="bookLocation"
@@ -1227,7 +1252,7 @@ export function AddMultipleCopiesModal({
                     </label>
                     <label>
                       <span className={labelClass}>Date received</span>
-                      <input name="receivedOn" type="date" className={fieldClass} />
+                      <input name="receivedOn" type="date" max={todayManilaIsoDate()} className={fieldClass} />
                     </label>
                     <label className="sm:col-span-2">
                       <span className={labelClass}>Remarks</span>

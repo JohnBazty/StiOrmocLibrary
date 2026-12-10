@@ -11,6 +11,10 @@ const migrationPath = path.resolve(
   import.meta.dirname,
   '../../../../../database/supabase/093_printing_refunds_receipt_delivery_and_lost_book_rules.sql',
 )
+const customOptionsMigrationPath = path.resolve(
+  import.meta.dirname,
+  '../../../../../database/supabase/095_lost_book_custom_settlement_options.sql',
+)
 
 function createPglitePool(pg: PGlite): Pool {
   const execute = async <T = RowDataPacket[] | ResultSetHeader>(sql: string, params: unknown[] = []): Promise<[T, unknown]> => {
@@ -56,6 +60,7 @@ async function setupPglite() {
     CREATE TABLE print_payment_receipts (print_receipt_id BIGINT PRIMARY KEY);
     CREATE TABLE fine_payment_receipts (fine_payment_receipt_id BIGINT PRIMARY KEY);
     CREATE TABLE library_service_cash_payments (service_payment_id BIGINT PRIMARY KEY);
+    CREATE TABLE lost_book_reports (lost_book_report_id BIGINT PRIMARY KEY);
 
     INSERT INTO users(user_id, full_name, user_role) VALUES
       (1, 'Head Librarian', 'Librarian'),
@@ -67,6 +72,7 @@ async function setupPglite() {
       (30, 3, 'Student');
   `)
   await pg.exec(readFileSync(migrationPath, 'utf8'))
+  await pg.exec(readFileSync(customOptionsMigrationPath, 'utf8'))
   return { pg, pool: createPglitePool(pg) }
 }
 
@@ -252,6 +258,61 @@ test('updateAdminSettings rejects invalid combinations, deadline range, instruct
         },
       ),
       (error: { status?: number; code?: string }) => error.status === 422 && error.code === 'LOST_BOOK_REASON_REQUIRED',
+    )
+  } finally {
+    await pg.close()
+  }
+})
+
+test('updateAdminSettings saves custom settlement options and rejects duplicate labels', async () => {
+  const { pg, pool } = await setupPglite()
+  try {
+    const service = createLostBookSettingsService(pool)
+    const updated = await service.updateAdminSettings(
+      { accountId: 10, role: 'Librarian' },
+      {
+        allowReplaceCopy: false,
+        allowPayBookPrice: false,
+        requireSameTitleEdition: true,
+        replacementDeadlineDays: null,
+        allowSupplierQuotationFallback: false,
+        borrowerInstructions: null,
+        customSettlementOptions: [
+          {
+            id: 'donate-equivalent',
+            label: 'Donate approved replacement title',
+            description: 'Librarian approves an equivalent subject title.',
+            enabled: true,
+          },
+        ],
+        version: 1,
+        reason: 'Add approved custom settlement option.',
+      },
+    )
+
+    assert.equal(updated.settings.customSettlementOptions.length, 1)
+    assert.equal(updated.settings.customSettlementOptions[0]?.label, 'Donate approved replacement title')
+    assert.equal(updated.settings.customSettlementOptions[0]?.enabled, true)
+
+    await assert.rejects(
+      service.updateAdminSettings(
+        { accountId: 10, role: 'Librarian' },
+        {
+          allowReplaceCopy: true,
+          allowPayBookPrice: true,
+          requireSameTitleEdition: true,
+          replacementDeadlineDays: null,
+          allowSupplierQuotationFallback: true,
+          borrowerInstructions: null,
+          customSettlementOptions: [
+            { id: 'opt-1', label: 'Installment Plan', description: null, enabled: true },
+            { id: 'opt-2', label: 'installment plan', description: null, enabled: true },
+          ],
+          version: 2,
+          reason: 'Duplicate custom option test',
+        },
+      ),
+      (error: { status?: number; code?: string }) => error.status === 422 && error.code === 'LOST_BOOK_CUSTOM_OPTION_DUPLICATE',
     )
   } finally {
     await pg.close()

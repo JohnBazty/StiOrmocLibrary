@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { useEffect, useState, type FormEvent } from 'react'
 import { catalogApi } from './catalog-api'
 
@@ -22,6 +23,6 @@ export function BookQuotationModal({ titleId, title, onClose }: { titleId: numbe
     <p className="mt-4 rounded-xl bg-[#FFF200] p-3 text-sm">Record the supplier’s quoted replacement amount. No file is needed. Earlier quotations stay in this history.</p>
     {error ? <p role="alert" className="mt-3 rounded-xl bg-[#FFF200] p-3 text-sm font-bold">{error}</p> : null}
     <div className="mt-4 space-y-2">{items.length ? items.map(item => <div key={item.quotationId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0b5ea2]/20 p-3 text-sm"><div><strong>{item.current ? 'Current quotation' : 'Earlier quotation'} · ₱{item.quotedAmount.toFixed(2)}</strong><p>{item.filename ? `${item.filename} · ` : ''}{new Date(item.uploadedAt).toLocaleString('en-PH')}</p></div>{item.hasFile && item.filename ? <button type="button" onClick={() => void catalogApi.downloadQuotation(titleId, item.quotationId, item.filename!).catch(cause => setError(cause instanceof Error ? cause.message : 'Download failed.'))} className="font-bold underline">Download</button> : null}</div>) : <p className="text-sm">No quotation recorded for this book.</p>}</div>
-    <form onSubmit={save} className="mt-5 space-y-3 border-t border-[#0b5ea2]/20 pt-4"><label className="block text-sm font-bold">Quoted replacement amount (PHP)<input required type="number" min="0.01" max="1000000" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#0b5ea2]/30 px-3" /></label><button disabled={busy} className="rounded-lg bg-[#0b5ea2] px-4 py-2 font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : items.length ? 'Save newer quotation' : 'Save quotation'}</button></form>
+    <form onSubmit={save} className="mt-5 space-y-3 border-t border-[#0b5ea2]/20 pt-4"><label className="block text-sm font-bold">Quoted replacement amount (PHP)<RequiredMark /><input required type="number" min="0.01" max="1000000" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#0b5ea2]/30 px-3" /></label><button disabled={busy} className="rounded-lg bg-[#0b5ea2] px-4 py-2 font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : items.length ? 'Save newer quotation' : 'Save quotation'}</button></form>
   </section></div>
 }

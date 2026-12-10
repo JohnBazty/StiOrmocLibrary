@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { reservationApi } from './reservation-api'
 import type { ReservationQueueItem, SwapCandidate } from './types'
 
@@ -54,9 +54,9 @@ export function SwapCopyDialog({ item, onClose, onDone }: DialogProps) {
   return <DialogShell titleId="swap-copy-title" title="Swap copy" busy={busy} onClose={onClose}>
     <p className="my-3 text-sm">{item.materialTitle} for {item.userName}. Pick another available copy of this title. The pickup deadline does not change.</p>
     {error ? <p role="alert" className="auth-error mb-3 rounded-xl p-3 text-sm">{error}</p> : null}
-    {candidates === null ? <p>Loading copies…</p> : others.length ? <fieldset className="mb-4 grid gap-2"><legend className="mb-1 text-sm font-semibold">Eligible copies</legend>
+    {candidates === null ? <p>Loading copies…</p> : others.length ? <fieldset className="mb-4 grid gap-2"><legend className="mb-1 text-sm font-semibold">Eligible copies<RequiredMark /></legend>
       {others.map(c => <label key={c.physicalCopyId} className="flex min-h-11 items-center gap-3 rounded-xl border border-[#003399]/20 p-2 text-sm">
-        <input type="radio" name="swap-copy" checked={chosen === c.physicalCopyId} onChange={() => setChosen(c.physicalCopyId)} />
+        <input type="radio" name="swap-copy" required checked={chosen === c.physicalCopyId} onChange={() => setChosen(c.physicalCopyId)} />
         <span><span className="font-mono font-bold">{c.barcode ?? 'No barcode'}</span> · {c.accessionNumber ?? 'No accession'} · {c.shelfLocation ?? 'Location not recorded'}</span>
       </label>)}</fieldset> : error ? null : <p className="mb-4 text-sm">No other copy is available to swap to.</p>}
     <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={onClose}>Close</Button><Button disabled={busy || chosen === null} onClick={() => void confirm()}>{busy ? 'Working…' : 'Swap copy'}</Button></div>

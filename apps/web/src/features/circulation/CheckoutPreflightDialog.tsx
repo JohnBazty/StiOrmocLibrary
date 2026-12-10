@@ -84,7 +84,7 @@ export function CheckoutPreflightDialog({
           error={inlineError}
           helperText={`${trimmed.length}/${REASON_MAX} characters (minimum ${REASON_MIN})`}
         >
-          <textarea
+          <textarea aria-required="true"
             id="checkout-override-reason"
             value={reason}
             maxLength={REASON_MAX}

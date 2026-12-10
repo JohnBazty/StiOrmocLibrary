@@ -1,9 +1,9 @@
-import { BookX, Clock3, ShieldCheck } from 'lucide-react'
+import { BookX, Clock3, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { RefreshButton } from '../../components/RefreshButton'
-import { Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { clearanceApi } from './clearance-api'
-import type { AdminLostBookSettingsPayload, LostBookSettings } from './types'
+import type { AdminLostBookSettingsPayload, CustomSettlementOption, LostBookSettings } from './types'
 
 const fieldClass =
   'min-h-11 w-full rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-3 text-sm text-[var(--sl-text)] outline-none transition focus:border-[#0b5ea2] focus:ring-2 focus:ring-[#0b5ea2]/20'
@@ -15,6 +15,7 @@ type Draft = {
   replacementDeadlineDays: string
   allowSupplierQuotationFallback: boolean
   borrowerInstructions: string
+  customSettlementOptions: CustomSettlementOption[]
   reason: string
 }
 
@@ -26,6 +27,7 @@ function draftFromSettings(settings: LostBookSettings): Draft {
     replacementDeadlineDays: settings.replacementDeadlineDays === null ? '' : String(settings.replacementDeadlineDays),
     allowSupplierQuotationFallback: settings.allowSupplierQuotationFallback,
     borrowerInstructions: settings.borrowerInstructions ?? '',
+    customSettlementOptions: (settings.customSettlementOptions ?? []).map((opt) => ({ ...opt })),
     reason: '',
   }
 }
@@ -41,12 +43,17 @@ function formatManilaDate(value: string | null) {
   }).format(parsed)
 }
 
-function describeOptions(settings: Pick<LostBookSettings, 'allowReplaceCopy' | 'allowPayBookPrice'>) {
-  if (settings.allowReplaceCopy && settings.allowPayBookPrice) {
-    return 'Physical copy replacement or original book price'
+function describeOptions(settings: Pick<LostBookSettings, 'allowReplaceCopy' | 'allowPayBookPrice' | 'customSettlementOptions'>) {
+  const parts: string[] = []
+  if (settings.allowReplaceCopy) parts.push('Physical copy replacement')
+  if (settings.allowPayBookPrice) parts.push('Original book price')
+  for (const opt of settings.customSettlementOptions ?? []) {
+    if (opt.enabled) parts.push(opt.label)
   }
-  if (settings.allowReplaceCopy) return 'Physical copy replacement only'
-  return 'Original book price payment only'
+  if (!parts.length) return 'No settlement options enabled'
+  if (parts.length === 1) return `${parts[0]} only`
+  if (parts.length === 2) return `${parts[0]} or ${parts[1].toLowerCase()}`
+  return parts.join(' · ')
 }
 
 export function LostBookRulesPanel() {
@@ -56,6 +63,9 @@ export function LostBookRulesPanel() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [newOptionLabel, setNewOptionLabel] = useState('')
+  const [newOptionDescription, setNewOptionDescription] = useState('')
+  const [newOptionError, setNewOptionError] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -84,8 +94,9 @@ export function LostBookRulesPanel() {
       ? 'Enter a whole number from 1 to 90 days, or leave blank for no deadline.'
       : ''
 
+  const hasEnabledCustom = Boolean(draft?.customSettlementOptions.some((opt) => opt.enabled))
   const optionError =
-    draft && !draft.allowReplaceCopy && !draft.allowPayBookPrice
+    draft && !draft.allowReplaceCopy && !draft.allowPayBookPrice && !hasEnabledCustom
       ? 'Keep at least one lost-book settlement option enabled.'
       : ''
 
@@ -102,9 +113,50 @@ export function LostBookRulesPanel() {
       draft.requireSameTitleEdition !== settings.requireSameTitleEdition ||
       (deadlineText === '' ? null : Number(deadlineText)) !== settings.replacementDeadlineDays ||
       draft.allowSupplierQuotationFallback !== settings.allowSupplierQuotationFallback ||
-      (draft.borrowerInstructions.trim() || null) !== (settings.borrowerInstructions?.trim() || null)
+      (draft.borrowerInstructions.trim() || null) !== (settings.borrowerInstructions?.trim() || null) ||
+      JSON.stringify(draft.customSettlementOptions) !== JSON.stringify(settings.customSettlementOptions ?? [])
     )
   }, [deadlineText, draft, settings])
+
+  function addCustomOption() {
+    if (!draft) return
+    const label = newOptionLabel.trim().replace(/\s+/g, ' ')
+    const description = newOptionDescription.trim().replace(/\s+/g, ' ')
+    if (label.length < 2) {
+      setNewOptionError('Enter an option name (at least 2 characters).')
+      return
+    }
+    if (draft.customSettlementOptions.length >= 10) {
+      setNewOptionError('You can add up to 10 custom settlement options.')
+      return
+    }
+    const normalized = label.toLocaleLowerCase('en-US')
+    if (draft.customSettlementOptions.some((opt) => opt.label.toLocaleLowerCase('en-US') === normalized)) {
+      setNewOptionError(`“${label}” is already in your settlement options.`)
+      return
+    }
+    const baseSlug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'custom-option'
+    let id = baseSlug.slice(0, 56)
+    let suffix = 2
+    while (draft.customSettlementOptions.some((opt) => opt.id === id)) {
+      id = `${baseSlug.slice(0, 50)}-${suffix}`
+      suffix += 1
+    }
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            customSettlementOptions: [
+              ...current.customSettlementOptions,
+              { id, label, description: description || null, enabled: true },
+            ],
+          }
+        : current,
+    )
+    setNewOptionLabel('')
+    setNewOptionDescription('')
+    setNewOptionError('')
+  }
 
   const reasonError = isDirty && trimmedReason.length > 0 && trimmedReason.length < 3
     ? 'Enter at least 3 characters explaining why you updated these rules.'
@@ -136,6 +188,7 @@ export function LostBookRulesPanel() {
         replacementDeadlineDays: parsedDeadline,
         allowSupplierQuotationFallback: draft.allowSupplierQuotationFallback,
         borrowerInstructions: draft.borrowerInstructions.trim() || null,
+        customSettlementOptions: draft.customSettlementOptions,
         version: settings.version,
         reason: trimmedReason,
       })
@@ -296,6 +349,104 @@ export function LostBookRulesPanel() {
                   </span>
                 </label>
 
+                {draft.customSettlementOptions.map((opt) => (
+                  <div
+                    key={opt.id}
+                    className="flex min-h-11 items-start justify-between gap-3 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3 text-sm"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-4 w-4 accent-[#0b5ea2]"
+                        checked={opt.enabled}
+                        onChange={(event) =>
+                          setDraft((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  customSettlementOptions: current.customSettlementOptions.map((item) =>
+                                    item.id === opt.id ? { ...item, enabled: event.target.checked } : item,
+                                  ),
+                                }
+                              : current,
+                          )
+                        }
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-[var(--sl-text-header)]">{opt.label}</span>
+                        {opt.description ? (
+                          <span className="block text-xs text-[var(--sl-text-secondary)]">{opt.description}</span>
+                        ) : null}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      aria-label={`Remove settlement option ${opt.label}`}
+                      onClick={() =>
+                        setDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                customSettlementOptions: current.customSettlementOptions.filter(
+                                  (item) => item.id !== opt.id,
+                                ),
+                              }
+                            : current,
+                        )
+                      }
+                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md border border-[var(--sl-border)] bg-[var(--sl-bg-elevated)] px-2.5 py-1 text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      Remove
+                    </button>
+                  </div>
+                ))}
+
+                <div className="space-y-2.5 rounded-[8px] border border-dashed border-[var(--sl-border-strong)] bg-[var(--sl-bg-subtle)]/40 p-3.5">
+                  <p className="text-xs font-bold text-[var(--sl-text-header)]">Add a custom settlement option</p>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
+                      Option name<RequiredMark />
+                      <input aria-required="true"
+                        type="text"
+                        maxLength={100}
+                        placeholder="e.g. Replace with approved equivalent title"
+                        value={newOptionLabel}
+                        onChange={(event) => {
+                          setNewOptionLabel(event.target.value)
+                          setNewOptionError('')
+                        }}
+                        className={`${fieldClass} mt-1`}
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-[var(--sl-text-secondary)]">
+                      Description (optional)
+                      <input
+                        type="text"
+                        maxLength={240}
+                        placeholder="e.g. Bring a librarian-approved newer edition or related book"
+                        value={newOptionDescription}
+                        onChange={(event) => {
+                          setNewOptionDescription(event.target.value)
+                          setNewOptionError('')
+                        }}
+                        className={`${fieldClass} mt-1`}
+                      />
+                    </label>
+                  </div>
+                  {newOptionError ? (
+                    <p role="alert" className="text-xs font-semibold text-[#b42318] dark:text-red-300">
+                      {newOptionError}
+                    </p>
+                  ) : null}
+                  <div>
+                    <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={addCustomOption}>
+                      <Plus size={14} aria-hidden="true" />
+                      Add settlement option
+                    </Button>
+                  </div>
+                </div>
+
                 {optionError ? (
                   <p role="alert" className="text-xs font-semibold text-[#b42318] dark:text-red-300">
                     {optionError}
@@ -424,9 +575,9 @@ export function LostBookRulesPanel() {
                   htmlFor="lost-book-change-reason"
                   className="block text-xs font-bold uppercase tracking-wide text-[var(--sl-text-secondary)]"
                 >
-                  Reason for change
+                  Reason for change<RequiredMark />
                 </label>
-                <input
+                <input aria-required="true"
                   id="lost-book-change-reason"
                   type="text"
                   maxLength={1000}

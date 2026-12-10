@@ -25,7 +25,6 @@ import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import { usePaymentUpdates } from '../payments/payment-updates'
 import { GcashReferenceInput, type GcashReferenceStatus } from '../payments/GcashReferenceInput'
-import { ServiceChargesPanel } from '../payments/ServiceChargesPanel'
 import { currentMonth, fineDate, fineMoney, today } from './fine-format'
 import { finesApi } from './fines-api'
 import type { FineFilterOptions, FineFilters, FineList, FineObligation, FineReceipt, FineTerm } from './types'
@@ -33,13 +32,12 @@ import { UrgentCases } from './UrgentCases'
 import { ViolationsRecords } from './ViolationsRecords'
 import { RefreshButton } from '../../components/RefreshButton'
 
-type FinesTab = 'fines' | 'urgent' | 'violations' | 'service-charges'
+type FinesTab = 'fines' | 'urgent' | 'violations'
 
 const tabs: Array<{ key: FinesTab; label: string; caption: string }> = [
   { key: 'fines', label: 'Fines & charges', caption: 'Overdue fines are added automatically. Record counter payments or void erroneous fines here.' },
   { key: 'urgent', label: 'Urgent alerts', caption: 'People whose balance or overdue items need follow-up today.' },
-  { key: 'violations', label: 'Violations', caption: 'Record library conduct. Warnings and fines follow Library setup → Violation rules.' },
-  { key: 'service-charges', label: 'Service charges', caption: 'Other one-off services. Separate from printing and fines.' },
+  { key: 'violations', label: 'Violations', caption: 'Record library conduct. Warnings and fines follow Library maintenance → Violation rules.' },
 ]
 const fallbackOptions: FineFilterOptions = {
   types: [{ value: 'Overdue', label: 'Overdue' }, { value: 'Lost Book', label: 'Lost book' }, { value: 'Damage Replacement', label: 'Damage replacement' }],
@@ -423,9 +421,6 @@ export function AdminFinesPage() {
           incidentId={incidentId}
           onIncidentChange={id => setSearchParams(id ? { tab: 'violations', incident: String(id) } : { tab: 'violations' })}
         />
-      ) : null}
-      {activeTab === 'service-charges' ? (
-        <ServiceChargesPanel admin canManage={getCurrentIdentity()?.role === 'Librarian'} className="" />
       ) : null}
 
       {activeTab === 'fines' ? (
@@ -881,7 +876,7 @@ export function AdminFinesPage() {
               <form onSubmit={submitReversal} className="space-y-3 rounded-[8px] border border-[var(--sl-error-border)] bg-[var(--sl-error-soft)] p-3.5">
                 {reversalError ? <NoticeBanner tone="error">{reversalError}</NoticeBanner> : null}
                 <FormField id="receipt-reversal-reason" label="Reason for reversing this cash receipt" required>
-                  <textarea
+                  <textarea aria-required="true"
                     id="receipt-reversal-reason"
                     rows={2}
                     value={reversalReason}

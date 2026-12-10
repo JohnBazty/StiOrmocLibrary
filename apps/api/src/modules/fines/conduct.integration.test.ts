@@ -281,3 +281,16 @@ test('the list filters by incident and by a category from setup, and refuses unk
     await assert.rejects(service.list(librarian, { incidentId: 'x' }), { code: 'CONDUCT_ID' })
   } finally { await resetConductTestDb(pg) }
 })
+
+test('searchPeople matches active students and faculty by name or ID with program and level', async () => {
+  const { pg, service } = await setup()
+  try {
+    assert.deepEqual(await service.searchPeople(librarian, { q: 'S' }), [])
+    const byName = await service.searchPeople(librarian, { q: 'Synthetic Student' })
+    assert.equal(byName.length, 1)
+    assert.deepEqual(byName[0], { schoolId: 'STU-TEST', name: 'Synthetic Student', role: 'Student', program: 'BSIT', yearLevel: '1st Year' })
+    const byId = await service.searchPeople(librarian, { q: 'FAC-TEST' })
+    assert.equal(byId.length, 1)
+    assert.equal(byId[0].role, 'Faculty')
+  } finally { await resetConductTestDb(pg) }
+})

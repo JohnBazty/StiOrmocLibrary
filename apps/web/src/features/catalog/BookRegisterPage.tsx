@@ -4,6 +4,7 @@ import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { Button, PageHeader, SectionCard } from '../../components/ui'
 import { catalogApi } from './catalog-api'
 import type { RegisterRow } from './types'
+import { validateDateRange } from '../../lib/date-time-validation'
 
 /** Same list as the API's FUND_SOURCES (bulk-book.validation.ts). */
 const FUND_SOURCES = ['Purchase', 'Donation', 'Government grant', 'Other']
@@ -40,7 +41,15 @@ export function BookRegisterPage() {
   const [loading, setLoading] = useState(true)
   const params = useMemo(() => paramsOf(filters, page), [filters, page])
 
+  const liveDateRangeError = !filters.unknownDate
+    ? validateDateRange(filters.from, filters.to, { fromLabel: 'Received from', toLabel: 'Received to' })
+    : null
+
   useEffect(() => {
+    if (liveDateRangeError) {
+      setError(liveDateRangeError)
+      return
+    }
     let active = true
     setError(''); setLoading(true)
     catalogApi.bookRegister(params)
@@ -59,7 +68,7 @@ export function BookRegisterPage() {
   }
 
   return <div className="space-y-5">
-    <PageHeader eyebrow="Catalog" title="Book register" action={<Button disabled={busy} onClick={() => void download()}><Download size={16} />{busy ? 'Preparing CSV…' : 'Download CSV'}</Button>} />
+    <PageHeader eyebrow="Catalog" title="Book register" action={<Button disabled={busy || Boolean(liveDateRangeError)} onClick={() => void download()}><Download size={16} />{busy ? 'Preparing CSV…' : 'Download CSV'}</Button>} />
     <SectionCard className="grid gap-3 p-4 text-[#003399] sm:grid-cols-2 lg:grid-cols-6 dark:text-[#f2f6ff]">
       <label><span className={label}>Received from</span><input type="date" className={field} value={filters.from} disabled={filters.unknownDate} onChange={(e) => change({ from: e.target.value })} /></label>
       <label><span className={label}>Received to</span><input type="date" className={field} value={filters.to} disabled={filters.unknownDate} onChange={(e) => change({ to: e.target.value })} /></label>

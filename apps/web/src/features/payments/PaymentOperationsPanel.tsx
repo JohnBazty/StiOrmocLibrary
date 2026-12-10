@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useId,useRef,useState,type FormEvent} from 'react'
-import {Button,SectionCard} from '../../components/ui'
+import {RequiredMark, Button,SectionCard} from '../../components/ui'
 import {paymentMoney,paymentsApi,type Payment,type PaymentOperations,type PaymentSettlement} from './payments-api'
 
 const field='mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 dark:border-white/25 dark:bg-[#001a4d] dark:text-white'
@@ -34,9 +34,9 @@ export function SettlementReview({payment,onClose}:{payment:Payment;onClose:()=>
     <p className="my-4 text-sm">Use the provider's settlement record. Payment success alone does not confirm a bank payout. Saved evidence is permanent.</p>
     {loading?<p role="status">Loading settlement…</p>:null}{error?<p role="alert" className="auth-error rounded-xl p-3">{error}</p>:null}
     {saved?<dl className="space-y-3 break-words"><div><dt>Library-recorded reference</dt><dd className="font-semibold">{saved.provider_reference}</dd></div><div><dt>Provider processing cost</dt><dd>{paymentMoney(Number(saved.processing_cost_centavos))}</dd></div><div><dt>Net settled</dt><dd>{paymentMoney(Number(saved.net_centavos))}</dd></div><div><dt>Settled</dt><dd>{time(saved.settled_at)}</dd></div></dl>:!loading?<form onSubmit={event=>void submit(event)} className="space-y-4"><p className="font-semibold">Total paid: {paymentMoney(payment.totalCentavos)}</p>
-      <label className="block">Provider settlement reference<input required maxLength={120} className={field} value={reference} onChange={event=>setReference(event.target.value)} disabled={busy}/></label>
-      <label className="block">Provider processing cost (PHP)<input required inputMode="decimal" className={field} value={cost} onChange={event=>setCost(event.target.value)} disabled={busy}/></label>
-      <label className="block">Settlement date and time<input required type="datetime-local" className={field} value={date} onChange={event=>setDate(event.target.value)} disabled={busy}/></label>
+      <label className="block">Provider settlement reference<RequiredMark /><input required maxLength={120} className={field} value={reference} onChange={event=>setReference(event.target.value)} disabled={busy}/></label>
+      <label className="block">Provider processing cost (PHP)<RequiredMark /><input required inputMode="decimal" className={field} value={cost} onChange={event=>setCost(event.target.value)} disabled={busy}/></label>
+      <label className="block">Settlement date and time<RequiredMark /><input required type="datetime-local" className={field} value={date} onChange={event=>setDate(event.target.value)} disabled={busy}/></label>
       {validCost?<p>Net settled: <strong>{paymentMoney(payment.totalCentavos-Math.round(Number(cost)*100))}</strong></p>:null}
       <Button type="submit" className="min-h-12 w-full" disabled={busy||!validCost||!reference||!date}>{busy?'Saving…':'Confirm settlement evidence'}</Button>
     </form>:null}

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CheckCircle2, Download, Eye, EyeOff, Lock, Send, Wallet } from 'lucide-react'
-import { NoticeBanner, cn } from '../../components/ui'
+import { Link } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, Eye, EyeOff, Lock, Wallet } from 'lucide-react'
+import { RequiredMark, NoticeBanner, cn } from '../../components/ui'
 import { notifyPaymentUpdate } from './payment-updates'
 import {
   formatGcashReference,
@@ -32,7 +32,6 @@ function maskMobile(mobile: string): string {
 }
 
 export function MockGcashCheckoutCard({ options, backPath }: Props) {
-  const navigate = useNavigate()
   const mobileId = useId()
   const pinId = useId()
   const requestKeyRef = useRef<string>(crypto.randomUUID())
@@ -44,7 +43,6 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
   const [showPin, setShowPin] = useState(false)
   const [checkout, setCheckout] = useState<MockGcashCheckout | null>(options.pendingMockCheckout ?? null)
   const [busy, setBusy] = useState(false)
-  const [sending, setSending] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
 
@@ -100,21 +98,6 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
     }
   }
 
-  async function handleSendToAdmin() {
-    if (!checkout || sending) return
-    setSending(true)
-    setError('')
-    try {
-      const result = await mockGcashApi.sendToAdmin(checkout.checkoutId)
-      notifyPaymentUpdate()
-      navigate(`/payments/result?submission=${encodeURIComponent(result.submissionId)}`)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not send receipt to library staff. Please try again.')
-    } finally {
-      setSending(false)
-    }
-  }
-
   return (
     <div className="mx-auto w-full max-w-[440px] overflow-hidden rounded-[16px] border border-[#0b5ea2]/20 bg-white text-[#132a3f] shadow-[0_16px_40px_-8px_rgba(11,94,162,0.28)] dark:border-white/12 dark:bg-[#191b24] dark:text-[#f7f9ff] dark:shadow-[0_18px_42px_-10px_rgba(0,0,0,0.65)]">
       {/* Iconic GCash-style blue header banner */}
@@ -123,7 +106,7 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#0b5ea2] shadow-sm dark:bg-[#132a3f] dark:text-[#93c5fd]">
             <Wallet size={21} aria-hidden="true" />
           </span>
-          <span className="font-display text-2xl font-extrabold tracking-tight text-white">GCash</span>
+          <span className="font-display text-2xl font-extrabold tracking-tight text-white">GCash practice</span>
         </div>
         <p className="mt-1.5 text-xs font-medium text-white/85">
           {options.description}
@@ -155,15 +138,15 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
         {stage === 1 ? (
           <div className="space-y-5">
             <div className="text-center">
-              <h2 className="text-base font-bold text-[#132a3f] dark:text-[#f7f9ff]">Login to pay with GCash</h2>
+              <h2 className="text-base font-bold text-[#132a3f] dark:text-[#f7f9ff]">Practice GCash checkout</h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-                Enter your 11-digit Philippine mobile number.
+                Enter an 11-digit demo mobile number starting with 09.
               </p>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor={mobileId} className="block text-xs font-semibold text-slate-600 dark:text-slate-200">
-                GCash mobile number
+                GCash mobile number<RequiredMark />
               </label>
               <div
                 className={cn(
@@ -173,10 +156,7 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
                     : 'border-slate-300 focus-within:border-[#0b5ea2] dark:border-white/20 dark:focus-within:border-[#60a5fa]',
                 )}
               >
-                <span className="mr-2.5 border-r border-slate-300 pr-2.5 font-mono text-sm font-bold text-slate-500 dark:border-white/15 dark:text-slate-300">
-                  +63
-                </span>
-                <input
+                <input aria-required="true"
                   id={mobileId}
                   type="tel"
                   inputMode="numeric"
@@ -228,7 +208,8 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
         {stage === 2 ? (
           <div className="space-y-5">
             <div className="text-center">
-              <h2 className="text-base font-bold text-[#132a3f] dark:text-[#f7f9ff]">Enter your 4-digit MPIN</h2>
+              <h2 className="text-base font-bold text-[#132a3f] dark:text-[#f7f9ff]">Enter a 4-digit demo PIN</h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">Use the demo PIN. Keep your real GCash MPIN private.</p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
                 Account <span className="font-mono font-semibold text-[#132a3f] dark:text-[#f7f9ff]">{maskMobile(mobileNumber)}</span>{' '}
                 <button
@@ -248,7 +229,7 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <label htmlFor={pinId} className="text-xs font-semibold text-slate-600 dark:text-slate-200">
-                  4-digit MPIN
+                  4-digit demo MPIN<RequiredMark />
                 </label>
                 <button
                   type="button"
@@ -276,7 +257,7 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
                 ))}
               </div>
 
-              <input
+              <input aria-required="true"
                 id={pinId}
                 type={showPin ? 'text' : 'password'}
                 inputMode="numeric"
@@ -413,23 +394,18 @@ export function MockGcashCheckoutCard({ options, backPath }: Props) {
                 >
                   View Payment Record <ArrowRight size={16} aria-hidden="true" />
                 </Link>
-              ) : (
-                <button
-                  type="button"
-                  disabled={sending}
-                  onClick={() => void handleSendToAdmin()}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#0b5ea2] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#094e87] disabled:opacity-50 dark:bg-[#156bb5] dark:hover:bg-[#1b7cd0]"
-                >
-                  <Send size={15} aria-hidden="true" />
-                  {sending ? 'Sending…' : 'Send receipt to Library Staff'}
-                </button>
-              )}
+              ) : null}
 
               <button
                 type="button"
-                disabled={downloading || sending}
+                disabled={downloading}
                 onClick={() => void handleDownloadPng()}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-[#132a3f] hover:bg-slate-50 disabled:opacity-50 dark:border-white/20 dark:bg-[#252836] dark:text-[#f7f9ff] dark:hover:bg-white/10"
+                className={cn(
+                  'inline-flex w-full items-center justify-center gap-2 rounded-full px-5 text-sm disabled:opacity-50',
+                  checkout.status === 'Settled' && checkout.submissionId
+                    ? 'min-h-[44px] border border-slate-300 bg-white py-2 font-semibold text-[#132a3f] hover:bg-slate-50 dark:border-white/20 dark:bg-[#252836] dark:text-[#f7f9ff] dark:hover:bg-white/10'
+                    : 'min-h-[46px] bg-[#0b5ea2] py-2.5 font-bold text-white shadow-sm hover:bg-[#094e87] dark:bg-[#156bb5] dark:hover:bg-[#1b7cd0]',
+                )}
               >
                 <Download size={15} aria-hidden="true" />
                 {downloading ? 'Downloading…' : 'Download Receipt (PNG)'}

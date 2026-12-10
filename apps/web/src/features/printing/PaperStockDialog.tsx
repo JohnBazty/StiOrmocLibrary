@@ -1,6 +1,6 @@
 import {paperSizeLabel} from './paper-size-presets'
 import {useRef,useState,type FormEvent} from 'react'
-import {Button} from '../../components/ui'
+import {RequiredMark, Button} from '../../components/ui'
 import {DeskDialog} from '../dashboard/DeskDialog'
 import {printingApi,type PaperStock,type PaperStockSettings} from './printing-api'
 
@@ -26,21 +26,21 @@ export function PaperStockDialog({sizes,initialId,onClose,onSaved}:{sizes:PaperS
   return <DeskDialog title="Add paper stock" busy={busy} onClose={onClose}>
     <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm font-semibold">Paper size<select required className={paperField} value={id} disabled={busy} onChange={event=>{setId(event.target.value);setBrand('');setSettings(settingsFor(sizes.find(size=>String(size.paper_stock_id)===event.target.value)))}}>
+        <label className="block text-sm font-semibold">Paper size<RequiredMark /><select required className={paperField} value={id} disabled={busy} onChange={event=>{setId(event.target.value);setBrand('');setSettings(settingsFor(sizes.find(size=>String(size.paper_stock_id)===event.target.value)))}}>
           <option value="">Choose paper size</option>{sizes.map(size=><option key={size.paper_stock_id} value={size.paper_stock_id}>{paperSizeLabel(size.paper_size_dimension,size)}</option>)}
         </select></label>
-        <label className="block text-sm font-semibold">Paper brand<input required maxLength={100} disabled={busy} className={paperField} list="paper-stock-brands" value={brand} onChange={event=>{const value=event.target.value;setBrand(value);const saved=selected?.brands?.find(item=>item.brand.trim().toLowerCase()===value.trim().toLowerCase());if(saved)set({monochrome_price:String(saved.monochrome_price??selected?.monochrome_price??''),colored_price:String(saved.colored_price??selected?.colored_price??'')})}} placeholder="Choose or enter brand"/><datalist id="paper-stock-brands">{selected?.brands?.map(item=><option key={item.paper_brand_stock_id} value={item.brand}/>)}</datalist></label>
+        <label className="block text-sm font-semibold">Paper brand<RequiredMark /><input required maxLength={100} disabled={busy} className={paperField} list="paper-stock-brands" value={brand} onChange={event=>{const value=event.target.value;setBrand(value);const saved=selected?.brands?.find(item=>item.brand.trim().toLowerCase()===value.trim().toLowerCase());if(saved)set({monochrome_price:String(saved.monochrome_price??selected?.monochrome_price??''),colored_price:String(saved.colored_price??selected?.colored_price??'')})}} placeholder="Choose or enter brand"/><datalist id="paper-stock-brands">{selected?.brands?.map(item=><option key={item.paper_brand_stock_id} value={item.brand}/>)}</datalist></label>
       </div>
       {selected?<p className="text-sm opacity-75">Current stock for this size: <strong className="tabular-nums">{Number(selected.unopened_reams)}</strong> unopened reams across all brands.</p>:null}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-semibold">Reams to add<input required disabled={busy} type="number" min="1" max="10000" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)} className={paperField}/></label>
-        <label className="text-sm font-semibold">Cost per ream<input required disabled={busy} type="number" min="0.01" max="1000000" step="0.01" value={price} onChange={event=>setPrice(event.target.value)} className={paperField}/></label>
-        <label className="text-sm font-semibold">Sheets per ream<input required disabled={busy} type="number" min="1" max="10000" step="1" value={settings.sheets_per_ream} onChange={event=>set({sheets_per_ream:Number(event.target.value)})} className={paperField}/></label>
-        <label className="text-sm font-semibold">Low-stock alert at (reams)<input required disabled={busy} type="number" min="0" max="10000" step="1" value={settings.low_stock_threshold_reams} onChange={event=>set({low_stock_threshold_reams:Number(event.target.value)})} className={paperField}/></label>
+        <label className="text-sm font-semibold">Reams to add<RequiredMark /><input required disabled={busy} type="number" min="1" max="10000" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)} className={paperField}/></label>
+        <label className="text-sm font-semibold">Cost per ream<RequiredMark /><input required disabled={busy} type="number" min="0.01" max="1000000" step="0.01" value={price} onChange={event=>setPrice(event.target.value)} className={paperField}/></label>
+        <label className="text-sm font-semibold">Sheets per ream<RequiredMark /><input required disabled={busy} type="number" min="1" max="10000" step="1" value={settings.sheets_per_ream} onChange={event=>set({sheets_per_ream:Number(event.target.value)})} className={paperField}/></label>
+        <label className="text-sm font-semibold">Low-stock alert at (reams)<RequiredMark /><input required disabled={busy} type="number" min="0" max="10000" step="1" value={settings.low_stock_threshold_reams} onChange={event=>set({low_stock_threshold_reams:Number(event.target.value)})} className={paperField}/></label>
       </div>
       <fieldset className="rounded-xl border border-current/15 p-3"><legend className="px-1 text-sm font-semibold">Printing prices per page</legend><div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-semibold">Monochrome price<input required disabled={busy} type="number" min="0.01" max="1000000" step="0.01" value={settings.monochrome_price} onChange={event=>set({monochrome_price:event.target.value})} className={paperField}/></label>
-        <label className="text-sm font-semibold">Colored price<input required disabled={busy} type="number" min="0.01" max="1000000" step="0.01" value={settings.colored_price} onChange={event=>set({colored_price:event.target.value})} className={paperField}/></label>
+        <label className="text-sm font-semibold">Monochrome price<RequiredMark /><input required disabled={busy} type="number" min="0.01" max="1000000" step="0.01" value={settings.monochrome_price} onChange={event=>set({monochrome_price:event.target.value})} className={paperField}/></label>
+        <label className="text-sm font-semibold">Colored price<RequiredMark /><input required disabled={busy} type="number" min="0.01" max="1000000" step="0.01" value={settings.colored_price} onChange={event=>set({colored_price:event.target.value})} className={paperField}/></label>
       </div><p className="mt-2 text-xs opacity-75">These page prices belong to this brand. They apply when staff opens its ream. Sheets per ream and alerts apply to this size. Existing bills keep their prices.</p></fieldset>
       <label className="flex min-h-11 items-center gap-3 text-sm font-semibold"><input disabled={busy} type="checkbox" checked={settings.is_active} onChange={event=>set({is_active:event.target.checked})}/>Available for new print requests</label>
       <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-current/5 p-4 text-sm"><span>Total restocking expense</span><strong className="tabular-nums">{money(Number.isFinite(total)?total:0)}</strong></div>

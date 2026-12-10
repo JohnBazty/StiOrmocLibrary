@@ -14,7 +14,7 @@ it('loads pickup identity and copy automatically and creates no loan before expl
  await screen.findByText('Queued book')
  expect(api.requestPreview).toHaveBeenCalledWith({reservationId:9})
  expect(api.borrower).not.toHaveBeenCalled();expect(api.preview).not.toHaveBeenCalled()
- expect(screen.queryByLabelText('Borrower barcode or School ID')).toBeNull();expect(screen.queryByLabelText('Book barcode')).toBeNull()
+ expect(screen.queryByLabelText('Borrower barcode or Student / Employee ID')).toBeNull();expect(screen.queryByLabelText('Book barcode')).toBeNull()
  expect(api.checkoutRequest).not.toHaveBeenCalled()
  fireEvent.click(screen.getByRole('button',{name:'Confirm handover'}))
  fireEvent.click(await screen.findByRole('button',{name:'Yes, save'}))
@@ -33,7 +33,7 @@ it('keeps a pickup retry id stable after an interrupted handover response',async
 it('shows request lookup failures and retries without falling back to a borrower scan',async()=>{
  api.requestPreview.mockRejectedValueOnce(new Error('Pickup changed')).mockResolvedValueOnce({borrower,preview:{copy:{id:42,title:'Queued book',barcode:'COPY-42',condition:'Good'},eligible:true,blockers:[]},reservationId:9,barcode:'COPY-42'})
  render(<CirculationDesk onChanged={()=>{}} borrowerRequest={{reservationId:9,key:1}} />)
- await screen.findByText('Pickup changed');expect(screen.queryByLabelText('Borrower barcode or School ID')).toBeNull()
+ await screen.findByText('Pickup changed');expect(screen.queryByLabelText('Borrower barcode or Student / Employee ID')).toBeNull()
  fireEvent.click(screen.getByRole('button',{name:'Refresh pickup'}));await screen.findByRole('button',{name:'Confirm handover'})
  expect(api.checkoutRequest).not.toHaveBeenCalled()
 })
@@ -63,7 +63,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks() })
 const paste = (label: string, value: string) => fireEvent.paste(screen.getByLabelText(label), { clipboardData: { getData: () => value } })
-async function scanBorrower() { paste('Borrower barcode or School ID', 'signed.pass'); await screen.findByText('Test Student') }
+async function scanBorrower() { paste('Borrower barcode or Student / Employee ID', 'signed.pass'); await screen.findByText('Test Student') }
 async function scanCopy(value = 'COPY-1') { paste('Book barcode', value); await screen.findByRole('button', { name: 'Confirm checkout' }) }
 
 describe('Quick circulation counter', () => {
@@ -86,7 +86,7 @@ describe('Quick circulation counter', () => {
   await screen.findByText(/Systems checked out/)
   await waitFor(() => expect(api.borrower).toHaveBeenCalledTimes(2))
   expect(screen.getByText('Test Student')).toBeTruthy()
-  expect(screen.queryByLabelText('Borrower barcode or School ID')).toBeNull()
+  expect(screen.queryByLabelText('Borrower barcode or Student / Employee ID')).toBeNull()
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Book barcode')))
   expect((screen.getByLabelText('Book barcode') as HTMLInputElement).value).toBe('')
   await scanCopy('COPY-2')
@@ -110,7 +110,7 @@ describe('Quick circulation counter', () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
   await screen.findByText('Checkout was saved. Scan the borrower again before lending another book.')
   expect(screen.queryByLabelText('Book barcode')).toBeNull()
-  expect(screen.getByLabelText('Borrower barcode or School ID')).toBeTruthy()
+  expect(screen.getByLabelText('Borrower barcode or Student / Employee ID')).toBeTruthy()
   expect(api.checkout).toHaveBeenCalledTimes(1)
  })
  it('matches a ready request by its exact copy barcode without a selection click', async () => {
@@ -130,7 +130,7 @@ describe('Quick circulation counter', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Next borrower' }))
   expect(screen.queryByText('Test Student')).toBeNull()
   expect(screen.queryByLabelText('Book barcode')).toBeNull()
-  expect((screen.getByLabelText('Borrower barcode or School ID') as HTMLInputElement).value).toBe('')
+  expect((screen.getByLabelText('Borrower barcode or Student / Employee ID') as HTMLInputElement).value).toBe('')
   expect(api.checkout).not.toHaveBeenCalled()
  })
  it('requires a fresh borrower scan after five minutes of inactivity', async () => {
@@ -139,7 +139,7 @@ describe('Quick circulation counter', () => {
   paste('Book barcode', 'COPY-1')
   await screen.findByText('Look up the borrower again after five minutes of inactivity.')
   expect(api.preview).not.toHaveBeenCalled()
-  expect(screen.getByLabelText('Borrower barcode or School ID')).toBeTruthy()
+  expect(screen.getByLabelText('Borrower barcode or Student / Employee ID')).toBeTruthy()
  })
  it('keeps in-library mode explicit through lookup and final confirmation', async () => {
   api.checkout.mockResolvedValue({ title: 'Systems', handBackBy: '2026-10-16T10:55:00Z' })
@@ -214,9 +214,9 @@ it('switches to in-library use without making the operator scan the same borrowe
 it('supports manually typed codes with Enter and a visible mouse fallback', async () => {
  render(<CirculationDesk onChanged={() => {}} />)
  expect(screen.queryByRole('button', { name: 'Look up' })).toBeNull()
- fireEvent.change(screen.getByLabelText('Borrower barcode or School ID'), { target: { value: 'typed.pass' } })
+ fireEvent.change(screen.getByLabelText('Borrower barcode or Student / Employee ID'), { target: { value: 'typed.pass' } })
  expect(screen.getByRole('button', { name: 'Look up' })).toBeTruthy()
- fireEvent.keyDown(screen.getByLabelText('Borrower barcode or School ID'), { key: 'Enter' })
+ fireEvent.keyDown(screen.getByLabelText('Borrower barcode or Student / Employee ID'), { key: 'Enter' })
  await screen.findByText('Test Student')
  expect(api.borrower).toHaveBeenCalledWith('typed.pass', 'TakeHome')
  expect(api.borrower).toHaveBeenCalledTimes(1)
@@ -242,7 +242,7 @@ it('finds a borrower by School ID without QR and confirms only after a book revi
  api.manualCheckout.mockResolvedValue({title:'Manual book',dueAt:'2026-11-17T01:00:00Z'})
  render(<CirculationDesk onChanged={()=>{}}/>)
  fireEvent.click(screen.getByRole('button',{name:'Enter manually'}))
- fireEvent.change(screen.getByLabelText('School ID'),{target:{value:'STI-3'}})
+ fireEvent.change(screen.getByLabelText('Student or Employee ID'),{target:{value:'STI-3'}})
  fireEvent.click(screen.getByRole('button',{name:'Find borrower'}))
  await screen.findByText('Test Student')
  expect(api.manualBorrower).toHaveBeenCalledWith('STI-3','TakeHome')
@@ -273,7 +273,7 @@ it('records attendance through the manual route without a QR and preserves its r
  api.manualCheckIn.mockRejectedValueOnce(new Error('Connection interrupted')).mockResolvedValue(borrower)
  render(<CirculationDesk onChanged={()=>{}}/>)
  fireEvent.click(screen.getByRole('button',{name:'Enter manually'}))
- fireEvent.change(screen.getByLabelText('School ID'),{target:{value:'STI-3'}})
+ fireEvent.change(screen.getByLabelText('Student or Employee ID'),{target:{value:'STI-3'}})
  fireEvent.click(screen.getByRole('button',{name:'Find borrower'}))
  await screen.findByText('Test Student')
  await waitFor(()=>expect(screen.getByRole('button',{name:'Check in here'})).toHaveProperty('disabled',false))
@@ -307,7 +307,7 @@ it('guides the desk through current steps, exposes camera tools, and resets for 
 it('every desk treats a scanned School ID barcode as a School ID lookup',async()=>{
  api.manualBorrower.mockResolvedValue(borrower)
  render(<CirculationDesk onChanged={()=>{}}/>)
- paste('Borrower barcode or School ID','STI-3')
+ paste('Borrower barcode or Student / Employee ID','STI-3')
  await screen.findByText('Test Student')
  expect(api.manualBorrower).toHaveBeenCalledWith('STI-3','TakeHome')
  expect(api.borrower).not.toHaveBeenCalled()
@@ -318,7 +318,7 @@ it('dashboard accepts an exact School ID, retains camera scanning, and uses manu
  api.manualPreview.mockResolvedValue({copy:{id:7,title:'School ID book',barcode:'COPY-7',condition:'Good'},eligible:true,blockers:[]})
  api.manualCheckout.mockResolvedValue({title:'School ID book',dueAt:'2026-11-17T01:00:00Z'})
  render(<CirculationDesk dashboard onChanged={()=>{}}/>)
- paste('Borrower barcode or School ID','STI-3')
+ paste('Borrower barcode or Student / Employee ID','STI-3')
  await screen.findByText('Test Student')
  expect(api.manualBorrower).toHaveBeenCalledWith('STI-3','TakeHome')
  expect(screen.getByRole('button',{name:'Scan with camera'})).toBeTruthy()

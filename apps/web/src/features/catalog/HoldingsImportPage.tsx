@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { selectedCompartment } from '../shelves/ShelfPlacementFields'
 import { managedShelfFromOption, type PlacementValue } from '../shelves/types'
 import { BulkImportCorrection } from './BulkImportCorrection'
@@ -482,12 +482,12 @@ export function HoldingsImportPage() {
           <label className="block cursor-pointer rounded-2xl border-2 border-dashed border-[#0b5ea2]/35 bg-[#0b5ea2]/5 p-8 text-center transition hover:border-[#0b5ea2] hover:bg-[#0b5ea2]/10 dark:border-sky-500/40 dark:bg-sky-950/20">
             <FileSpreadsheet aria-hidden size={36} className="mx-auto mb-3 text-[#0b5ea2] dark:text-sky-300" />
             <span className="mb-1.5 block text-lg font-extrabold text-slate-900 dark:text-slate-100">
-              Choose your book list
+              Choose your book list<RequiredMark />
             </span>
             <span className="mb-4 block text-sm text-slate-600 dark:text-slate-300">
               Excel (.xlsx) or CSV, up to 4 MB. All columns from the STI DDC &amp; Cutter workbook are recognized automatically.
             </span>
-            <input
+            <input aria-required="true"
               aria-label="Book list file"
               type="file"
               accept=".xlsx,.csv"
@@ -988,8 +988,8 @@ export function HoldingsImportPage() {
             Your completed books are remembered, so continuing will not add them twice.
           </p>
           <label className="mt-3 block text-sm">
-            Choose your file
-            <select
+            Choose your file<RequiredMark />
+            <select aria-required="true"
               className={catalogInput}
               value={batch?.id ?? ''}
               disabled={locked}

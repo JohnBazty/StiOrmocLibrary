@@ -19,7 +19,7 @@ const isbn = '9780132350884'
 const found = (subjects: string[]) => ({ isbn, title: 'Clean Code', author: 'Robert C. Martin', publisher: null, publicationYear: 2008, subjects, source: 'google_books' })
 
 async function lookUp() {
-  const field = screen.getByLabelText(/ISBN \*/i)
+  const field = screen.getByLabelText(/^ISBN$/i)
   fireEvent.change(field, { target: { value: isbn } })
   fireEvent.blur(field)
   await waitFor(() => expect(api.lookupIsbn).toHaveBeenCalled())
@@ -31,17 +31,17 @@ describe('category help from the lookup subjects', () => {
     render(<AddMultipleCopiesModal categories={categories} onCreated={() => undefined} onClose={() => undefined} />)
     await lookUp()
     expect(await screen.findByText(/Category set to Computer Science from the subject “Computer science”/)).toBeTruthy()
-    expect((screen.getByLabelText(/Category \*/i) as HTMLSelectElement).value).toBe('2')
-    expect((screen.getByLabelText(/Book location \*/i) as HTMLSelectElement).value).toBe('Shelf C')
+    expect((screen.getByLabelText(/^Category\b/i) as HTMLSelectElement).value).toBe('2')
+    expect((screen.getByLabelText(/^Book location\b/i) as HTMLSelectElement).value).toBe('Shelf C')
   })
 
   it('never changes a category staff already chose', async () => {
     api.lookupIsbn.mockResolvedValue(found(['Computer science']))
     render(<AddMultipleCopiesModal categories={categories} onCreated={() => undefined} onClose={() => undefined} />)
-    fireEvent.change(screen.getByLabelText(/Category \*/i), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText(/^Category\b/i), { target: { value: '1' } })
     await lookUp()
     await screen.findByText(/Subjects from the lookup/)
-    expect((screen.getByLabelText(/Category \*/i) as HTMLSelectElement).value).toBe('1')
+    expect((screen.getByLabelText(/^Category\b/i) as HTMLSelectElement).value).toBe('1')
   })
 
   it('creates a category named after the subject and selects it', async () => {
@@ -51,14 +51,14 @@ describe('category help from the lookup subjects', () => {
     render(<AddMultipleCopiesModal categories={categories} locations={['Shelf F', 'Shelf C', 'Shelf S']} onCreated={() => undefined} onClose={() => undefined} />)
     await lookUp()
     fireEvent.click(await screen.findByRole('button', { name: 'Create category “Software engineering”' }))
-    const name = await screen.findByLabelText(/Category name \*/i) as HTMLInputElement
+    const name = await screen.findByLabelText(/^Category name\b/i) as HTMLInputElement
     expect(name.value).toBe('Software engineering')
-    fireEvent.change(screen.getByLabelText(/Shelf location \*/i), { target: { value: 'Shelf S' } })
+    fireEvent.change(screen.getByLabelText(/^Shelf location\b/i), { target: { value: 'Shelf S' } })
     fireEvent.submit(name.closest('form')!)
     fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
     await waitFor(() => expect(categoryApi.create).toHaveBeenCalledWith(expect.objectContaining({ categoryName: 'Software engineering', shelfLocation: 'Shelf S' })))
     expect(await screen.findByText(/Category Software engineering created and selected/)).toBeTruthy()
-    expect((screen.getByLabelText(/^Category \*/i) as HTMLSelectElement).value).toBe('9')
+    expect((screen.getByLabelText(/^Category\b/i) as HTMLSelectElement).value).toBe('9')
   })
 })
 

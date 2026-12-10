@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {AuthMessage} from './AuthMessage'
@@ -18,7 +19,7 @@ export function PasswordRecoveryPage(){
   <p className="mt-3 text-sm">For Students, Faculty, Staff and the library administrator. We send a secure link to the school email already saved on your account.</p>
   {error&&<AuthMessage>{error}</AuthMessage>}{message&&<AuthMessage error={false}>{message}</AuthMessage>}
   <form className="mt-6 space-y-5" onSubmit={submit}>
-   <label className="block text-sm font-bold">School ID or registered school email<input required disabled={busy} autoComplete="username" className={field} maxLength={254} value={identifier} onChange={e=>setIdentifier(e.target.value)}/></label>
+   <label className="block text-sm font-bold">Student or Employee ID or registered school email<RequiredMark /><input required disabled={busy} autoComplete="username" className={field} maxLength={254} value={identifier} onChange={e=>setIdentifier(e.target.value)}/></label>
    <button disabled={busy||waiting} className="min-h-12 w-full rounded-xl bg-[#0b5ea2] px-4 font-bold text-white disabled:opacity-60">{busy?'Sending request…':waiting?'Wait one minute before requesting again':'Send reset link'}</button>
   </form>
   <p className="mt-4 text-sm">Open the email link to choose your new password. Your password stays unchanged until you save it there.</p>

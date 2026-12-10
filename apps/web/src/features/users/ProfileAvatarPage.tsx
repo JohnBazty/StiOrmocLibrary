@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Camera, CheckCircle2, GraduationCap, ImagePlus, LockKeyhole, Save, ShieldCheck, UserRound } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { PageHeader } from '../../components/ui'
+import { RequiredMark, PageHeader } from '../../components/ui'
 import { getCsrfToken } from '../auth/auth-storage'
+import { idLabel } from '../../lib/id-label'
 import { usersApi, type OwnProfile } from './users-api'
 import { notifyProfileUpdated } from './profile-events'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
@@ -95,7 +96,7 @@ export function ProfileAvatarPage() {
           <p className="profile-photo-status">{preview ? <><ImagePlus size={14} />New picture preview</> : data?.currentUrl ? <><CheckCircle2 size={14} />Current picture</> : <><Camera size={14} />No picture yet</>}</p>
           {data?.pending ? <p role="status" className="profile-photo-note">To use a picture submitted under the old review process, select it again and save it here.</p> : null}
           <form onSubmit={submit} className="profile-upload-form">
-            <label className="profile-upload"><ImagePlus size={24} /><span>{file ? 'Choose a different picture' : 'Choose a picture'}</span><span className="profile-upload-hint">PNG, JPEG or WebP · up to 2 MB</span><input ref={fileInput} aria-label="New picture" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event => selectPicture(event.target.files?.[0] ?? null)} /></label>
+            <label className="profile-upload"><ImagePlus size={24} /><span>{file ? 'Choose a different picture' : 'Choose a picture'}<RequiredMark /></span><span className="profile-upload-hint">PNG, JPEG or WebP · up to 2 MB</span><input aria-required="true" ref={fileInput} aria-label="New picture" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event => selectPicture(event.target.files?.[0] ?? null)} /></label>
             <SelectedFilePreview file={file} onRemove={clearPicture} removeLabel="Remove selected picture" disabled={busy} />
             <button disabled={busy || !file} className="profile-primary-button"><Save size={16} />{operation === 'photo' ? 'Uploading…' : 'Save picture'}</button>
           </form>
@@ -110,7 +111,7 @@ export function ProfileAvatarPage() {
           {profile.role === 'Student' && (showAll || section === 'school') ? <fieldset className="profile-field-section" disabled={busy}><legend><GraduationCap size={16} />Academic details</legend><div className="profile-field-grid">
             {([['program_strand', 'Program / strand'], ['year_grade_level', 'Year / grade level']] as const).map(([key, label]) => <label key={key}>{label}<input readOnly value={profile[key] ?? ''} /></label>)}
           </div></fieldset> : null}
-          <div style={!showAll && section !== 'school' ? { display: 'none' } : undefined} className="profile-identity"><div className="profile-identity-heading"><LockKeyhole size={16} /><h3>School identity</h3><span>Read-only</span></div><p className="profile-muted">Your school ID and email are linked to your account.</p><div className="profile-field-grid"><label>School ID<input value={profile.school_id} readOnly /></label><label>School email<input value={profile.email ?? ''} readOnly /></label></div></div>
+          <div style={!showAll && section !== 'school' ? { display: 'none' } : undefined} className="profile-identity"><div className="profile-identity-heading"><LockKeyhole size={16} /><h3>School identity</h3><span>Read-only</span></div><p className="profile-muted">Your {idLabel(profile.role)} and email are linked to your account.</p><div className="profile-field-grid"><label>{idLabel(profile.role)}<input value={profile.school_id} readOnly /></label><label>School email<input value={profile.email ?? ''} readOnly /></label></div></div>
           <footer className="profile-save-bar"><p><ShieldCheck size={15} />Personal and academic details are read-only.</p></footer>
         </div> : <p className="p-6 profile-muted">Loading profile…</p>}
       </section> : null}

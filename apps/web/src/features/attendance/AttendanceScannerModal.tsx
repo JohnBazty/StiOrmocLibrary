@@ -3,7 +3,7 @@ import { AlertCircle, Camera, CheckCircle2, Clock3, QrCode, ScanLine, Upload, X 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { qrScanBox } from '../../components/scanner-viewport'
-import { Button, NoticeBanner } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner } from '../../components/ui'
 import { attendanceApi, type AttendanceConfirmationRequest } from './attendance-api'
 import { notifyAttendanceUpdated } from './attendance-updates'
 
@@ -519,10 +519,10 @@ export function AttendanceScannerModal({
                 className="space-y-1.5"
               >
                 <label className="block text-xs font-semibold text-[var(--sl-text-header)]" htmlFor="attendance-qr-input">
-                  Visitor QR
+                  Visitor QR<RequiredMark />
                 </label>
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
+                  <input aria-required="true"
                     id="attendance-qr-input"
                     autoComplete="off"
                     autoCapitalize="none"

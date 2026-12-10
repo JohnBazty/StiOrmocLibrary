@@ -29,7 +29,7 @@ export function requestInstructions(status: RequestEventStatus, deadline: Date |
 }
 
 /** Event + notification + email outbox are committed with the copy allocation. */
-export async function recordRequestEvent(q: PoolConnection, id: number, status: RequestEventStatus, now = new Date(), pickupWindowDays?: number) {
+export async function recordRequestEvent(q: PoolConnection, id: number, status: RequestEventStatus, now = new Date(), pickupWindowDays?: number, reason?: string) {
   const [rows] = await q.execute<RowDataPacket[]>(`SELECT r.user_id,r.request_kind,r.assigned_physical_copy_id,
       (r.pickup_deadline AT TIME ZONE 'Asia/Manila') AS deadline,to_jsonb(r)->>'scheduled_pickup_date' AS scheduled_pickup_date,u.email,u.user_role,COALESCE(t.title,m.title) AS title
     FROM reservations r JOIN users u ON u.user_id=r.user_id JOIN materials m ON m.material_id=r.material_id
@@ -44,12 +44,14 @@ export async function recordRequestEvent(q: PoolConnection, id: number, status: 
   // A hold set aside again on another copy (after a lost copy) must notify again.
   const copyKey = r.assigned_physical_copy_id && (status === 'preparing' || status === 'ready_for_pickup') ? `:copy:${r.assigned_physical_copy_id}` : ''
   const cart = r.request_kind === 'CartHandover'
-  const label = cart && status === 'received' ? 'Cart sent to library desk' : requestLabels[status]
-  const cartText = status === 'received' ? 'Bring the selected book to the library desk. Your loan starts only when staff confirm handover.'
+  const label = cart && status === 'received' ? 'Borrow request received' : requestLabels[status]
+  const trimmedReason = reason?.trim() || ''
+  const cartText = status === 'received' ? 'Your borrow request was received. Library staff will prepare your copy and notify you when it is ready for pickup.'
     : status === 'expired' ? 'Your cart handover expired at closing. Add the books again if you still want them.' : null
   // A pickup expiry always has a copy and a deadline; without both it is a waiting-list expiry and no copy was released.
   const waitingList = status === 'expired' && !cart && !r.assigned_physical_copy_id && !r.deadline
-  const instructions = cart && cartText ? cartText : requestInstructions(status, r.deadline ? new Date(r.deadline) : null, { pickupWindowDays, waitingList }, r.scheduled_pickup_date??null)
+  const baseInstructions = cart && cartText ? cartText : requestInstructions(status, r.deadline ? new Date(r.deadline) : null, { pickupWindowDays, waitingList }, r.scheduled_pickup_date??null)
+  const instructions = status === 'cancelled' && trimmedReason ? `Your request is cancelled. Reason: ${trimmedReason} Any held copy has been released to the waiting list.` : baseInstructions
   const body = `${r.title}: ${instructions}`
   const path = r.user_role === 'Faculty' ? '/faculty/reservations' : '/student/reservations'
   await q.execute(`INSERT INTO notifications(user_id,message_title,message_body,trigger_type,source_type,source_id,

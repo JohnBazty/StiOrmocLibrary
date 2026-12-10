@@ -3,9 +3,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CirculationReturnDialog } from './CirculationReturnDialog'
 
 const api = vi.hoisted(() => ({ returnPreview: vi.fn(), returnCopy: vi.fn() }))
+const conditionsApi = vi.hoisted(() => ({ list: vi.fn() }))
 vi.mock('./desk-circulation-api', () => ({ deskCirculationApi: api }))
+vi.mock('../inventory/copy-conditions-api', () => ({ copyConditionsApi: conditionsApi }))
 const preview = { kind: 'TakeHome', id: 7, barcode: 'COPY-7', title: 'Test Book', condition: 'Good', borrower: { name: 'Test Borrower', schoolId: 'TEST-7' }, dueAt: '2026-10-17T00:59:00Z', status: 'Borrowed' }
-beforeEach(() => { api.returnPreview.mockResolvedValue(preview); api.returnCopy.mockResolvedValue({ title: 'Test Book', assessmentNeeded: false }) })
+beforeEach(() => {
+  api.returnPreview.mockResolvedValue(preview)
+  api.returnCopy.mockResolvedValue({ title: 'Test Book', assessmentNeeded: false })
+  conditionsApi.list.mockResolvedValue([
+    { conditionId: 1, name: 'Good', behavesAs: 'Good', description: null, isBase: true, isActive: true, sortOrder: 1, copies: 0, updatedAt: '' },
+    { conditionId: 2, name: 'Fair', behavesAs: 'Fair', description: null, isBase: true, isActive: true, sortOrder: 2, copies: 0, updatedAt: '' },
+    { conditionId: 3, name: 'For Repair', behavesAs: 'For Repair', description: null, isBase: true, isActive: true, sortOrder: 3, copies: 0, updatedAt: '' },
+    { conditionId: 4, name: 'Damaged', behavesAs: 'Damaged', description: null, isBase: true, isActive: true, sortOrder: 4, copies: 0, updatedAt: '' },
+    { conditionId: 5, name: 'Lost', behavesAs: 'Lost', description: null, isBase: true, isActive: true, sortOrder: 5, copies: 0, updatedAt: '' },
+    { conditionId: 12, name: 'Water Stained', behavesAs: 'Damaged', description: 'Wet pages', isBase: false, isActive: true, sortOrder: 6, copies: 0, updatedAt: '' },
+  ])
+})
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 describe('Return review dialog', () => {
@@ -95,5 +108,20 @@ describe('Return review dialog', () => {
     const confirm = screen.getByRole('button', { name: 'Confirm return' })
     confirm.focus(); fireEvent.keyDown(document, { key: 'Tab' }); expect(document.activeElement).toBe(close)
     close.focus(); fireEvent.keyDown(document, { key: 'Tab', shiftKey: true }); expect(document.activeElement).toBe(confirm)
+  })
+
+  it('loads custom conditions from Condition Maintenance, excludes Lost, and sends conditionDetailId', async () => {
+    render(<CirculationReturnDialog barcode="COPY-7" onClose={() => {}} onReturned={() => {}} />)
+    await screen.findByText('Test Book')
+    fireEvent.click(screen.getByLabelText('Record damage or a condition change'))
+    expect(await screen.findByRole('option', { name: 'Water Stained (Damaged)' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Lost' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Condition'), { target: { value: 'Water Stained' } })
+    expect((screen.getByRole('button', { name: 'Confirm return' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/Assessment note/), { target: { value: 'Spilled water on pages' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm return' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
+    await waitFor(() => expect(api.returnCopy).toHaveBeenCalled())
+    expect(api.returnCopy.mock.calls[0].slice(2)).toEqual(['Damaged', 'Spilled water on pages', 12])
   })
 })

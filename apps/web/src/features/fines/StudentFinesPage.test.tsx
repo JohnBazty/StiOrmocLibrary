@@ -14,7 +14,8 @@ describe('StudentFinesPage',()=>{
     render(<MemoryRouter><StudentFinesPage/></MemoryRouter>)
     await waitFor(()=>expect(api.mine).toHaveBeenCalledWith(expect.objectContaining({period:'custom',from:'2000-01-01'})))
     expect(screen.queryByText(/Select daily, weekly, monthly, semester, or custom/i)).toBeNull()
-    expect(await screen.findByText('You have no fine records.')).toBeTruthy()
+    expect(await screen.findByText('You have no book fine records.')).toBeTruthy()
+expect(screen.getByText('You have no violation fine records.')).toBeTruthy()
   })
   it('shows confirmed payment status and updated summary without another Pay action',async()=>{
     api.mine.mockResolvedValue({...empty,summary:{...empty.summary,assessed:190,collected:190,outstanding:0},items:[{id:'F-1',fineId:1,lostBookReportId:null,title:'Returned book',type:'Overdue',typeLabel:'Overdue',reason:'Final charge',occurredAt:'2026-11-12T00:00:00Z',assessed:190,paid:190,adjusted:0,balance:0,status:'Paid',paymentAllowed:false,localPaymentId:'00000000-0000-4000-8000-000000000001'}]})

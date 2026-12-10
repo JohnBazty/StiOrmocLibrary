@@ -10,6 +10,7 @@ vi.mock('./features/catalog/CatalogMaintenancePage', () => ({
 }))
 
 vi.mock('./features/catalog/CatalogWorkspace', () => ({ CatalogWorkspace: () => <h1>Catalog workspace</h1> }))
+vi.mock('./features/catalog/BookCatalog', () => ({ BookCatalog: () => <h1>Unified library catalog</h1> }))
 
 afterEach(cleanup)
 
@@ -22,4 +23,12 @@ it('opens the canonical librarian catalog without falling through to a missing p
 it('retains the library setup route for saved configuration links', async () => {
   render(<MemoryRouter initialEntries={['/librarian/maintenance?section=locations']}><App /></MemoryRouter>)
   expect(await screen.findByRole('heading', { name: 'Library settings workspace' })).toBeTruthy()
+})
+
+it('redirects legacy student and faculty research routes to the unified library catalog', async () => {
+  render(<MemoryRouter initialEntries={['/student/research']}><App /></MemoryRouter>)
+  expect(await screen.findByRole('heading', { name: 'Unified library catalog' })).toBeTruthy()
+  cleanup()
+  render(<MemoryRouter initialEntries={['/faculty/research']}><App /></MemoryRouter>)
+  expect(await screen.findByRole('heading', { name: 'Unified library catalog' })).toBeTruthy()
 })

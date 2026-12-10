@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AuthMessage } from './AuthMessage'
 import { OtpCodeInput } from './OtpCodeInput'
@@ -107,7 +108,7 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
           ? `Enter the ${role} ID on your school record. We use the school email on the enrollment roster.`
           : 'Enter your Student or Faculty ID from the school roster. We will detect your account type automatically and send a code to your school email.'}
       </p>
-      <label className="block space-y-2 text-sm font-bold">{idLabel}
+      <label className="block space-y-2 text-sm font-bold">{idLabel}<RequiredMark />
         <input required maxLength={50} autoComplete="username" placeholder="Enter your Student or Faculty ID" className={fieldClass} value={schoolId} disabled={busy}
           aria-invalid={schoolId.trim().length > 0 && !validId ? true : undefined}
           onChange={event => setSchoolId(event.target.value)} />
@@ -123,14 +124,14 @@ export function RosterRegistrationForm({ fieldClass, busy, onBusy, onComplete, r
       )}
     </> : <>
       <p role="status" className="text-sm">School email verified. Set a password to finish activating your account.</p>
-      <label className="block space-y-2 text-sm font-bold">Password
+      <label className="block space-y-2 text-sm font-bold">Password<RequiredMark />
         <input required autoFocus type="password" minLength={8} maxLength={72} autoComplete="new-password"
           className={fieldClass} value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
       </label>
       {password.length > 0 && password.length < 8 && (
         <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-300">Use at least 8 characters.</p>
       )}
-      <label className="block space-y-2 text-sm font-bold">Confirm password
+      <label className="block space-y-2 text-sm font-bold">Confirm password<RequiredMark />
         <input required type="password" minLength={8} maxLength={72} autoComplete="new-password"
           className={fieldClass} value={confirmation} disabled={busy} onChange={event => setConfirmation(event.target.value)} />
       </label>

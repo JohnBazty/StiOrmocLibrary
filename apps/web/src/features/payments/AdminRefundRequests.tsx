@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
 import { moneyOutApi, moneyOutStatus, type MoneyOutRecord, type RefundOptions } from './money-out-api'
 import { notifyPaymentUpdate, usePaymentUpdates } from './payment-updates'
 import { paymentMoney } from './payments-api'
@@ -135,7 +135,7 @@ export function AdminRefundRequests() {
             Search requests
             <input
               className="sl-input mt-1"
-              placeholder="Name, School ID or reference"
+              placeholder="Name, Student or Employee ID, or reference"
               value={filters.search}
               maxLength={120}
               onChange={event => setFilters(value => ({ ...value, search: event.target.value, page: 1 }))}
@@ -455,8 +455,8 @@ function RefundRequestReview({
                 {!rejecting ? (
                   <>
                     <label className="block font-semibold">
-                      Payment amount to approve
-                      <input
+                      Payment amount to approve<RequiredMark />
+                      <input aria-required="true"
                         className="payment-field mt-2"
                         inputMode="decimal"
                         value={amount}
@@ -468,8 +468,8 @@ function RefundRequestReview({
                     </p>
                     {selected.kind !== 'Printing' ? (
                       <label className="block font-semibold">
-                        Effect on the charge
-                        <select
+                        Effect on the charge<RequiredMark />
+                        <select aria-required="true"
                           className="payment-field mt-2"
                           value={decision}
                           onChange={event => setDecision(event.target.value)}
@@ -487,8 +487,10 @@ function RefundRequestReview({
                   </>
                 ) : null}
                 <label className="block font-semibold">
-                  {rejecting ? 'Reason for rejection' : 'Verification note'}
+                  {rejecting ? 'Reason for rejection' : 'Verification note'}<RequiredMark />
                   <textarea
+                    aria-required="true"
+                    aria-describedby="refund-review-note-help"
                     className="payment-field mt-2"
                     rows={3}
                     maxLength={500}
@@ -496,15 +498,16 @@ function RefundRequestReview({
                     onChange={event => setNote(event.target.value)}
                   />
                 </label>
+                <p id="refund-review-note-help" className="payment-field-note">Enter at least 10 characters.</p>
                 {!rejecting ? (
                   <label className="flex items-start gap-3 text-sm">
-                    <input
+                    <input aria-required="true"
                       type="checkbox"
                       className="mt-1 h-5 w-5"
                       checked={verified}
                       onChange={event => setVerified(event.target.checked)}
                     />
-                    I checked the original payment, service history and reason. This refund is justified.
+                    <span>I checked the original payment, service history and reason. This refund is justified.<RequiredMark /></span>
                   </label>
                 ) : (
                   <p className="payment-field-note">The user will see your explanation. Rejection sends no money.</p>

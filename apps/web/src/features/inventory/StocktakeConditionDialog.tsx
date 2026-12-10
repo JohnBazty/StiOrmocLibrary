@@ -1,6 +1,6 @@
 import { AlertCircle, AlertTriangle, BookOpen, CheckCircle2, Loader2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { StatusBadge } from '../../components/ui'
+import { RequiredMark, StatusBadge } from '../../components/ui'
 import type { LookupResult } from './stocktake-api'
 
 export type ObservedCondition = 'good' | 'fair' | 'for_repair' | 'damaged'
@@ -206,7 +206,7 @@ export function StocktakeConditionDialog({ code, lookup, saving, error, onSave, 
           {item ? (
             <fieldset disabled={saving} className="space-y-2">
               <legend className="mb-1.5 text-xs font-bold uppercase tracking-[0.06em] text-[var(--sl-text-secondary)]">
-                What condition is the book in now?
+                What condition is the book in now?<RequiredMark />
               </legend>
               {OPTIONS.map(option => {
                 const selected = choice === option.value
@@ -222,6 +222,7 @@ export function StocktakeConditionDialog({ code, lookup, saving, error, onSave, 
                     <input
                       type="radio"
                       name="observed-condition"
+                      required
                       className="mt-1 accent-[#0b5ea2]"
                       checked={selected}
                       onChange={() => setPicked(option.value)}

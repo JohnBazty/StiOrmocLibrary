@@ -94,7 +94,7 @@ export function AdminReservationQueuePage() {
     <>
       <PageHeader
         eyebrow="Circulation desk"
-        title="Book queue"
+        title="Reservation queue"
         description={
           cart
             ? 'Review available-book carts held until closing, then confirm handover at the counter.'
@@ -118,7 +118,7 @@ export function AdminReservationQueuePage() {
 
       <div
         role="tablist"
-        aria-label="Book queue views"
+        aria-label="Reservation queue views"
         className="mb-5 flex gap-1 border-b border-[var(--sl-border)]"
         onKeyDown={e => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
@@ -192,7 +192,7 @@ export function AdminReservationQueuePage() {
                 Borrower
                 <input
                   aria-label="Find borrower"
-                  placeholder="Name, school ID or email"
+                  placeholder="Name, Student or Employee ID, or email"
                   className="sl-input"
                   value={filters.user}
                   onChange={e => filter({ user: e.target.value })}
@@ -256,7 +256,7 @@ export function AdminReservationQueuePage() {
             <SectionCard className="p-8 text-center text-sm text-[var(--sl-text-secondary)]">Loading book requests…</SectionCard>
           ) : items.length ? (
             <SectionCard className="overflow-hidden">
-              <ResponsiveTable label="Book queue table">
+              <ResponsiveTable label="Reservation queue table">
                 <table className="w-full min-w-[980px] text-left text-sm">
                   <caption className="sr-only">Reservation queue in original waiting order</caption>
                   <thead className="border-b border-[var(--sl-border)] bg-[var(--sl-bg-subtle)]">
@@ -331,12 +331,12 @@ export function AdminReservationQueuePage() {
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {r.status === 'approved' && r.barcode && r.requestKind !== 'CartHandover' ? (
+                              {r.status === 'approved' && r.barcode ? (
                                 <Button size="sm" disabled={busy !== null} onClick={() => void update(r, 'ready_for_pickup')}>
                                   <PackageCheck size={14} aria-hidden="true" /> {busy === r.reservationId ? 'Working…' : 'Mark ready'}
                                 </Button>
                               ) : null}
-                              {r.status === 'ready_for_pickup' || (r.requestKind === 'CartHandover' && r.status === 'approved') ? (
+                              {r.status === 'ready_for_pickup' ? (
                                 <Link
                                   className="inline-flex min-h-8 items-center rounded-[6px] bg-[#0b5ea2] px-3 text-xs font-semibold text-white hover:bg-[#094e87]"
                                   to={`${workspace}/circulation?requestId=${r.reservationId}`}

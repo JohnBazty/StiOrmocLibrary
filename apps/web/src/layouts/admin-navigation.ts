@@ -1,4 +1,4 @@
-import { Archive, Bell, BookMarked, BookOpen, CalendarClock, CircleDollarSign, ClipboardCheck, FileBarChart, Folder, LayoutDashboard, Map, Megaphone, Printer, QrCode, Settings, Scale, SlidersHorizontal, Tags, Users, UserRound, type LucideIcon } from 'lucide-react'
+import { Archive, Bell, BookMarked, BookOpen, CalendarClock, CircleDollarSign, ClipboardCheck, FileBarChart, Folder, LayoutDashboard, Map, Megaphone, Printer, QrCode, Settings, Scale, Users, UserRound, type LucideIcon } from 'lucide-react'
 
 export type AdminNavLink = { label: string; to: string; icon: LucideIcon }
 export type AdminNavGroup = { id: string; label: string; icon: LucideIcon; children: AdminNavItem[]; section?: boolean }
@@ -11,7 +11,6 @@ export const adminNavigation: AdminNavItem[] = [
   {id:'file-maintenance',label:'File maintenance',icon:Folder,section:true,children:[
     {id:'book-records',label:'Books',icon:BookOpen,children:[
       link('Catalog','catalog',BookOpen),
-      link('Categories','categories',Tags),
       link('Inventory','inventory',Archive),
       link('Book archive','book-archive',Archive),
     ]},
@@ -23,7 +22,7 @@ export const adminNavigation: AdminNavItem[] = [
   ]},
   {id:'transaction',label:'Transactions',icon:CalendarClock,section:true,children:[
     link('Borrow & return','circulation',CalendarClock),
-    link('Book queue','reservations',BookMarked),
+    link('Reservation queue','reservations',BookMarked),
     link('Printing queue','printing',Printer),
     {id:'payments',label:'Payments',icon:CircleDollarSign,children:[
       link('Fines','fines',CircleDollarSign),
@@ -37,7 +36,7 @@ export const adminNavigation: AdminNavItem[] = [
     link('Audit logs','audit-logs',ClipboardCheck),
   ]},
   {id:'library',label:'Library',icon:BookOpen,section:true,children:[
-    link('Library setup','maintenance',Settings),
+    link('Library maintenance','maintenance',Settings),
     link('Floor plan','floor-plan',Map),
     link('Announcements','announcements',Megaphone),
   ]},

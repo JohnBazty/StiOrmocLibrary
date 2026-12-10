@@ -52,7 +52,14 @@ return {
   lateReview:(id:number,body:unknown)=>call<LateReview>(`/semesters/${id}/late-enrollment/review`,body),
   lateSave:(id:number,body:unknown)=>call<LateResult>(`/semesters/${id}/late-enrollment`,body),
   upload:(id:number,body:FormData)=>call<{alreadyUploaded:boolean;students:number;missingEmail:number}>(`/semesters/${id}/roster`,body),
-  roster:(id:number,page:number,q:string,signal?:AbortSignal)=>call<{rows:RosterRow[];more:boolean;archived:boolean}>(`/semesters/${id}/roster?${new URLSearchParams({page:String(page),q})}`,undefined,signal),
+  roster:(id:number,page:number,q:string,signal?:AbortSignal,filters?:{program?:string;yearLevel?:string;accountStatus?:string;sort?:string})=>{
+    const params = new URLSearchParams({ page: String(page), q })
+    if (filters?.program) params.set('program', filters.program)
+    if (filters?.yearLevel) params.set('year_level', filters.yearLevel)
+    if (filters?.accountStatus) params.set('account_status', filters.accountStatus)
+    if (filters?.sort) params.set('sort', filters.sort)
+    return call<{rows:RosterRow[];more:boolean;archived:boolean}>(`/semesters/${id}/roster?${params}`,undefined,signal)
+  },
   sendActivationEmails:(id:number)=>call<{total:number;sent:number;failed:number;skippedNoEmail:number;failures:Array<{schoolId:string;reason:string}>}>(`/semesters/${id}/activation-emails`,{}),
 }
 

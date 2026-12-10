@@ -31,6 +31,8 @@ export function AdminCirculationMonitor() {
   const [filter, setFilter] = useState<'all' | 'active' | 'overdue' | 'pending'>('all')
   const [cancelTarget, setCancelTarget] = useState<CirculationMonitorData['items'][number] | null>(null)
   const [cancelError, setCancelError] = useState('')
+  const [cancelCartTarget, setCancelCartTarget] = useState<NonNullable<CirculationMonitorData['requests']>[number] | null>(null)
+  const [cancelCartError, setCancelCartError] = useState('')
   const [lostTarget, setLostTarget] = useState<CirculationMonitorData['items'][number] | null>(null)
   const [renewTarget, setRenewTarget] = useState<CirculationMonitorData['items'][number] | null>(null)
   const [lostError, setLostError] = useState('')
@@ -63,16 +65,24 @@ export function AdminCirculationMonitor() {
     }
   }, [load])
 
-  async function cancelCart(id: number) {
-    if (locked) return
-    setBusyId(id)
+  async function cancelCart(reason: string) {
+    if (!cancelCartTarget || locked) return
+    const trimmed = reason.trim()
+    if (!trimmed) {
+      setCancelCartError('Enter a reason so the borrower knows why the handover was cancelled.')
+      return
+    }
+    const target = cancelCartTarget
+    setBusyId(target.reservationId)
+    setCancelCartError('')
     setError('')
     try {
-      await reservationApi.adjustStatus(id, 'cancelled')
-      setSuccess('Cart handover cancelled. The copy is available for the next borrower.')
+      await reservationApi.adjustStatus(target.reservationId, 'cancelled', trimmed)
+      setCancelCartTarget(null)
+      setSuccess(`Cart handover cancelled for ${target.title}. The borrower has been notified with the reason and the copy is available again.`)
       await load()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'The cart could not be cancelled.')
+    } catch (reasonValue) {
+      setCancelCartError(reasonValue instanceof Error ? reasonValue.message : 'The cart could not be cancelled.')
     } finally {
       setBusyId(null)
     }
@@ -149,7 +159,7 @@ export function AdminCirculationMonitor() {
         data?.items.filter(
           item => item.status === 'Pending' && !data.requests?.some(request => request.reservationId === item.reservationId),
         ) ?? [],
-      active: data?.items.filter(item => ['Borrowed', 'Active'].includes(item.status)) ?? [],
+      active: data?.items.filter(item => ['Borrowed', 'Active', 'Reported lost'].includes(item.status)) ?? [],
       overdue: data?.items.filter(item => item.status === 'Overdue') ?? [],
     }),
     [data],
@@ -158,7 +168,7 @@ export function AdminCirculationMonitor() {
   const openItems =
     data?.items.filter(
       item =>
-        ['Pending', 'Borrowed', 'Active', 'Overdue'].includes(item.status) &&
+        ['Pending', 'Borrowed', 'Active', 'Overdue', 'Reported lost'].includes(item.status) &&
         !(item.status === 'Pending' && data.requests?.some(request => request.reservationId === item.reservationId)),
     ) ?? []
 
@@ -236,6 +246,10 @@ export function AdminCirculationMonitor() {
             >
               <BookOpen size={14} aria-hidden="true" /> Start checkout
             </Button>
+          ) : item.status.toLowerCase().includes('lost') ? (
+            <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+              Reported lost
+            </span>
           ) : (
             <Button
               size="sm"
@@ -249,50 +263,52 @@ export function AdminCirculationMonitor() {
               Return book
             </Button>
           )}
-          <details className="text-right text-xs">
-            <summary className="inline-flex min-h-8 cursor-pointer items-center rounded-[6px] px-2.5 py-1 font-semibold text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]">
-              More actions
-            </summary>
-            <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
-              {item.status === 'Pending' ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={locked}
-                  onClick={() => {
-                    setCancelError('')
-                    setCancelTarget(item)
-                  }}
-                >
-                  Cancel request
-                </Button>
-              ) : (
-                <>
-                  {item.canRequestRenewal && item.status === 'Borrowed' ? (
-                    <Button size="sm" variant="secondary" disabled={locked} onClick={() => setRenewTarget(item)}>
-                      <CalendarPlus size={13} aria-hidden="true" /> Renew on behalf
-                    </Button>
-                  ) : null}
-                  {item.status === 'Overdue' ? (
-                    <Button size="sm" variant="secondary" disabled={locked} onClick={() => void penalty(item.transactionId)}>
-                      Calculate penalty
-                    </Button>
-                  ) : null}
+          {!item.status.toLowerCase().includes('lost') ? (
+            <details className="text-right text-xs">
+              <summary className="inline-flex min-h-8 cursor-pointer items-center rounded-[6px] px-2.5 py-1 font-semibold text-[var(--sl-text-secondary)] hover:bg-[var(--sl-bg-hover)] hover:text-[var(--sl-text-header)]">
+                More actions
+              </summary>
+              <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+                {item.status === 'Pending' ? (
                   <Button
                     size="sm"
                     variant="secondary"
                     disabled={locked}
                     onClick={() => {
-                      setLostError('')
-                      setLostTarget(item)
+                      setCancelError('')
+                      setCancelTarget(item)
                     }}
                   >
-                    Report lost
+                    Cancel request
                   </Button>
-                </>
-              )}
-            </div>
-          </details>
+                ) : (
+                  <>
+                    {item.canRequestRenewal && item.status === 'Borrowed' ? (
+                      <Button size="sm" variant="secondary" disabled={locked} onClick={() => setRenewTarget(item)}>
+                        <CalendarPlus size={13} aria-hidden="true" /> Renew on behalf
+                      </Button>
+                    ) : null}
+                    {item.status === 'Overdue' ? (
+                      <Button size="sm" variant="secondary" disabled={locked} onClick={() => void penalty(item.transactionId)}>
+                        Calculate penalty
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={locked}
+                      onClick={() => {
+                        setLostError('')
+                        setLostTarget(item)
+                      }}
+                    >
+                      Report lost
+                    </Button>
+                  </>
+                )}
+              </div>
+            </details>
+          ) : null}
         </div>
       </td>
     </tr>
@@ -333,7 +349,7 @@ export function AdminCirculationMonitor() {
               type="search"
               value={query}
               onChange={event => setQuery(event.target.value)}
-              placeholder="Search book, borrower, school ID or barcode"
+              placeholder="Search book, borrower, Student or Employee ID or barcode"
               className="sl-input pl-9"
             />
           </label>
@@ -423,7 +439,15 @@ export function AdminCirculationMonitor() {
                           <BookOpen size={14} aria-hidden="true" /> Start checkout
                         </Button>
                         {item.requestKind === 'CartHandover' ? (
-                          <Button size="sm" variant="secondary" disabled={locked} onClick={() => void cancelCart(item.reservationId)}>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={locked}
+                            onClick={() => {
+                              setCancelCartError('')
+                              setCancelCartTarget(item)
+                            }}
+                          >
                             Cancel handover
                           </Button>
                         ) : (
@@ -545,6 +569,23 @@ export function AdminCirculationMonitor() {
             if (busyId === null) setCancelTarget(null)
           }}
           onConfirm={reason => void cancelPending(reason)}
+        />
+      ) : null}
+      {cancelCartTarget ? (
+        <CancelBorrowRequestDialog
+          title={cancelCartTarget.title}
+          busy={busyId === cancelCartTarget.reservationId}
+          error={cancelCartError}
+          requireReason
+          eyebrow="Counter handover"
+          dialogTitle="Cancel handover?"
+          confirmLabel="Cancel handover"
+          keepLabel="Keep handover"
+          placeholder="Explain why this handover is being cancelled (e.g. Borrower did not arrive or copy unavailable)"
+          onCancel={() => {
+            if (busyId === null) setCancelCartTarget(null)
+          }}
+          onConfirm={reason => void cancelCart(reason)}
         />
       ) : null}
       {renewTarget ? (

@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { useState } from 'react'
 
 const dayLabel = (day: string) => new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric' })
@@ -9,7 +10,7 @@ export function ClearanceDayPicker({ days, onChange }: { days: string[]; onChang
   const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
   function toggle(day: string) { onChange(days.includes(day) ? days.filter(value => value !== day) : [...days, day].sort()) }
   return <div className="sm:col-span-3">
-    <p id="clearance-days-help" className="mb-3 text-sm opacity-75">Choose each day on the calendar. Select a day again to remove it. The same hours apply to every selected day.</p>
+    <p className="mb-1 text-sm font-semibold">Clearance days<RequiredMark /></p><p id="clearance-days-help" className="mb-3 text-sm opacity-75">Choose at least one day on the calendar. Select a day again to remove it. The same hours apply to every selected day.</p>
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="max-w-sm rounded-xl border p-3">
         <label className="text-sm font-semibold">Calendar month<input type="month" value={month} onChange={event => { if (/^\d{4}-\d{2}$/.test(event.target.value)) setMonth(event.target.value) }} className="mt-1 min-h-11 w-full rounded-xl border bg-transparent px-3" /></label>

@@ -17,6 +17,7 @@ import { clean, holdingsFields, holdingsIdentity, holdingsMappingIdentity, ident
 import { parseImportDate, retainImportCorrections, type ImportReferences } from './holdings-cleanup.ts'
 import { insertAuthors, insertLegacyBookMaterial, insertPhysicalCopy, insertTitle } from './catalog.repository.ts'
 import { lockCategoryShelf, reserveBarcodeSequence } from './bulk-book.repository.ts'
+import { COVER_MAX_BYTES, coverSignatureMatches, removeStoredCover, storeCoverImage } from './cover-image.storage.ts'
 
 const fail=(message:string,status=422)=>new HttpError(status,'CATALOG_REVIEW_REQUIRED',message)
 const id=(value:unknown)=>{const n=positiveId(value);if(!n)throw fail('Choose a valid record.');return n}
@@ -58,7 +59,12 @@ export async function saveFoundation(kindValue:string,recordId:unknown,body:Reco
  return catalogOptions()
 }
 const publicSelect=`SELECT t.title_id AS id,t.title,t.record_type AS kind,t.cover_image_path AS "coverImagePath",t.isbn,t.publisher,t.publication_year AS "publicationYear",t.call_number AS "callNumber",t.max_borrowable_copies AS "maxBorrowableCopies",c.category_name AS category,
- (SELECT department_or_program FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' ORDER BY rr.research_record_id LIMIT 1) AS department,
+ (SELECT COALESCE(CASE WHEN g.department='SHS' THEN 'Grade '||g.year_level||' · '||g.program WHEN g.department='College' THEN g.program||' · Year '||g.year_level END,rr.department_or_program) FROM research_records rr LEFT JOIN research_academic_groups g ON g.research_group_id=rr.research_group_id WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' ORDER BY rr.research_record_id LIMIT 1) AS department,
+ (SELECT rr.adviser_name FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' ORDER BY rr.research_record_id LIMIT 1) AS adviser,
+ (SELECT rr.research_code FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' ORDER BY rr.research_record_id LIMIT 1) AS "researchCode",
+ (SELECT rr.keywords_text FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' ORDER BY rr.research_record_id LIMIT 1) AS keywords,
+ CASE WHEN t.record_type='Research/Thesis' THEN COALESCE((SELECT MIN(ri.shelf_location) FROM research_inventory ri WHERE ri.title_id=t.title_id AND ri.lifecycle_status='Active'),c.shelf_location,'Research Archive') ELSE NULL END AS "shelfLocation",
+ CASE WHEN t.record_type='Research/Thesis' THEN CASE WHEN EXISTS(SELECT 1 FROM research_inventory ri WHERE ri.title_id=t.title_id AND ri.lifecycle_status='Active' AND LOWER(ri.availability_status)='available') AND EXISTS(SELECT 1 FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status='Available for Viewing') THEN 'Available' WHEN EXISTS(SELECT 1 FROM research_inventory ri WHERE ri.title_id=t.title_id AND ri.lifecycle_status='Active' AND LOWER(ri.availability_status)='reserved') THEN 'Reserved' ELSE 'Unavailable' END ELSE NULL END AS "accessStatus",
  COALESCE((SELECT string_agg(a.author_name,', ' ORDER BY a.author_order) FROM authors a WHERE a.title_id=t.title_id),'') AS author,
  d.copyright_year AS "copyrightYear",d.edition,d.page_count AS pages,d.synopsis,d.glossary_text AS glossary,d.row_version AS version,d.type_id AS "typeId",rt.name AS "resourceType",
  COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.program_id,'name',p.name,'code',p.code)) FROM catalog_title_programs tp JOIN catalog_programs p ON p.program_id=tp.program_id WHERE tp.title_id=t.title_id),'[]') AS programs,
@@ -67,11 +73,11 @@ const publicSelect=`SELECT t.title_id AS id,t.title,t.record_type AS kind,t.cove
  (SELECT COUNT(*) FROM physical_copies pc WHERE pc.title_id=t.title_id AND pc.lifecycle_status='Active' AND pc.availability_status='Borrowed') AS borrowed,
  (SELECT COUNT(*) FROM physical_copies pc WHERE pc.title_id=t.title_id AND pc.lifecycle_status='Active' AND pc.availability_status='Reserved') AS reserved,
  (SELECT COUNT(*) FROM physical_copies pc JOIN materials m ON m.material_id=pc.material_id WHERE pc.title_id=t.title_id AND pc.lifecycle_status='Active' AND pc.availability_status='Available' AND m.availability_status='Available' AND pc.condition_status NOT IN ('Lost','Damaged','For Repair')) AS available,
- COALESCE((SELECT abstract_text FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' LIMIT 1),'') AS abstract
+ COALESCE((SELECT abstract_text FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' ORDER BY rr.research_record_id LIMIT 1),'') AS abstract
  FROM titles t LEFT JOIN categories c ON c.category_id=t.category_id LEFT JOIN catalog_title_details d ON d.title_id=t.title_id LEFT JOIN catalog_resource_types rt ON rt.type_id=d.type_id`
 function publicWhere(query:Record<string,unknown>){
  const clauses=["t.lifecycle_status='Active'","(t.record_type='Book' OR EXISTS(SELECT 1 FROM research_records rr WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived'))"],values:any[]=[]
- const q=clean(query.q).slice(0,120);if(q){clauses.push('(t.title ILIKE ? OR t.isbn ILIKE ? OR EXISTS(SELECT 1 FROM authors a WHERE a.title_id=t.title_id AND a.author_name ILIKE ?))');values.push(`%${q}%`,`%${q}%`,`%${q}%`)}
+ const q=clean(query.q).slice(0,120);if(q){clauses.push("(t.title ILIKE ? OR t.isbn ILIKE ? OR CAST(t.publication_year AS TEXT) = ? OR EXISTS(SELECT 1 FROM authors a WHERE a.title_id=t.title_id AND a.author_name ILIKE ?) OR EXISTS(SELECT 1 FROM research_records rr LEFT JOIN research_academic_groups g ON g.research_group_id=rr.research_group_id WHERE rr.title_id=t.title_id AND rr.viewing_status<>'Archived' AND (rr.adviser_name ILIKE ? OR rr.department_or_program ILIKE ? OR rr.research_code ILIKE ? OR rr.keywords_text ILIKE ? OR g.program ILIKE ?)))");values.push(`%${q}%`,`%${q}%`,q,`%${q}%`,`%${q}%`,`%${q}%`,`%${q}%`,`%${q}%`,`%${q}%`)}
  if(['Book','Research/Thesis'].includes(String(query.kind))){clauses.push('t.record_type=?');values.push(query.kind)}
  if(positiveId(query.categoryId)){clauses.push('t.category_id=?');values.push(positiveId(query.categoryId))}
  for(const [param,table,col] of [['programId','catalog_title_programs','program_id'],['courseId','catalog_title_courses','course_id'],['typeId','catalog_title_details','type_id']])if(positiveId(query[param])){clauses.push(`EXISTS(SELECT 1 FROM ${table} f WHERE f.title_id=t.title_id AND f.${col}=?)`);values.push(positiveId(query[param]))}
@@ -119,6 +125,30 @@ export async function uploadDigital(value:unknown,file:Express.Multer.File|undef
   uploaded=true
   await c.execute('INSERT INTO catalog_digital_files(title_id,storage_path,original_name,byte_size,permission_note,uploaded_by) VALUES (?,?,?,?,?,?)',[titleId,path,file.originalname.slice(0,255),file.buffer.length,note,actor])
  })}catch(e){if(uploaded)await store.remove([path]);throw e}return publicDetail(titleId)
+}
+const COVER_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+export async function uploadCover(value: unknown, file: Express.Multer.File | undefined, actor: number) {
+ const titleId = id(value)
+ if (!file || !COVER_MIME_TYPES.has(file.mimetype)) throw new HttpError(422, 'BOOK_COVER_INVALID', 'Book cover must be a JPEG, PNG, or WebP image.')
+ if (!file.buffer.length || file.buffer.length > COVER_MAX_BYTES) throw new HttpError(422, 'BOOK_COVER_INVALID', 'Book cover must not exceed 2 MB.')
+ if (!coverSignatureMatches(file.mimetype, file.buffer)) throw new HttpError(422, 'BOOK_COVER_INVALID', 'The uploaded file content does not match its declared image type.')
+ let storedPath: string | null = null
+ let previousPath: string | null = null
+ try {
+  await transaction(actor, async c => {
+   const existing = await rows(c, "SELECT cover_image_path FROM titles WHERE title_id=? AND lifecycle_status='Active' FOR UPDATE", [titleId])
+   if (!existing.length) throw fail('Choose an active title.', 404)
+   previousPath = existing[0]?.cover_image_path ? String(existing[0].cover_image_path) : null
+   const dataUri = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`
+   storedPath = await storeCoverImage(dataUri)
+   await c.execute('UPDATE titles SET cover_image_path=?, updated_at=NOW() WHERE title_id=?', [storedPath, titleId])
+  })
+ } catch (e) {
+  if (storedPath) await removeStoredCover(storedPath).catch(() => undefined)
+  throw e
+ }
+ if (previousPath && previousPath !== storedPath) await removeStoredCover(previousPath).catch(() => undefined)
+ return { titleId, coverImagePath: storedPath! }
 }
 export async function archiveDigital(value:unknown,actor:number){await transaction(actor,async c=>{await c.execute("UPDATE catalog_digital_files SET lifecycle_status='Archived' WHERE file_id=?",[id(value)])});return {archived:true}}
 export async function digitalDownload(value:unknown){const file=(await rows(db,"SELECT f.storage_path,f.original_name FROM catalog_digital_files f JOIN titles t ON t.title_id=f.title_id WHERE f.file_id=? AND f.lifecycle_status='Active' AND t.lifecycle_status='Active' AND LENGTH(TRIM(f.permission_note))>0",[id(value)]))[0];if(!file)throw fail('This digital file is unavailable.',404)

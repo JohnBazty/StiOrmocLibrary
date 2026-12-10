@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GcashReferenceInput } from './GcashReferenceInput'
@@ -73,5 +73,28 @@ describe('GcashReferenceInput', () => {
     expect(screen.getByText('6 / 13 digits')).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toMatch(/13 digits/i)
     expect(input.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('ignores a check for digits the user has since removed', async () => {
+    const duplicate = {
+      valid: true,
+      reference: '0012345678901',
+      available: false,
+      status: 'Recorded' as const,
+      message: 'This reference is already recorded.',
+    }
+    let completeCheck!: (result: typeof duplicate) => void
+    const check = vi.fn(() => new Promise<typeof duplicate>(resolve => { completeCheck = resolve }))
+    render(<Harness onCheck={check} />)
+
+    const input = screen.getByLabelText(/GCash reference number/i)
+    fireEvent.change(input, { target: { value: duplicate.reference } })
+    await waitFor(() => expect(check).toHaveBeenCalledOnce())
+    fireEvent.change(input, { target: { value: '001234' } })
+    fireEvent.blur(input)
+    await act(async () => completeCheck(duplicate))
+
+    expect(screen.getByRole('alert').textContent).toMatch(/Enter all 13 digits/)
+    expect(screen.queryByText(duplicate.message)).toBeNull()
   })
 })

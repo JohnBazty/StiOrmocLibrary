@@ -92,12 +92,14 @@ export function PaymentAction({ kind, targetId, onUpdated, allowNew = true, refr
     )
   }
 
-  if (!allowNew || options.remainingCentavos <= 0) return null
+  if (options.remainingCentavos <= 0) return null
 
-  if (!options.paymentAllowed) {
+  if (!options.paymentAllowed || !allowNew) {
     return (
       <p className="mt-2 text-xs text-[var(--sl-text-secondary)]">
-        {options.blockedReason || 'Pay at the library counter.'}
+        <span className="font-semibold text-[var(--sl-text-header)]">N/A</span>
+        {' — '}
+        {options.blockedReason || 'Not eligible for payment yet.'}
       </p>
     )
   }
@@ -119,7 +121,9 @@ export function PaymentAction({ kind, targetId, onUpdated, allowNew = true, refr
         <Upload size={14} aria-hidden="true" />
         Upload receipt
       </button>
-      <span className="text-xs text-[var(--sl-text-secondary)]">₱0.00 fee · or pay at counter</span>
+      <span className="inline-flex min-h-[36px] items-center rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--sl-text-secondary)]">
+        Or pay in cash at the library counter (₱0.00 fee)
+      </span>
       {uploadOpen ? (
         <UploadPaymentReceiptDialog
           options={options}

@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstub
 it('shows personal and academic details as read-only with no save action', async () => {
  render(<ProfileAvatarPage />)
  await screen.findByDisplayValue('STI-9')
- for(const label of ['First name','Last name','Program / strand','Year / grade level','School ID','School email'])expect((screen.getByRole('textbox',{name:label}) as HTMLInputElement).readOnly).toBe(true)
+ for(const label of ['First name','Last name','Program / strand','Year / grade level','Student ID','School email'])expect((screen.getByRole('textbox',{name:label}) as HTMLInputElement).readOnly).toBe(true)
  expect(screen.queryByRole('button',{name:'Save my profile'})).toBeNull()
  expect(screen.getByText('Profile details are view-only. Contact library staff for corrections.')).toBeTruthy()
  expect(api.saveMyProfile).not.toHaveBeenCalled()

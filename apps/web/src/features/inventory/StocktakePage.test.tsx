@@ -151,3 +151,17 @@ it('pins the most recently scanned item to the top of Physical item results',asy
   const rows=screen.getAllByRole('row')
   expect(rows[1].textContent).toMatch(/Zeta scanned/)
 })
+
+it('lets admin choose a Starting shelf to scan when starting an All locations count and pre-fills Location being checked',async()=>{
+  vi.mocked(stocktakeApi.locations).mockResolvedValue(['SHELF 1A','SHELF 2B'])
+  const allLocSession:StocktakeDetail={...structuredClone(result),session:{...result.session,stocktake_session_id:9,session_name:'Full Count',scope_label:'All locations'}}
+  vi.mocked(stocktakeApi.start).mockResolvedValue(allLocSession)
+  vi.mocked(stocktakeApi.get).mockResolvedValue(allLocSession)
+  render(<MemoryRouter><StocktakePage/></MemoryRouter>)
+  await screen.findAllByRole('option',{name:'SHELF 2B'})
+  fireEvent.change(screen.getByPlaceholderText('November Shelf 3B count'),{target:{value:'Full Count'}})
+  fireEvent.change(screen.getByLabelText('Starting shelf to scan'),{target:{value:'SHELF 2B'}})
+  fireEvent.click(screen.getByRole('button',{name:'Start inventory now'}))
+  const locInput = await screen.findByLabelText('Location being checked') as HTMLInputElement
+  expect(locInput.value).toBe('SHELF 2B')
+})

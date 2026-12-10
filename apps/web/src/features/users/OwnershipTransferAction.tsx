@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {useNavigate} from 'react-router-dom'
-import {Button} from '../../components/ui'
+import {RequiredMark, Button} from '../../components/ui'
 import {clearAuthSession,setSessionIdentity} from '../auth/auth-storage'
 import {ownershipApi,OwnershipError,type OwnershipState,type RecipientReview} from './ownership-api'
 import { RefreshButton } from '../../components/RefreshButton'
@@ -53,7 +53,7 @@ function OwnershipDialog({onClose}:{onClose:()=>void}){
     <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={()=>void cancel()}>Cancel invitation</Button><Button variant="secondary" disabled={busy} onClick={()=>{setEditing(true);setEmail(pending.email);setReview(null);setPassword('')}}>Replace invitation</Button><RefreshButton label="Refresh status" onRefresh={() => load()} variant="ghost" disabled={busy} /></div>
    </section>}
    {(!pending||editing)&&(!review?<form className="space-y-4" onSubmit={preview}>
-    <label className="block text-sm font-semibold">New administrator’s Ormoc Microsoft email<input autoFocus required type="email" maxLength={191} autoComplete="email" disabled={busy} className={field} value={email} onChange={e=>{setEmail(e.target.value);setReview(null);setPassword('');setError('')}}/></label>
+    <label className="block text-sm font-semibold">New administrator’s Ormoc Microsoft email<RequiredMark /><input autoFocus required type="email" maxLength={191} autoComplete="email" disabled={busy} className={field} value={email} onChange={e=>{setEmail(e.target.value);setReview(null);setPassword('');setError('')}}/></label>
     <Button type="submit" disabled={busy}>{busy?'Checking…':'Review recipient'}</Button>
    </form>:<form className="space-y-4" onSubmit={invite}>
     <section className="space-y-2 rounded-xl border border-amber-400/50 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
@@ -62,7 +62,7 @@ function OwnershipDialog({onClose}:{onClose:()=>void}){
      <p>You will lose admin and Staff access only after the recipient finishes setup. Your transaction history will be preserved.</p>
      {pending&&<p>The earlier invitation will stop working.</p>}
     </section>
-    <label className="block text-sm font-semibold">Your current administrator password<input required type="password" autoComplete="current-password" maxLength={72} disabled={busy} className={field} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+    <label className="block text-sm font-semibold">Your current administrator password<RequiredMark /><input required type="password" autoComplete="current-password" maxLength={72} disabled={busy} className={field} value={password} onChange={e=>setPassword(e.target.value)}/></label>
     <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{busy?'Queuing invitation…':'Send ownership invitation'}</Button><Button variant="secondary" disabled={busy} onClick={()=>{setReview(null);setPassword('')}}>Keep editing</Button></div>
    </form>)}
   </>}

@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {Button} from '../../components/ui'
+import {RequiredMark, Button} from '../../components/ui'
 import {DeskDialog} from '../dashboard/DeskDialog'
 import {paperField} from './PaperStockDialog'
 import {printingApi,type InkColorType} from './printing-api'
@@ -22,12 +22,12 @@ export function InkStockDialog({onClose,onSaved}:{onClose:()=>void;onSaved:(mess
   }
   return <DeskDialog title="Add ink bottle stock" busy={busy} onClose={onClose}><form onSubmit={submit} className="space-y-4">
     <div className="grid gap-4 sm:grid-cols-2">
-      <label className="text-sm font-semibold">Brand name<input required maxLength={100} disabled={busy} className={paperField} value={brand} onChange={event=>setBrand(event.target.value)} placeholder="e.g. Epson"/></label>
-      <label className="text-sm font-semibold">Ink type<select required disabled={busy||loading||Boolean(loadError)} className={paperField} value={type} onChange={event=>{setType(event.target.value);setColor('')}}><option value="">Choose ink type</option>{types.map(item=><option key={item}>{item}</option>)}</select></label>
-      <label className="text-sm font-semibold">Color<select required disabled={busy||loading||!type||Boolean(loadError)} className={paperField} value={color} onChange={event=>setColor(event.target.value)}><option value="">Choose color</option>{colors.map(item=><option key={item}>{item}</option>)}</select></label>
-      <label className="text-sm font-semibold">Number of bottles<input required type="number" min="1" max="10000" step="1" disabled={busy} className={paperField} value={bottles} onChange={event=>setBottles(event.target.value)}/></label>
-      <label className="text-sm font-semibold">Cost per bottle<input required type="number" min="0.01" max="1000000" step="0.01" disabled={busy} className={paperField} value={cost} onChange={event=>setCost(event.target.value)}/></label>
-      <label className="text-sm font-semibold">Low-stock alert at (bottles)<input required type="number" min="0" max="10000" step="1" disabled={busy} className={paperField} value={threshold} onChange={event=>setThreshold(event.target.value)}/></label>
+      <label className="text-sm font-semibold">Brand name<RequiredMark /><input required maxLength={100} disabled={busy} className={paperField} value={brand} onChange={event=>setBrand(event.target.value)} placeholder="e.g. Epson"/></label>
+      <label className="text-sm font-semibold">Ink type<RequiredMark /><select required disabled={busy||loading||Boolean(loadError)} className={paperField} value={type} onChange={event=>{setType(event.target.value);setColor('')}}><option value="">Choose ink type</option>{types.map(item=><option key={item}>{item}</option>)}</select></label>
+      <label className="text-sm font-semibold">Color<RequiredMark /><select required disabled={busy||loading||!type||Boolean(loadError)} className={paperField} value={color} onChange={event=>setColor(event.target.value)}><option value="">Choose color</option>{colors.map(item=><option key={item}>{item}</option>)}</select></label>
+      <label className="text-sm font-semibold">Number of bottles<RequiredMark /><input required type="number" min="1" max="10000" step="1" disabled={busy} className={paperField} value={bottles} onChange={event=>setBottles(event.target.value)}/></label>
+      <label className="text-sm font-semibold">Cost per bottle<RequiredMark /><input required type="number" min="0.01" max="1000000" step="0.01" disabled={busy} className={paperField} value={cost} onChange={event=>setCost(event.target.value)}/></label>
+      <label className="text-sm font-semibold">Low-stock alert at (bottles)<RequiredMark /><input required type="number" min="0" max="10000" step="1" disabled={busy} className={paperField} value={threshold} onChange={event=>setThreshold(event.target.value)}/></label>
     </div>
     {loading?<p role="status" className="text-sm">Loading color types…</p>:loadError?<div role="alert" className="auth-error rounded-xl p-3 text-sm">{loadError}<Button variant="secondary" disabled={busy} onClick={()=>void load()}>Retry color types</Button></div>:definitions.length===0?<p className="text-sm">Add a color and ink type using Add new color type first.</p>:null}
     <p className="text-pretty text-xs opacity-75">The stock alert appears when unopened bottles reach this number or lower.</p>

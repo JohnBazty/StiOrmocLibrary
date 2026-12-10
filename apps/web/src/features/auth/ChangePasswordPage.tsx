@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { AuthMessage } from './AuthMessage'
@@ -44,9 +45,9 @@ export function ChangePasswordPage() {
       <p className="mt-3 text-sm">{required ? 'The library set a temporary password for you. Choose your own password to continue.' : 'Choose a new password. You will sign in again afterwards.'}</p>
       {error ? <AuthMessage>{error}</AuthMessage> : null}
       <form className="mt-6 space-y-5" onSubmit={submit}>
-        <label className="block text-sm font-bold">{required ? 'Temporary password' : 'Current password'}<input type="password" className={field} required autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} /></label>
-        <label className="block text-sm font-bold">New password<input type="password" className={field} required minLength={8} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
-        <label className="block text-sm font-bold">Confirm new password<input type="password" className={field} required autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
+        <label className="block text-sm font-bold">{required ? 'Temporary password' : 'Current password'}<RequiredMark /><input type="password" className={field} required autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} /></label>
+        <label className="block text-sm font-bold">New password<RequiredMark /><input type="password" className={field} required minLength={8} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+        <label className="block text-sm font-bold">Confirm new password<RequiredMark /><input type="password" className={field} required autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
         <button disabled={busy} className="h-12 w-full rounded-xl bg-[#0b5ea2] font-bold text-white disabled:opacity-60">{busy ? 'Please wait…' : 'Change password'}</button>
       </form>
     </section>

@@ -497,14 +497,14 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
              (SELECT COUNT(*) FROM fines f WHERE f.user_id = bt.user_id AND f.payment_status IN ('Accruing','Unpaid','Partially Paid') AND f.fine_amount > 0) AS blocking_fines,
              (SELECT COUNT(*) FROM lost_book_reports loss WHERE loss.user_id = bt.user_id AND loss.report_status = 'Confirmed' AND loss.payment_status = 'Unpaid' AND loss.charge_resolution IN ('Quoted','Book Price') AND loss.replacement_charge > 0) AS blocking_lost_charges,
              (SELECT COUNT(*) FROM lost_book_reports report WHERE report.transaction_id = bt.transaction_id AND report.report_status IN ('Pending','Confirmed')) AS blocking_lost_reports,
-             CASE WHEN bt.transaction_status = 'Borrowed' AND bt.due_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila') THEN 'Overdue' ELSE bt.transaction_status END AS transaction_status
-           ${fromSql} ${LAST_RENEWAL_JOIN} ORDER BY CASE (CASE WHEN bt.transaction_status = 'Borrowed' AND bt.due_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila') THEN 'Overdue' ELSE bt.transaction_status END) WHEN 'Overdue' THEN 1 WHEN 'Borrowed' THEN 2 WHEN 'Pending' THEN 3 WHEN 'Returned' THEN 4 ELSE 5 END, bt.due_at ASC, bt.transaction_id DESC LIMIT ${filters.limit} OFFSET ${offset}`,
+             CASE WHEN bt.lost_confirmed_at IS NOT NULL OR bt.transaction_status = 'Lost' THEN 'Lost' WHEN bt.reported_lost_at IS NOT NULL AND bt.transaction_status IN ('Borrowed', 'Overdue') THEN 'Reported lost' WHEN bt.transaction_status = 'Borrowed' AND bt.due_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila') THEN 'Overdue' ELSE bt.transaction_status END AS transaction_status
+           ${fromSql} ${LAST_RENEWAL_JOIN} ORDER BY CASE (CASE WHEN bt.lost_confirmed_at IS NOT NULL OR bt.transaction_status = 'Lost' THEN 'Lost' WHEN bt.reported_lost_at IS NOT NULL AND bt.transaction_status IN ('Borrowed', 'Overdue') THEN 'Reported lost' WHEN bt.transaction_status = 'Borrowed' AND bt.due_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila') THEN 'Overdue' ELSE bt.transaction_status END) WHEN 'Overdue' THEN 1 WHEN 'Reported lost' THEN 2 WHEN 'Borrowed' THEN 3 WHEN 'Pending' THEN 4 WHEN 'Returned' THEN 5 ELSE 6 END, bt.due_at ASC, bt.transaction_id DESC LIMIT ${filters.limit} OFFSET ${offset}`,
         ),
         database.execute<RowDataPacket[]>(
             `SELECT ${`COUNT(*) FILTER (WHERE transaction_status='Pending' AND lost_confirmed_at IS NULL AND NOT EXISTS (
                    SELECT 1 FROM reservations r WHERE r.reservation_id=borrow_transactions.reservation_id
-                   AND (r.reservation_status='ready_for_pickup' OR (r.request_kind='CartHandover' AND r.reservation_status='approved'))))
-                 + (SELECT COUNT(*) FROM reservations WHERE reservation_status='ready_for_pickup' OR (request_kind='CartHandover' AND reservation_status='approved'))`} AS pending_claims,
+                   AND r.reservation_status='ready_for_pickup'))
+                 + (SELECT COUNT(*) FROM reservations WHERE reservation_status='ready_for_pickup')`} AS pending_claims,
              ${`COUNT(*) FILTER (WHERE transaction_status = 'Borrowed' AND lost_confirmed_at IS NULL AND due_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila'))`} AS active_loans,
              ${`COUNT(*) FILTER (WHERE lost_confirmed_at IS NULL AND (transaction_status = 'Overdue' OR (transaction_status = 'Borrowed' AND due_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila'))))`} AS overdue_loans,
              ${`COUNT(*) FILTER (WHERE transaction_status = 'Returned' AND DATE(returned_at) = ${currentDate()})`} AS returned_today,
@@ -515,7 +515,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       const [readyRequests] = await database.execute<RowDataPacket[]>(`SELECT r.reservation_id,r.request_kind,r.user_id,u.full_name,u.school_id,u.user_role,t.title,pc.barcode,pc.accession_number,(r.reserved_at AT TIME ZONE 'Asia/Manila') AS reserved_at,(r.pickup_deadline AT TIME ZONE 'Asia/Manila') AS pickup_deadline
         FROM reservations r JOIN users u ON u.user_id=r.user_id JOIN titles t ON t.title_id=r.book_title_id
         JOIN physical_copies pc ON pc.physical_copy_id=r.assigned_physical_copy_id
-        WHERE r.reservation_status='ready_for_pickup' OR (r.request_kind='CartHandover' AND r.reservation_status='approved') ORDER BY r.pickup_deadline,r.reservation_id LIMIT 100`)
+        WHERE r.reservation_status='ready_for_pickup' ORDER BY r.pickup_deadline,r.reservation_id LIMIT 100`)
       await refreshRenewalBalances(rows)
       const summary = summaryRows[0] ?? {}; const total = Number(countRows[0]?.total ?? 0)
       return {
@@ -672,9 +672,8 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
           const claimDeadline=claim?.pickup_deadline_manila??claim?.pickup_deadline
           const scheduledDeadline=claim?await requireScheduledPickup(connection,claim,clock()):null
           const deadlineNotExpired = !claimDeadline || (scheduledDeadline?.getTime() ?? localTimestamp(claimDeadline)) > clock().getTime()
-          const cartHandover=claim?.request_kind==='CartHandover'&&queueHead.reservation_status==='approved'&&deadlineNotExpired
           const readyReservation=queueHead.reservation_status==='ready_for_pickup'&&Boolean(claimDeadline)&&deadlineNotExpired
-          if(Number(claim?.assigned_physical_copy_id)!==Number(copy.physical_copy_id)||(!cartHandover&&!readyReservation))throw new HttpError(422,'CIRCULATION_RESERVATION_CLAIM_NOT_READY','This copy is not ready for pickup or its pickup deadline has expired.')
+          if(Number(claim?.assigned_physical_copy_id)!==Number(copy.physical_copy_id)||!readyReservation)throw new HttpError(422,'CIRCULATION_RESERVATION_CLAIM_NOT_READY','This copy is not ready for pickup or its pickup deadline has expired.')
           ownClaimReservationId = Number(queueHead.reservation_id)
         }
         if (requirePendingDeskClaim && !pendingClaim) {
@@ -753,7 +752,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
         }
         if(deskEligibility)await connection.execute('UPDATE borrow_transactions SET borrowing_policy_version_id=?,initial_due_at=(?::timestamptz AT TIME ZONE \'Asia/Manila\'),borrowed_at=(?::timestamptz AT TIME ZONE \'Asia/Manila\'),due_at=(?::timestamptz AT TIME ZONE \'Asia/Manila\') WHERE transaction_id=?',[deskEligibility.policy.borrowing_policy_version_id,dueAt,borrowedAt,dueAt,transactionId])
         const fulfilledReservation = queueHead && Number(queueHead.user_id) === Number(borrower.user_id)
-          && (queueHead.reservation_status === 'ready_for_pickup' || (queueHead.request_kind==='CartHandover'&&queueHead.reservation_status==='approved')) ? queueHead : null
+          && queueHead.reservation_status === 'ready_for_pickup' ? queueHead : null
         if (fulfilledReservation) {
           await connection.execute('UPDATE borrow_transactions SET reservation_id=? WHERE transaction_id=?', [fulfilledReservation.reservation_id, transactionId])
           await connection.execute(`UPDATE reservations SET reservation_status = 'claimed', accession_id = ?, assigned_physical_copy_id = ?, ${''} updated_at = NOW() WHERE reservation_id = ?`, [copy.material_id, copy.physical_copy_id, queueHead.reservation_id])

@@ -529,6 +529,10 @@ export function FieldTooltip({ text }: { text: string; label?: string }) {
   )
 }
 
+export function RequiredMark() {
+  return <span className="sl-required-mark" aria-hidden="true" />
+}
+
 export function FormField({
   id,
   label,
@@ -551,8 +555,8 @@ export function FormField({
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <div className="flex items-center">
-        <label htmlFor={id} className={cn('text-[13px] font-semibold text-[var(--sl-text-header)]', required && 'sl-field-required')}>
-          {label}
+        <label htmlFor={id} className="text-[13px] font-semibold text-[var(--sl-text-header)]">
+          {label}{required ? <RequiredMark /> : null}
         </label>
         {tooltip ? <FieldTooltip text={tooltip} label={`${label} help`} /> : null}
       </div>

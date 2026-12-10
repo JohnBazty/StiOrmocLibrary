@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Download, FileSearch } from 'lucide-react'
-import { Button, SectionCard } from '../../components/ui'
+import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
 import { catalogInput } from './CatalogDetailsPanel'
 import { enhancedCatalog, type FoundData, type LookupFilled, type Mapping, type Sheet } from './enhanced-catalog-api'
@@ -96,7 +96,7 @@ export function FindBookDetailsPage() {
       <SectionCard className="space-y-4 p-5">
         {/* Choosing a file or columns is not work to lose; the list itself is guarded once read. */}
         <div data-unsaved-ignore className="space-y-4">
-        <label className="block text-sm font-semibold">Book list (Excel or CSV)<input type="file" accept=".xlsx,.csv" disabled={busy} onChange={(event) => void choose(event.target.files?.[0] ?? null)} className="mt-2 block text-sm" /></label>
+        <label className="block text-sm font-semibold">Book list (Excel or CSV)<RequiredMark /><input aria-required="true" type="file" accept=".xlsx,.csv" disabled={busy} onChange={(event) => void choose(event.target.files?.[0] ?? null)} className="mt-2 block text-sm" /></label>
         {sheets.length ? <>
           <details className="rounded-xl border border-[#003399]/15 p-3"><summary className="cursor-pointer text-sm font-semibold">Columns (change only if a heading was read wrongly)</summary>
             {sheets.map((sheet) => { const selected = mapping.find((item) => item.sheet === sheet.name); if (!selected) return null; const headings = sheet.preview[selected.headerRow - 1] ?? sheet.headers

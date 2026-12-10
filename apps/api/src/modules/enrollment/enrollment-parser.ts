@@ -9,8 +9,9 @@ export type EnrollmentImportRow = { sheet:string; row:number; data:EnrollmentDat
 export type EnrollmentFile = { fingerprint:string; rows:EnrollmentImportRow[]; errors:number; warnings:number; sheets:string[]; headings:Record<string,string[]> }
 export type EnrollmentRosterFile = { buffer: Buffer; originalname: string }
 const schoolIdPattern=/^[A-Z0-9][A-Z0-9._-]{2,49}$/
-const ormocEmail=/^[^\s@]+@ormoc\.sti\.edu\.ph$/i
-const stiEmail=/^[^\s@]+@(?:[a-z0-9-]+\.)*sti\.edu\.ph$/i
+const studentIdPattern=/^\d{6,15}$/
+const ormocEmail=/^[^\s@]+@ormoc\.sti\.edu(?:\.ph)?$/i
+const stiEmail=/^[^\s@]+@(?:[a-z0-9-]+\.)*sti\.edu(?:\.ph)?$/i
 const text=(value:unknown)=>String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ')
 const header=(value:unknown)=>text(value).toLowerCase().replace(/[^a-z0-9]/g,'')
 const aliases:Record<string,string[]>= {
@@ -47,7 +48,9 @@ function validateStudent(
     email: fields.email.toLowerCase(), status,
   }
   const errors: string[] = [], warnings: string[] = []
-  if (!schoolIdPattern.test(data.schoolId) || ['NA','NONE','NULL','NOTAVAILABLE','NOTAPPLICABLE'].includes(header(data.schoolId).toUpperCase())) errors.push('School ID is missing or invalid.')
+  if (['NA','NONE','NULL','NOTAVAILABLE','NOTAPPLICABLE'].includes(header(data.schoolId).toUpperCase())) errors.push(role === 'Faculty' ? 'Employee ID is missing or invalid.' : 'Student ID is missing or invalid.')
+  else if (role === 'Student' && !studentIdPattern.test(data.schoolId)) errors.push('Student ID uses numbers only (6 to 15 digits).')
+  else if (role !== 'Faculty' ? false : !schoolIdPattern.test(data.schoolId)) errors.push('Employee ID is missing or invalid.')
   if (!data.name || data.name.length > 150) errors.push(role === 'Faculty' ? 'A faculty name of at most 150 characters is required.' : 'A student name of at most 150 characters is required.')
   if (data.firstName.length > 100 || data.lastName.length > 100) errors.push('First and last names must each be at most 100 characters.')
   if (!data.program || data.program.length > 150) errors.push(role === 'Faculty' ? 'A department of at most 150 characters is required.' : 'A program or strand of at most 150 characters is required.')

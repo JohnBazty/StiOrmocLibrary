@@ -64,7 +64,7 @@ export function AdminScheduledBorrowing({ refreshKey }: { refreshKey: number }) 
             Borrower or book
             <input
               aria-label="Find scheduled borrower or book"
-              placeholder="Borrower, school ID or book title"
+              placeholder="Borrower, Student or Employee ID, or book title"
               className="sl-input"
               value={filters.user}
               onChange={e => filter({ user: e.target.value })}

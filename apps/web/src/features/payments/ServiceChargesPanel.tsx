@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
-import { Button, NoticeBanner, SectionCard, cn } from '../../components/ui'
+import { RequiredMark, Button, NoticeBanner, SectionCard, cn } from '../../components/ui'
 import { PrintingDialog } from '../printing/PrintingDialog'
 import { GcashReferenceInput, type GcashReferenceStatus } from './GcashReferenceInput'
 import { PaymentAction } from './PaymentAction'
@@ -314,8 +314,8 @@ export function ServiceChargesPanel({
                 Reversing <strong className="font-mono text-[var(--sl-text)]">{reversingReceipt.receiptNumber}</strong> (₱{reversingReceipt.amountPaid.toFixed(2)}) marks the record as Reversed without deleting it and reopens the unpaid balance.
               </p>
               <label className="block text-sm font-semibold">
-                Reversal reason (min 10 characters)
-                <textarea
+                Reversal reason (min 10 characters)<RequiredMark />
+                <textarea aria-required="true"
                   className={`${field} py-3`}
                   maxLength={1000}
                   value={reason}
@@ -336,12 +336,12 @@ export function ServiceChargesPanel({
               {dialog === 'create' ? (
                 <>
                   <label className="block">
-                    School ID
-                    <input className={field} value={schoolId} maxLength={30} onChange={e => setSchoolId(e.target.value)} />
+                    School ID<RequiredMark />
+                    <input aria-required="true" className={field} value={schoolId} maxLength={30} onChange={e => setSchoolId(e.target.value)} />
                   </label>
                   <label className="block">
-                    Service and reason
-                    <textarea className={`${field} py-3`} value={description} maxLength={1000} onChange={e => setDescription(e.target.value)} />
+                    Service and reason<RequiredMark />
+                    <textarea aria-required="true" className={`${field} py-3`} value={description} maxLength={1000} onChange={e => setDescription(e.target.value)} />
                   </label>
                   <p className="text-sm text-[var(--sl-text-secondary)]">
                     Use this for a legitimate additional service. Printing and fine charges already have their own bills.
@@ -376,13 +376,13 @@ export function ServiceChargesPanel({
 
               {dialog === 'cancel' ? (
                 <label className="block">
-                  Cancellation reason
-                  <textarea className={`${field} py-3`} value={reason} maxLength={1000} onChange={e => setReason(e.target.value)} />
+                  Cancellation reason<RequiredMark />
+                  <textarea aria-required="true" className={`${field} py-3`} value={reason} maxLength={1000} onChange={e => setReason(e.target.value)} />
                 </label>
               ) : (
                 <label className="block">
-                  {dialog === 'cash' ? `${method} received now` : 'Charge amount'}
-                  <input className={field} inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} />
+                  {dialog === 'cash' ? `${method} received now` : 'Charge amount'}<RequiredMark />
+                  <input aria-required="true" className={field} inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} />
                 </label>
               )}
 

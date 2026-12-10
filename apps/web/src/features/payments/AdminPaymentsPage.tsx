@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Download, Eye, RotateCcw, Search, Send, Settings, XCircle } from 'lucide-react'
+import { CheckCircle2, Download, Eye, RotateCcw, Search, Send, XCircle } from 'lucide-react'
 import { RefreshButton } from '../../components/RefreshButton'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import {
-  Button,
+  RequiredMark, Button,
   LumoDialog,
   NoticeBanner,
   PageHeader,
@@ -15,7 +15,6 @@ import { getCurrentIdentity } from '../auth/auth-storage'
 import { fineDate } from '../fines/fine-format'
 import { finesApi } from '../fines/fines-api'
 import { printingApi } from '../printing/printing-api'
-import { GcashAvailabilitySetup } from './GcashAvailabilitySetup'
 import { SendReceiptProofDialog } from './SendReceiptProofDialog'
 import { notifyPaymentUpdate, usePaymentUpdates } from './payment-updates'
 import {
@@ -54,7 +53,6 @@ export function AdminPaymentsPage() {
   const isLibrarian = identity?.role === 'Librarian'
   const isStaff = identity?.role === 'Staff'
 
-  const [tab, setTab] = useState<'queue' | 'setup'>('queue')
   const [statusFilter, setStatusFilter] = useState<string>('Pending')
   const [kindFilter, setKindFilter] = useState<string>(isStaff ? 'Printing' : '')
   const [search, setSearch] = useState('')
@@ -225,54 +223,16 @@ export function AdminPaymentsPage() {
         description={
           isStaff
             ? 'Review student and faculty Printing GCash screenshots and issue official payment records.'
-            : 'Verify submitted GCash receipts across Printing, Fines, Lost Books, and Service Charges, and manage library GCash receiver details.'
+            : 'Verify submitted GCash receipts across Printing, Fines, and Lost Books.'
         }
         action={<RefreshButton onRefresh={load} variant="secondary" disabled={loading || submitting} />}
       />
 
-      {isLibrarian ? (
-        <div role="tablist" aria-label="GCash payment sections" className="flex flex-wrap gap-1 border-b border-[var(--sl-border)]">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'queue'}
-            onClick={() => setTab('queue')}
-            className={cn(
-              'min-h-[40px] border-b-2 px-4 py-2 text-sm font-semibold transition',
-              tab === 'queue'
-                ? 'border-[#0b5ea2] text-[#0b5ea2]'
-                : 'border-transparent text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
-            )}
-          >
-            Verification queue
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'setup'}
-            onClick={() => setTab('setup')}
-            className={cn(
-              'inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-semibold transition',
-              tab === 'setup'
-                ? 'border-[#0b5ea2] text-[#0b5ea2]'
-                : 'border-transparent text-[var(--sl-text-secondary)] hover:text-[var(--sl-text)]',
-            )}
-          >
-            <Settings size={15} aria-hidden="true" />
-            GCash setup
-          </button>
-        </div>
+      {notice ? (
+        <NoticeBanner tone="success" title="Payment updated">
+          <p>{notice}</p>
+        </NoticeBanner>
       ) : null}
-
-      {tab === 'setup' && isLibrarian ? (
-        <GcashAvailabilitySetup />
-      ) : (
-        <>
-          {notice ? (
-            <NoticeBanner tone="success" title="Payment updated">
-              <p>{notice}</p>
-            </NoticeBanner>
-          ) : null}
 
           {error ? (
             <NoticeBanner tone="error" title="Could not load GCash queue">
@@ -326,17 +286,16 @@ export function AdminPaymentsPage() {
                     <option value="Printing">Printing</option>
                     <option value="Fine">Fines</option>
                     <option value="LostBook">Lost books</option>
-                    <option value="Other">Service charges</option>
                   </select>
                 ) : null}
               </div>
 
               <label className="relative flex min-w-[220px] flex-1 items-center sm:max-w-xs">
                 <Search size={16} className="pointer-events-none absolute left-3 text-[var(--sl-text-secondary)]" aria-hidden="true" />
-                <span className="sr-only">Search GCash reference, borrower, or school ID</span>
+                <span className="sr-only">Search GCash reference, borrower, or Student ID</span>
                 <input
                   type="search"
-                  placeholder="Search ref #, name, or school ID"
+                  placeholder="Search ref #, name, or Student ID"
                   value={search}
                   maxLength={120}
                   onChange={event => {
@@ -475,8 +434,6 @@ export function AdminPaymentsPage() {
               </>
             )}
           </SectionCard>
-        </>
-      )}
 
       {reviewing ? (
         <LumoDialog
@@ -609,10 +566,12 @@ export function AdminPaymentsPage() {
 
             {reviewing.reviewStatus === 'Pending' && reviewMode === 'reject' ? (
               <div className="space-y-1.5">
-                <label className="block text-[13px] font-semibold text-[var(--sl-text)]">
-                  Reason for returning <span className="text-[#b42318]" aria-hidden="true">*</span>
+                <label htmlFor="payment-return-reason" className="block text-[13px] font-semibold text-[var(--sl-text)]">
+                  Reason for returning<RequiredMark />
                 </label>
                 <textarea
+                  id="payment-return-reason"
+                  aria-required="true"
                   rows={3}
                   maxLength={1000}
                   placeholder="Explain what needs to be fixed (at least 10 characters, e.g., screenshot is cropped or reference number does not match)."
@@ -634,10 +593,12 @@ export function AdminPaymentsPage() {
                     Marks record <strong className="font-mono">{reviewing.receiptNumber}</strong> as Reversed without deleting it, reopens the unpaid balance, refreshes clearance, and notifies the borrower.
                   </p>
                 </NoticeBanner>
-                <label className="block pt-2 text-[13px] font-semibold text-[var(--sl-text)]">
-                  Reversal audit reason <span className="text-[#b42318]" aria-hidden="true">*</span>
+                <label htmlFor="payment-reversal-reason" className="block pt-2 text-[13px] font-semibold text-[var(--sl-text)]">
+                  Reversal audit reason<RequiredMark />
                 </label>
                 <textarea
+                  id="payment-reversal-reason"
+                  aria-required="true"
                   rows={3}
                   maxLength={1000}
                   placeholder="Explain why this payment record is being reversed (at least 10 characters)."

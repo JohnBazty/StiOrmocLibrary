@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, PageHeader, SectionCard as Card, StatusBadge } from '../../components/ui'
+import { RequiredMark, Button, PageHeader, SectionCard as Card, StatusBadge } from '../../components/ui'
 import {
   stocktakeApi,
   type InventoryOutcome,
@@ -377,6 +377,8 @@ export function StocktakePage() {
   const [nameError, setNameError] = useState('')
   const [kind, setKind] = useState('both')
   const [scope, setScope] = useState('')
+  const [startingShelf, setStartingShelf] = useState('')
+  const pendingStartingShelf = useRef('')
 
   const [location, setLocation] = useState('')
   const [code, setCode] = useState('')
@@ -478,7 +480,9 @@ export function StocktakePage() {
         .then(result => {
           if (live) {
             setData(result)
-            setLocation(result.session.scope_label === 'All locations' ? '' : result.session.scope_label)
+            const chosenStart = pendingStartingShelf.current
+            pendingStartingShelf.current = ''
+            setLocation(result.session.scope_label === 'All locations' ? chosenStart : result.session.scope_label)
           }
         })
         .catch(e => {
@@ -557,6 +561,7 @@ export function StocktakePage() {
     setNameError('')
     void run(async () => {
       const trimmed = name.trim()
+      pendingStartingShelf.current = scope || startingShelf
       const result = await stocktakeApi.start({ name: trimmed, kind, location: scope })
       setParams({ count: String(result.session.stocktake_session_id) })
       await loadList()
@@ -1011,7 +1016,7 @@ export function StocktakePage() {
           <form onSubmit={start} noValidate className="space-y-4">
             <div className="grid gap-4 md:grid-cols-3">
               <label className="block text-[13px] font-semibold text-[var(--sl-text-header)] md:col-span-1">
-                Count name
+                Count name<RequiredMark />
                 <input
                   ref={nameInput}
                   required
@@ -1033,8 +1038,8 @@ export function StocktakePage() {
               </label>
 
               <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                Collection
-                <select
+                Collection<RequiredMark />
+                <select aria-required="true"
                   className="sl-input mt-1.5 min-h-[38px] w-full"
                   value={kind}
                   onChange={e => setKind(e.target.value)}
@@ -1046,11 +1051,15 @@ export function StocktakePage() {
               </label>
 
               <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                Count scope
-                <select
+                Count scope<RequiredMark />
+                <select aria-required="true"
                   className="sl-input mt-1.5 min-h-[38px] w-full"
                   value={scope}
-                  onChange={e => setScope(e.target.value)}
+                  onChange={e => {
+                    const nextScope = e.target.value
+                    setScope(nextScope)
+                    if (nextScope) setStartingShelf(nextScope)
+                  }}
                 >
                   <option value="">All locations</option>
                   {locations.map(l => (
@@ -1059,6 +1068,31 @@ export function StocktakePage() {
                     </option>
                   ))}
                 </select>
+              </label>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
+                Starting shelf to scan
+                <select
+                  aria-label="Starting shelf to scan"
+                  className="sl-input mt-1.5 min-h-[38px] w-full"
+                  disabled={Boolean(scope)}
+                  value={scope || startingShelf}
+                  onChange={e => setStartingShelf(e.target.value)}
+                >
+                  <option value="">Choose when scanning</option>
+                  {locations.map(l => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs font-normal text-[var(--sl-text-secondary)]">
+                  {scope
+                    ? `Scanning will start at ${scope} (matches your selected count scope).`
+                    : 'Optional when counting all locations — pre-fills your first shelf so you can scan right away.'}
+                </span>
               </label>
             </div>
 
@@ -1290,8 +1324,8 @@ export function StocktakePage() {
                 </p>
 
                 <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                  Review note
-                  <textarea
+                  Review note<RequiredMark />
+                  <textarea aria-required="true"
                     className="sl-input mt-1.5 min-h-24 w-full py-2"
                     maxLength={500}
                     value={note}
@@ -1301,13 +1335,13 @@ export function StocktakePage() {
                 </label>
 
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3 text-sm text-[var(--sl-text-header)]">
-                  <input
+                  <input aria-required="true"
                     type="checkbox"
                     className="mt-0.5 accent-[#0b5ea2]"
                     checked={checked}
                     onChange={e => setChecked(e.target.checked)}
                   />
-                  <span>I reviewed the results and will follow up any exceptions.</span>
+                  <span>I reviewed the results and will follow up any exceptions.<RequiredMark /></span>
                 </label>
 
                 {(!note.trim() || !checked) ? (
@@ -1364,8 +1398,8 @@ export function StocktakePage() {
             >
               <div className="space-y-3">
                 <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                  Reason
-                  <textarea
+                  Reason<RequiredMark />
+                  <textarea aria-required="true"
                     className="sl-input mt-1.5 min-h-20 w-full py-2"
                     maxLength={500}
                     value={reason}
@@ -1415,7 +1449,7 @@ export function StocktakePage() {
                 {/* Step 1: Shelf & Label Type */}
                 <div className="grid gap-4 sm:grid-cols-3">
                   <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                    Location being checked
+                    Location being checked<RequiredMark />
                     <input
                       ref={locationInput}
                       required
@@ -1458,7 +1492,7 @@ export function StocktakePage() {
                   </label>
 
                   <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                    Observed condition
+                    Observed condition<RequiredMark />
                     <select
                       ref={conditionSelect}
                       required
@@ -1552,7 +1586,7 @@ export function StocktakePage() {
                       </div>
 
                       <label className="block text-[13px] font-semibold text-[var(--sl-text-header)]">
-                        Scan barcode or enter accession
+                        Scan barcode or enter accession<RequiredMark />
                         <input
                           ref={scanInput}
                           disabled={busy}

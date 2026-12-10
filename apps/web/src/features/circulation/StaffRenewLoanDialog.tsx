@@ -1,3 +1,4 @@
+import { RequiredMark } from '../../components/ui'
 import { formatLoanDate } from './loan-time'
 import { AlertTriangle, CalendarClock, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -100,8 +101,8 @@ export function StaffRenewLoanDialog({
             </>
           ) : null}
           <label className="block text-xs font-bold uppercase text-[#003399]">
-            Staff note (required)
-            <textarea value={staffNote} maxLength={STAFF_NOTE_MAX} onChange={(event) => setStaffNote(event.target.value)} rows={3} className="mt-2 w-full rounded-xl border border-[#003399]/20 p-3 text-sm font-normal text-[#003399] outline-none focus:border-[#003399]" placeholder="Record why this renewal is being processed on the borrower’s behalf" />
+            Staff note<RequiredMark />
+            <textarea aria-required="true" value={staffNote} maxLength={STAFF_NOTE_MAX} onChange={(event) => setStaffNote(event.target.value)} rows={3} className="mt-2 w-full rounded-xl border border-[#003399]/20 p-3 text-sm font-normal text-[#003399] outline-none focus:border-[#003399]" placeholder="Record why this renewal is being processed on the borrower’s behalf" />
             <span className="mt-1 block text-[11px] font-semibold normal-case text-[#003399]/70">{staffNote.length}/{STAFF_NOTE_MAX} characters</span>
           </label>
           {error ? <div role="alert" className="rounded-xl bg-[#FFF200] p-3 text-sm font-semibold text-[#003399]">{error}</div> : null}

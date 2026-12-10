@@ -1,6 +1,6 @@
 import { ArrowDownToLine, Ban, Building2, Undo2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Button } from '../../components/ui'
+import { RequiredMark, Button } from '../../components/ui'
 import { moneyOutApi, moneyOutStatus, type Destination, type MoneyOutRecord } from './money-out-api'
 import { paymentMoney, type Payment } from './payments-api'
 import './payments.css'
@@ -218,7 +218,7 @@ export function DestinationForm({
         <div className="grid gap-4 sm:grid-cols-2">
           {fields.map(([key, label]) => (
             <label key={key} className="text-sm font-semibold">
-              {label}
+              {label}<RequiredMark />
               <input
                 required
                 className="payment-field mt-2"
@@ -230,7 +230,7 @@ export function DestinationForm({
             </label>
           ))}
           <label className="flex items-start gap-3 text-sm sm:col-span-2">
-            <input
+            <input aria-required="true"
               type="checkbox"
               className="mt-1 h-5 w-5"
               checked={confirmed}
@@ -238,7 +238,7 @@ export function DestinationForm({
             />
             {paymentId
               ? 'I verified that this account belongs to the student receiving the refund.'
-              : 'I verified school ownership and authorization for this bank account.'}
+              : 'I verified school ownership and authorization for this bank account.'}<RequiredMark />
           </label>
         </div>
       )}
@@ -304,8 +304,8 @@ export function VoidFineReview({
           Cancel only the unpaid remainder of this fine. Previously received payments stay in history. This action does not return money.
         </p>
         <label className="block font-semibold">
-          Reason
-          <textarea
+          Reason<RequiredMark />
+          <textarea aria-required="true"
             className="payment-field mt-2"
             rows={3}
             value={reason}

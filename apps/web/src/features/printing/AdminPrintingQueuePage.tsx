@@ -4,7 +4,7 @@ import { ExportMenu } from '../../components/ExportMenu'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { RowActions } from '../../components/RowActions'
 import {
-  Button,
+  RequiredMark, Button,
   LumoDialog,
   NoticeBanner,
   PageHeader,
@@ -319,8 +319,10 @@ export function AdminPrintingQueuePage() {
               {summary && !manuallyAccepting ? (
                 <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-start">
                   <div className="flex-1">
+                    <label className="block text-sm font-semibold" htmlFor="printing-unavailable-reason">Printing unavailable reason<RequiredMark /></label>
                     <input
-                      aria-label="Printing unavailable reason"
+                      id="printing-unavailable-reason"
+                      aria-required="true"
                       className="sl-input"
                       value={pauseReason}
                       onChange={e => {

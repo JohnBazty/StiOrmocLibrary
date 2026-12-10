@@ -63,11 +63,41 @@ test('uploading the identical roster still replenishes QR codes without insertin
     },
   }
   const service = createEnrollmentService({ getConnection: async () => connection } as never, () => true)
-  const result = await service.upload(1, 1, { originalname: 'example.csv', buffer: Buffer.from('Student ID,Name,Program,Year Level\nTEST-001,Example Student,BSIT,1st Year\n') }, { sourceDate: '2026-11-18', scope: 'Complete' })
+  const result = await service.upload(1, 1, { originalname: 'example.csv', buffer: Buffer.from('Student ID,Name,Program,Year Level\n02000123456,Example Student,BSIT,1st Year\n') }, { sourceDate: '2026-11-18', scope: 'Complete' })
   assert.equal(result.alreadyUploaded, true)
   assert.ok(statements.some(sql => sql.includes("credential_status='Revoked'")))
   assert.ok(statements.some(sql => sql.includes('INSERT INTO attendance_qr_credentials')))
   assert.equal(statements.some(sql => sql.includes('INSERT INTO enrollment_roster_students')), false)
+})
+
+test('upload filters out excludedRows server-side and allows import when error rows are excluded', async () => {
+  const insertedIds: string[] = []
+  const connection = {
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('SELECT a.role')) return [[{ role: 'Librarian', account_status: 'Active' }]]
+      if (sql.includes('SELECT started FROM enrollment_lifecycle')) return [[{ started: false }]]
+      if (sql.includes('SELECT * FROM enrollment_semesters WHERE semester_id')) return [[{ semester_id: 1, academic_year: '2026-2027', term_name: '1st Semester' }]]
+      if (sql.includes('SELECT clock_timestamp() AS time')) return [[{ time: new Date('2026-11-18T00:00:00Z') }]]
+      if (sql.includes('INSERT INTO enrollment_roster_imports')) return [{ insertId: 99 }]
+      if (sql.includes('INSERT INTO enrollment_roster_students')) {
+        const rows = JSON.parse(String(params[1])) as Array<{ schoolId: string }>
+        insertedIds.push(...rows.map(r => r.schoolId))
+        return [{ affectedRows: rows.length }]
+      }
+      return [[]]
+    },
+  }
+  const service = createEnrollmentService({ getConnection: async () => connection } as never, () => true)
+  const csv = 'Student ID,Name,Program,Year Level\n02000123456,Valid Student,BSIT,1st Year\nBAD-ID,Invalid Student,BSIT,1st Year\n'
+  const result = await service.upload(
+    1,
+    1,
+    { originalname: 'roster.csv', buffer: Buffer.from(csv) },
+    { sourceDate: '2026-11-18', scope: 'Complete', excludedRows: JSON.stringify(['sheet1:3']) },
+  )
+  assert.equal(result.students, 1)
+  assert.deepEqual(insertedIds, ['02000123456'])
 })
 
 test('replenishment rejects the previously saved QR and accepts its replacement', async () => {
