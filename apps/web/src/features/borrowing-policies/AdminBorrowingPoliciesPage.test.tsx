@@ -83,22 +83,23 @@ it('sets borrowing and returning hours and the due cutoff in 12-hour time', asyn
   expect(vi.mocked(borrowingPoliciesApi.publish).mock.calls[0][0]).toMatchObject({ borrowOpensAt: '08:00', borrowClosesAt: '16:30', returnOpensAt: null, returnClosesAt: null })
 })
 
-it('separates Student and Faculty tabs in the policy editor and publishes faculty renewal rules', async () => {
-  vi.mocked(borrowingPoliciesApi.publish).mockResolvedValue({ ...active, versionId: 2, displayName: 'Policy v2', facultyMaxRenewals: 5, facultyRenewalExtensionDays: 7 })
+it('separates Student and Faculty tabs and omits renewal count/extension inputs managed in Library maintenance', async () => {
+  vi.mocked(borrowingPoliciesApi.publish).mockResolvedValue({ ...active, versionId: 2, displayName: 'Policy v2', facultyMaxActiveBooks: 12 })
   const { dialog } = await openForm()
   const form = within(dialog)
+  expect(form.queryByLabelText(/Max renewals/i)).toBeNull()
+  expect(form.queryByLabelText(/Extra days per renewal/i)).toBeNull()
   fireEvent.click(form.getByRole('tab', { name: 'Faculty' }))
-  fireEvent.change(form.getByLabelText(/Faculty max renewals/i), { target: { value: '5' } })
-  fireEvent.change(form.getByLabelText(/Faculty extra days per renewal/i), { target: { value: '7' } })
-  fireEvent.change(form.getByLabelText('Change reason'), { target: { value: 'Set separate faculty renewal rules for next term' } })
+  expect(form.queryByLabelText(/Faculty max renewals/i)).toBeNull()
+  expect(form.queryByLabelText(/Faculty extra days per renewal/i)).toBeNull()
+  fireEvent.change(form.getByLabelText(/Faculty max books/i), { target: { value: '12' } })
+  fireEvent.change(form.getByLabelText('Change reason'), { target: { value: 'Set faculty max active books for next term' } })
   fireEvent.click(form.getByRole('button', { name: 'Review and continue' }))
-  expect(form.getByText('Faculty max renewals: Unlimited → 5')).toBeTruthy()
-  expect(form.getByText('Faculty renewal extension: Same as students → 7')).toBeTruthy()
   fireEvent.click(form.getByRole('button', { name: 'Confirm publish' }))
   await screen.findByText(/Policy v2 published/)
   expect(borrowingPoliciesApi.publish).toHaveBeenCalledWith(expect.objectContaining({
-    facultyMaxRenewals: 5,
-    facultyRenewalExtensionDays: 7,
-    facultyMaxActiveBooks: null,
+    maxRenewals: 1,
+    renewalExtensionDays: 1,
+    facultyMaxActiveBooks: 12,
   }))
 })
