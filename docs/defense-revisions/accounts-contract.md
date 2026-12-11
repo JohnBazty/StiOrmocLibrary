@@ -128,7 +128,7 @@ All three existing completion paths (`/account-activation/complete`, `/roster-re
 - [x] Verify owned modules with 146 passing tests, including real PostgreSQL SQL execution and HTTP authorization/filter tests.
 - [x] Run combined security/correctness review and fix the identified identity-conflict case.
 - [x] Verify API/web typechecks and builds; run full API suite and baseline comparison.
-- [ ] Finish full API coverage rerun at final source state and record exact totals below.
+- [x] Finish full API coverage rerun at final source state: 1,315 total, 1,301 passed, the same 14 baseline failures.
 - [ ] Obtain approved terms content/version, then implement persistent acknowledgment and protected-access enforcement. This is the only account policy blocker.
 - [ ] Integration lead verifies the merged frontend/account/operations flow. No hosted acceptance claim yet.
 
@@ -153,6 +153,7 @@ No tests used production student identities, real activation recipients, live mi
 - Focused auth/enrollment/users suite with `node --test --test-concurrency=2`: **146 passed, 0 failed**.
 - Earlier focused coverage run: **140 passed, 0 failed**; roster query and confirmation retry service had 100% line coverage, parser 94.58%. The report also includes transitively imported unrelated modules, so its 38.98% overall line figure is not whole-application coverage.
 - First completed full API run, same globs as `npm test -w @sti-library/api`, bounded to two workers: **1,302 total; 1,288 passed; 14 failed**.
+- Final full API test + coverage run at completed source state: **1,315 total; 1,301 passed; 14 failed**, with an exact baseline failure-name match and no introduced failures. Command: `node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-exclude="**/*.test.*" "src/**/*.test.ts" "src/**/*.test.js"` from `apps/api`. Overall line coverage **81.23%**, branch **75.74%**, function **73.10%**. Account validation, roster query and confirmation retry service: **100% line coverage**; enrollment parser **97.50%**. Coverage is measured despite the independently reproduced baseline failures; the full suite is not green.
 - The exact same 14 failure names reproduce in an isolated `git archive` export of base `b566513` with the same installed dependencies: **50 selected baseline tests; 36 passed; 14 failed; introduced failure set empty**. Files: `src/core/phase2-3-circulation-timezone-pool.test.ts`, `src/modules/catalog/isbn-lookup.service.test.ts`, `src/modules/circulation/circulation.service.test.ts`, `src/modules/payments/receipt-delivery.service.pg.test.ts`, `src/modules/printing/printing-cash.rules.test.ts`, `src/modules/printing/printing.queue-scope.test.ts`. These files and their owned implementation areas were not changed.
 - `npm test -w @sti-library/web`: **960 total; 935 passed; 25 failed across 17 files**. `git diff b566513 -- apps/web` is empty. The revised frontend branch is separate and must be checked by its owner/integration lead; this is not a claim that its merged UI passed.
 - Combined read-only security/correctness review: no outstanding findings after fixes. No live database or frontend integration was tested by the reviewer.
@@ -166,3 +167,5 @@ No tests used production student identities, real activation recipients, live mi
 4. Verify roster totals over multiple pages; combine search/program/year/registration/account filters; verify Admin alert refresh after roster changes and completed signup; verify preview corrections and rejected final imports; exercise numeric/full Faculty IDs without changing Student identity.
 5. Use test email infrastructure or injected senders for activation failure/retry checks. Retry currently requires the newly activated person to sign in first and uses their saved email. The backend reports provider acceptance, never guaranteed inbox delivery.
 6. Do not release the requested terms gate until approved text/version, persisted server timestamps, acknowledgment route and protected-access checks have been implemented and tested together with frontend. The missing `revisionss-2.pdf` and missing approved terms remain explicitly recorded, not replaced with invented policy text.
+
+Final handoff: implementation source at `fe5af2f`, verification/handoff publication follows `51596f1`; all publications are on `revision/accounts-backend`. Latest remote frontend inspected: `a6e3aeff`; operations contract confirms the same base and 098 reservation. No cross-branch merge, PR, production migration, deployment or main change was performed.
