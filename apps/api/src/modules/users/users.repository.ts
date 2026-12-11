@@ -5,14 +5,14 @@ import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
 import { requireLibraryActor } from '../../core/library-permissions.ts'
 import { activeEnrollmentSemester, currentRosterSql, enrollmentEnabled, linkSemesterMember, rosterRegistrationRequired, rosterStudent, type RosterRole } from '../enrollment/enrollment-policy.ts'
+import { rosterAccountsSql } from '../enrollment/roster-query.ts'
 import { accountLockIdentifier } from '../auth/login-security.service.ts'
 
 const statuses = ['Active', 'Deactivated', 'Archived'] as const
 type Status = typeof statuses[number]
 const notRegistered = 'Not registered'
-const unregisteredStudents = `FROM (${currentRosterSql}) r
-  WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.school_id=r.school_id)`
-export type UserFilters = { q: string; role: string; program: string; yearLevel: string; clearance: string; status: string; sort: string; page: number; limit: number }
+const unregisteredStudents = `FROM (${rosterAccountsSql('Student')}) r WHERE r.registration_status='not_registered'`
+export type UserFilters = { q: string; role: string; program: string; yearLevel: string; clearance: string; status: string; sort: string; registrationStatus?: string; page: number; limit: number }
 
 function id(value: unknown) {
   const number = Number(value)
@@ -27,11 +27,13 @@ function reason(value: unknown) {
 export function parseUserFilters(q: Record<string, unknown>): UserFilters {
   const status = String(q.status ?? '').trim()
   if (status && status !== 'Inactive' && status !== notRegistered && !statuses.includes(status as Status)) throw new HttpError(422, 'USER_STATUS_INVALID', 'Choose a valid account status.')
+  const registrationStatus = String(q.registration_status ?? '').trim()
+  if (!['','not_registered','registered_not_activated','activated'].includes(registrationStatus)) throw new HttpError(422,'ROSTER_FILTER_INVALID','Choose a valid registration status.')
   const page = Number(q.page), limit = Number(q.limit)
   return { q: String(q.q ?? '').trim().slice(0, 150), role: String(q.role ?? '').trim().slice(0, 30),
     program: String(q.program ?? '').trim().slice(0, 150),
     yearLevel: String(q.year_level ?? q.yearLevel ?? '').trim().slice(0, 50),
-    clearance: String(q.clearance ?? '').trim().slice(0, 30), status,
+    clearance: String(q.clearance ?? '').trim().slice(0, 30), status, registrationStatus,
     sort: String(q.sort ?? '').trim().slice(0, 30),
     page: Number.isFinite(page) ? Math.max(1, Math.min(100000, Math.trunc(page))) : 1,
     limit: Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 25 }
@@ -117,7 +119,14 @@ export class UsersRepository {
          COUNT(*) FILTER (WHERE role='Faculty' AND account_status='Active') faculty_accounts,
          COUNT(*) FILTER (WHERE role IN ('Admin','Librarian','Staff') AND account_status='Active') staff_accounts`
     const [rows] = await this.pool.execute<RowDataPacket[]>(`SELECT ${counts} FROM accounts`)
-    return rows[0]
+    const semesterId = await this.latestImportedSemester()
+    if (semesterId === null) return { ...rows[0], unregistered_students:0, registered_not_activated_students:0, registration_semester_id:null }
+    const [registration] = await this.pool.execute<RowDataPacket[]>(`SELECT
+      COUNT(*) FILTER(WHERE registration_status='not_registered')::int AS unregistered_students,
+      COUNT(*) FILTER(WHERE registration_status='registered_not_activated')::int AS registered_not_activated_students
+      FROM (${rosterAccountsSql('Student')}) roster`,[semesterId])
+    return { ...rows[0], unregistered_students:Number(registration[0]?.unregistered_students ?? 0), registered_not_activated_students:Number(registration[0]?.registered_not_activated_students ?? 0), registration_semester_id:Number(semesterId),
+      unregistered_roster_path:`/librarian/enrollment?semester=${semesterId}&registration_status=not_registered` }
   }
   private async latestImportedSemester() {
     if (!enrollmentEnabled()) return null
@@ -140,7 +149,8 @@ export class UsersRepository {
   private async rosterDirectory(filters: UserFilters) {
     const { q, program, yearLevel, role, clearance, sort, page, limit } = filters
     const pagination = { page, limit, total: 0, total_pages: 0 }
-    if (clearance || (role && role !== 'Student')) return { rows: [], pagination }
+    if (clearance || (role && role !== 'Student') || (filters.status && filters.status !== notRegistered)
+      || (filters.status === notRegistered && filters.registrationStatus && filters.registrationStatus !== 'not_registered')) return { rows: [], pagination }
     const semesterId = await this.latestImportedSemester()
     if (semesterId === null) return { rows: [], pagination }
     const orderBy: Record<string, string> = {
@@ -153,10 +163,11 @@ export class UsersRepository {
     }
     const orderSql = orderBy[sort] ?? orderBy.name_asc
     const [results] = await this.pool.execute<RowDataPacket[]>(`WITH matches AS (
-      SELECT NULL AS id, r.school_id, 'Student' AS role, 'Not registered' AS account_status,
+      SELECT NULL AS id, r.school_id, 'Student' AS role, CASE WHEN r.registration_status='registered_not_activated' THEN 'Pending activation' ELSE 'Not registered' END AS account_status,
+        r.registration_status,r.school_email,'Enrolled'::text AS enrollment_status,
         r.student_name AS full_name, COALESCE(r.school_email,'—') AS email,
         r.program, r.year_level AS year_or_unit, '—' AS clearance_status
-      ${unregisteredStudents}
+      FROM (${rosterAccountsSql('Student')}) r WHERE r.registration_status=?
         AND STRPOS(LOWER(CONCAT_WS(' ',r.school_id,r.student_name,r.school_email)),LOWER(?))>0
         AND (?='' OR r.program=?)
         AND (?='' OR LOWER(COALESCE(r.year_level,''))=LOWER(?))
@@ -165,12 +176,12 @@ export class UsersRepository {
     )
     SELECT (SELECT COUNT(*) FROM matches) AS total,
       COALESCE(json_agg(visible ORDER BY ${orderSql}),'[]'::json) AS rows FROM visible`,
-    [semesterId, q, program, program, yearLevel, yearLevel, limit, (page - 1) * limit])
+    [semesterId, filters.registrationStatus || 'not_registered', q, program, program, yearLevel, yearLevel, limit, (page - 1) * limit])
     const total = Number(results[0]?.total ?? 0)
     return { rows: results[0]?.rows ?? [], pagination: { ...pagination, total, total_pages: Math.ceil(total / limit) } }
   }
   async directory(filters: UserFilters) {
-    if (filters.status === notRegistered) return this.rosterDirectory(filters)
+    if (filters.status === notRegistered || ['not_registered','registered_not_activated'].includes(filters.registrationStatus ?? '')) return this.rosterDirectory(filters)
     const where = this.where(filters), offset = (filters.page - 1) * filters.limit
     const orderBy: Record<string, string> = {
       name_asc: 'full_name ASC, a.school_id ASC',
@@ -183,7 +194,7 @@ export class UsersRepository {
     const orderSql = orderBy[filters.sort] ?? orderBy.name_asc
     const [counts] = await this.pool.execute<RowDataPacket[]>(`SELECT COUNT(*) total ${this.base()} WHERE ${where.sql}`, where.values)
     const [rows] = await this.pool.execute<RowDataPacket[]>(
-      `SELECT a.account_id id,a.school_id,a.role,a.account_status,
+      `SELECT a.account_id id,a.school_id,a.role,a.account_status,'activated'::text AS registration_status,u.email AS school_email,
               COALESCE(NULLIF(CONCAT_WS(' ',sp.first_name,sp.last_name),''),u.full_name,a.school_id) full_name,
               COALESCE(u.email,'—') email,COALESCE(sp.program_strand,u.course_or_strand,'—') program,
               COALESCE(sp.year_grade_level,u.section,'—') year_or_unit,COALESCE(cs.standing_status,'Cleared') clearance_status

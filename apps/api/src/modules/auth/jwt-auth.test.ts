@@ -98,7 +98,7 @@ test('does not include a client-selected role in credential queries', async () =
     service.login({ login_as: 'Faculty', school_id: 'STI-2026-0042', password: 'CorrectHorse1' }),
     (error: unknown) => error instanceof HttpError && error.status === 401 && error.code === 'INVALID_CREDENTIALS',
   )
-  assert.deepEqual(queryValues, ['STI-2026-0042'])
+  assert.deepEqual(queryValues, ['STI-2026-0042', '', 'STI-2026-0042'])
 })
 
 test('user portal detects a Student account without a selected role', async () => {
@@ -115,7 +115,7 @@ test('user portal detects a Student account without a selected role', async () =
   const result = await service.login({ portal: 'user', school_id: 'STI-2026-0042', password: 'CorrectHorse1' })
 
   assert.equal(result.user.role, 'Student')
-  assert.deepEqual(queryValues, ['STI-2026-0042'])
+  assert.deepEqual(queryValues, ['STI-2026-0042', '', 'STI-2026-0042'])
 })
 
 test('user portal rejects staff credentials without revealing the stored role', async () => {

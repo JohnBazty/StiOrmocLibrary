@@ -6,6 +6,7 @@ import { env } from '../../config/env.js'
 import { HttpError } from '../../core/http-error.ts'
 import { jwtAuthService, dashboardForJwtRole, type JwtRole } from './jwt-auth.service.ts'
 import { sendSchoolEmail } from './school-email.sender.ts'
+import { normalizeFacultyId } from './account-auth.validation.ts'
 import { isInstitutionalEmail } from './auth.validation.js'
 import { enrollmentEnabled, linkSemesterMember, lockEnrollment, restorationEvidence, semesterAccessEnded } from '../enrollment/enrollment-policy.ts'
 import {
@@ -131,7 +132,7 @@ export function createLoginSecurityService(database: Pool = db,
     async login(body: any, browserToken?: string) {
       const suppliedId = String(body?.school_id ?? body?.email ?? '').trim().slice(0, 254)
       // The same account has one attempt budget across its school-ID and legacy email aliases.
-      const [aliases] = await database.execute<RowDataPacket[]>('SELECT a.account_id FROM accounts a LEFT JOIN users u ON u.user_id=a.user_id WHERE a.school_id=? OR LOWER(u.email)=? ORDER BY (a.school_id=?) DESC, a.account_id LIMIT 1', [suppliedId.toUpperCase(), suppliedId.toLowerCase(), suppliedId.toUpperCase()])
+      const [aliases] = await database.execute<RowDataPacket[]>(`SELECT a.account_id FROM accounts a LEFT JOIN users u ON u.user_id=a.user_id WHERE a.school_id=? OR LOWER(u.email)=? OR (a.role='Faculty' AND a.school_id=?) ORDER BY (a.school_id=?) DESC, a.account_id LIMIT 1`, [suppliedId.toUpperCase(), suppliedId.toLowerCase(), normalizeFacultyId(suppliedId), suppliedId.toUpperCase()])
       const identifier = aliases[0] ? accountLockIdentifier(Number(aliases[0].account_id)) : hash(`identifier:${suppliedId.toUpperCase()}`)
       // Serialize attempts across instances. Only incorrect credentials increment the counter.
       const credentialCheck = await verifyCredentials(body).then(value => ({ value, error: null as unknown })).catch(error => ({ value: null, error }))

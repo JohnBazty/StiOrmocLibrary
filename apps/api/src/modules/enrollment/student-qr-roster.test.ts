@@ -63,7 +63,7 @@ test('uploading the identical roster still replenishes QR codes without insertin
     },
   }
   const service = createEnrollmentService({ getConnection: async () => connection } as never, () => true)
-  const result = await service.upload(1, 1, { originalname: 'example.csv', buffer: Buffer.from('Student ID,Name,Program,Year Level\n02000123456,Example Student,BSIT,1st Year\n') }, { sourceDate: '2026-11-18', scope: 'Complete' })
+  const result = await service.upload(1, 1, { originalname: 'example.csv', buffer: Buffer.from('Student ID,Name,Program,Year Level,School email\n02000123456,Example Student,BSIT,1st Year,fixture@ormoc.sti.edu.ph\n') }, { sourceDate: '2026-11-18', scope: 'Complete' })
   assert.equal(result.alreadyUploaded, true)
   assert.ok(statements.some(sql => sql.includes("credential_status='Revoked'")))
   assert.ok(statements.some(sql => sql.includes('INSERT INTO attendance_qr_credentials')))
@@ -89,7 +89,7 @@ test('upload filters out excludedRows server-side and allows import when error r
     },
   }
   const service = createEnrollmentService({ getConnection: async () => connection } as never, () => true)
-  const csv = 'Student ID,Name,Program,Year Level\n02000123456,Valid Student,BSIT,1st Year\nBAD-ID,Invalid Student,BSIT,1st Year\n'
+  const csv = 'Student ID,Name,Program,Year Level,School email\n02000123456,Valid Student,BSIT,1st Year,fixture@ormoc.sti.edu.ph\nBAD-ID,Invalid Student,BSIT,1st Year,invalid@ormoc.sti.edu.ph\n'
   const result = await service.upload(
     1,
     1,

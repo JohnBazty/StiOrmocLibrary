@@ -3,16 +3,15 @@ import { Readable } from 'node:stream'
 import { createHash } from 'node:crypto'
 import { HttpError } from '../../core/http-error.ts'
 import { validateXlsxArchive } from '../catalog/holdings-parser.ts'
+import { academicErrors, normalizeFacultyId } from '../auth/account-auth.validation.ts'
+import { isOrmocSchoolEmail } from '../auth/auth.validation.js'
 
 export type EnrollmentData = { schoolId:string; name:string; firstName:string; lastName:string; program:string; yearLevel:string; section:string; email:string; status:'Enrolled'|'Not Enrolled'|'' }
 export type RosterRowOverride = { schoolId?: string; name?: string; program?: string; yearLevel?: string; email?: string }
 export type EnrollmentImportRow = { sheet:string; row:number; data:EnrollmentData; errors:string[]; warnings:string[]; source?:string[] }
 export type EnrollmentFile = { fingerprint:string; rows:EnrollmentImportRow[]; errors:number; warnings:number; sheets:string[]; headings:Record<string,string[]> }
 export type EnrollmentRosterFile = { buffer: Buffer; originalname: string }
-const facultyIdPattern=/^OMC[A-Z0-9._-]{1,47}$/
 const studentIdPattern=/^\d{6,15}$/
-const ormocEmail=/^[^\s@]+@ormoc\.sti\.edu(?:\.ph)?$/i
-const stiEmail=/^[^\s@]+@(?:[a-z0-9-]+\.)*sti\.edu(?:\.ph)?$/i
 const text=(value:unknown)=>String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ')
 const header=(value:unknown)=>text(value).toLowerCase().replace(/[^a-z0-9]/g,'')
 const aliases:Record<string,string[]>= {
@@ -45,30 +44,20 @@ function validateStudent(
   role: 'Student' | 'Faculty' = 'Student',
 ) {
   const data: EnrollmentData = {
-    ...fields, schoolId: fields.schoolId.toUpperCase(), yearLevel: normalizeRegistrarLevel(fields.yearLevel),
+    ...fields, schoolId: role === 'Faculty' ? normalizeFacultyId(fields.schoolId) : fields.schoolId.toUpperCase(), yearLevel: normalizeRegistrarLevel(fields.yearLevel),
     email: fields.email.toLowerCase(), status,
   }
   const errors: string[] = [], warnings: string[] = []
   if (['NA','NONE','NULL','NOTAVAILABLE','NOTAPPLICABLE'].includes(header(data.schoolId).toUpperCase())) errors.push(role === 'Faculty' ? 'Faculty ID is missing or invalid.' : 'Student ID is missing or invalid.')
   else if (role === 'Student' && !studentIdPattern.test(data.schoolId)) errors.push('Student ID uses numbers only (6 to 15 digits).')
-  else if (role === 'Faculty' && !facultyIdPattern.test(data.schoolId)) errors.push('Faculty ID must start with OMC (for example, OMC0219F).')
+  else if (role === 'Faculty' && !data.schoolId) errors.push('Faculty ID must start with OMC, or enter its numbers only, without spaces or separators.')
   if (!data.name || data.name.length > 150) errors.push(role === 'Faculty' ? 'A faculty name of at most 150 characters is required.' : 'A student name of at most 150 characters is required.')
   if (data.firstName.length > 100 || data.lastName.length > 100) errors.push('First and last names must each be at most 100 characters.')
   if (!data.program || data.program.length > 150) errors.push(role === 'Faculty' ? 'A department of at most 150 characters is required.' : 'A program or strand of at most 150 characters is required.')
   if ((role !== 'Faculty' && !data.yearLevel) || data.yearLevel.length > 50) errors.push('A year or grade level of at most 50 characters is required.')
+  if (role === 'Student' && data.program && data.yearLevel) errors.push(...academicErrors(data.program,data.yearLevel))
   if (data.section.length > 100) errors.push('Section must have at most 100 characters.')
-  if (role === 'Faculty') {
-    if (!data.email || data.email.length > 191 || !ormocEmail.test(data.email)) {
-      errors.push('Campus email must be a valid @ormoc.sti email address.')
-    }
-  } else {
-    if (!data.email) warnings.push('Enrolled. An Ormoc school email is needed for registration.')
-    else if (data.email.length > 191 || !stiEmail.test(data.email)) errors.push('Use a valid school email, or leave an unavailable email blank.')
-    else if (!ormocEmail.test(data.email)) {
-      warnings.push('Enrolled. The email belongs to another STI campus. An Ormoc school email is needed for registration.')
-      data.email = ''
-    }
-  }
+  if (!isOrmocSchoolEmail(data.email)) errors.push('School email is required. Use a valid @ormoc.sti.edu.ph or @ormoc.sti.edu address.')
   return { data, errors, warnings }
 }
 

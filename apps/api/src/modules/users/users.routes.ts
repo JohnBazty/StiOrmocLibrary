@@ -11,7 +11,7 @@ const actor = (response: Response) => response.locals.authenticatedUser?.account
 
 export const usersRouter = Router()
 usersRouter.use('/ownership',ownershipRouter)
-usersRouter.get('/summary', handle(async (_request, response) => { response.json({ success: true, data: await usersRepository.summary() }) }))
+usersRouter.get('/summary', handle(async (_request, response) => { response.set('Cache-Control','private, no-store').json({ success: true, data: await usersRepository.summary() }) }))
 usersRouter.get('/programs', handle(async (request, response) => {
   const { status } = parseUserFilters(request.query)
   response.set('Cache-Control', 'private, no-store').json({ success: true, data: await usersRepository.programs(status) })

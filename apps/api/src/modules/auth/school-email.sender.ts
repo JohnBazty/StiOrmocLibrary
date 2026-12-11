@@ -65,6 +65,18 @@ export async function sendSchoolPasswordResetCode(address: string, code: string)
   return sendSchoolCode(address, code, 'recovery')
 }
 
+/** Provider acceptance is not proof that a message reached the recipient's inbox. */
+export async function sendSchoolActivationConfirmation(address: string, send = sendSchoolEmail) {
+  try {
+    await send(address, `${SYSTEM_SHORT_NAME} account activated`,
+      `Your ${SYSTEM_SHORT_NAME} account has been activated. You can sign in using your School ID and the password you created. This message is informational; no additional email verification is required. If you did not activate this account, contact the campus library.`)
+    return {status:'accepted' as const,message:'Your account is active. The email provider accepted the confirmation message; inbox delivery is not confirmed.',retryable:false}
+  } catch (error) {
+    const status = error instanceof HttpError && error.code==='EMAIL_SENDER_NOT_CONFIGURED' ? 'not_configured' as const : 'failed' as const
+    return {status,message:'Your account is active, but the confirmation email could not be sent. Sign in to retry or contact the library.',retryable:true}
+  }
+}
+
 async function sendSchoolCode(address: string, code: string, purpose: 'registration' | 'recovery') {
   const subject = `${SYSTEM_SHORT_NAME} ${purpose === 'recovery' ? 'password reset' : 'verification'} code`
   const content = purpose === 'recovery'

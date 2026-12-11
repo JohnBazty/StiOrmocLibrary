@@ -14,6 +14,8 @@ import { promoteYearLevel } from './student-promotion.ts'
 import { sendSchoolEmail } from '../auth/school-email.sender.ts'
 import { SYSTEM_SHORT_NAME } from '../../config/branding.ts'
 import { env } from '../../config/env.js'
+import { readEnrollmentRoster, type RosterFilters } from './roster-query.ts'
+import { COLLEGE_PROGRAMS, SENIOR_HIGH_PROGRAMS, YEAR_LEVELS } from '../auth/account-auth.validation.ts'
 
 type LateEnrollmentResult = { added: number; alreadyListed: number; missingEmail: number; missingEmailStudentIds: string[] }
 type LateEnrollmentReview = LateEnrollmentResult & ReturnType<typeof rosterPreview> & { reviewToken: string }
@@ -208,6 +210,14 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
   }
 
   return {
+    async academicOptions(actor: number) {
+      return run(actor,false,async q => {
+        const [departments] = await q.execute<RowDataPacket[]>(`SELECT DISTINCT department FROM faculty_department_assignments
+          WHERE NULLIF(TRIM(department),'') IS NOT NULL ORDER BY department`)
+        return { programs:[...COLLEGE_PROGRAMS], strands:[...SENIOR_HIGH_PROGRAMS], yearLevels:YEAR_LEVELS,
+          departments:departments.map(row=>String(row.department)), facultyIdPrefix:'OMC' }
+      })
+    },
     async qrSemesters(actor: number) {
       return run(actor,false,async q => {
         const [rows] = await q.execute<RowDataPacket[]>(`SELECT semester_id,academic_year,term_name,${status} AS status
@@ -251,6 +261,7 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
           s.manual_end_at,s.scheduled_end_at,s.started_at,s.ended_at,s.end_kind,${status} AS status,
           (s.started_at IS NOT NULL AND s.ended_at IS NULL AND s.manual_end_at<=clock_timestamp()) AS can_end,
           EXISTS(SELECT 1 FROM enrollment_roster_imports r WHERE r.semester_id=s.semester_id AND r.roster_role='${role}' AND r.complete) AS has_complete,
+          (SELECT COUNT(*)::int FROM (${currentRosterSql.replace('?', 's.semester_id')}) effective) AS effective_roster_count,
           (SELECT COUNT(*) FROM enrollment_semester_members m JOIN accounts a USING(account_id)
             WHERE m.semester_id=s.semester_id AND a.role IN ('Student','Faculty') AND a.account_status='Active') AS active_accounts,
           (SELECT row_to_json(b) FROM (SELECT r.file_name,r.student_count,r.source_date,r.complete${role === 'Student' ? ',r.source_kind' : ''} FROM enrollment_roster_imports r
@@ -442,43 +453,12 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
         return { ended:true }
       })
     },
-    async roster(actor: number, semesterId: unknown, pageValue: unknown, query: unknown, filters?: { program?: unknown; yearLevel?: unknown; accountStatus?: unknown; sort?: unknown }) {
+    async roster(actor: number, semesterId: unknown, pageValue: unknown, query: unknown, filters?: RosterFilters) {
       return run(actor,true,async q => {
         await closeDue(q)
         const term=await semester(q,semesterId)
-        const page=pageValue===undefined?1:id(pageValue), search=text(query).slice(0,100)
-        const program=text(filters?.program).slice(0,150)
-        const yearLevel=text(filters?.yearLevel).slice(0,50)
-        const accountStatus=text(filters?.accountStatus).slice(0,30)
-        const sortKey=text(filters?.sort)
-        const orderBy: Record<string, string> = {
-          id_asc: 'school_id ASC',
-          id_desc: 'school_id DESC',
-          name_asc: 'LOWER(student_name) ASC, school_id ASC',
-          name_desc: 'LOWER(student_name) DESC, school_id ASC',
-          year_asc: 'COALESCE(year_level, \'\') ASC, LOWER(student_name) ASC',
-          year_desc: 'COALESCE(year_level, \'\') DESC, LOWER(student_name) ASC',
-        }
-        const orderSql = orderBy[sortKey] ?? orderBy.id_asc
-        const where: string[] = ["STRPOS(LOWER(CONCAT_WS(' ',school_id,student_name)),LOWER(?))>0"]
-        const params: unknown[] = [term.semester_id,term.semester_id,!term.ended_at,search]
-        if (program) { where.push('LOWER(COALESCE(program,\'\'))=LOWER(?)'); params.push(program) }
-        if (yearLevel) { where.push('LOWER(COALESCE(year_level,\'\'))=LOWER(?)'); params.push(yearLevel) }
-        if (accountStatus === 'Registered') where.push('account_id IS NOT NULL')
-        else if (accountStatus === 'Not registered') where.push('account_id IS NULL')
-        params.push((page-1)*50)
-        const [rows]=await q.execute<RowDataPacket[]>(`WITH roster AS (${currentRosterSql}), students AS (
-          SELECT COALESCE(r.school_id,m.school_id) AS school_id,COALESCE(m.student_name,r.student_name) AS student_name,
-          r.program,r.year_level,m.closed_status,m.closed_auth_version IS NOT NULL AS deactivated_at_end,
-          COALESCE(m.account_id,a.account_id) AS account_id,
-          CASE WHEN a.account_id IS NOT NULL AND r.school_email IS NOT NULL
-            THEN LOWER(u.email) IS DISTINCT FROM LOWER(r.school_email) ELSE FALSE END AS email_mismatch
-          FROM roster r FULL JOIN (SELECT m.* FROM enrollment_semester_members m JOIN accounts member_account USING(account_id) WHERE semester_id=? AND member_account.role='${role}') m USING(school_id)
-          LEFT JOIN accounts a ON a.school_id=r.school_id AND a.role='${role}' AND ?::boolean
-          LEFT JOIN users u ON u.user_id=a.user_id
-        ) SELECT * FROM students WHERE ${where.join(' AND ')}
-          ORDER BY ${orderSql} LIMIT 51 OFFSET ?`,params)
-        return { rows:rows.slice(0,50), more:rows.length>50, page, archived:Boolean(term.ended_at) }
+        const page=pageValue===undefined?1:id(pageValue)
+        return { ...await readEnrollmentRoster(q,role,Number(term.semester_id),page,query,filters), archived:Boolean(term.ended_at) }
       })
     },
     async sendActivationEmails(actor: number, semesterId: unknown, sendEmail = sendSchoolEmail) {
