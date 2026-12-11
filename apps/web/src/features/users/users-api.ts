@@ -3,7 +3,7 @@ import { getCsrfToken } from '../auth/auth-storage'
 export type AccountStatus = 'Active' | 'Deactivated' | 'Archived'
 export type ActiveUser = { id: number; school_id: string; role: string; account_status: AccountStatus; full_name: string; email: string; program: string; year_or_unit: string; clearance_status: string; registration_status?: string | null; enrollment_status?: string | null }
 export type DirectoryUser = ActiveUser | (Omit<ActiveUser, 'id' | 'account_status'> & { id: null; account_status: 'Not registered' | 'Registered (not activated)' })
-export type UserSummary = { active_accounts: number; deactivated_accounts: number; archived_accounts: number; student_accounts: number; faculty_accounts: number; staff_accounts: number; unregistered_students?: number; registered_not_activated_students?: number }
+export type UserSummary = { active_accounts: number; deactivated_accounts: number; archived_accounts: number; student_accounts: number; faculty_accounts: number; staff_accounts: number; unregistered_students?: number; registered_not_activated_students?: number; registration_semester_id?: number | null }
 export type UserFilters = { q: string; role: string; program: string; yearLevel: string; clearance: string; status: string; registrationStatus?: string; sort: string; page: number; limit: number }
 export type Pagination = { page: number; limit: number; total: number; total_pages: number }
 export type ProfileEdit = { first_name: string; last_name: string; program_strand: string; year_grade_level: string }

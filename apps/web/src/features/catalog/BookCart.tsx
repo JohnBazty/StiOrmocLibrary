@@ -129,7 +129,9 @@ export function BookCart() {
             )
           }
           const availableCopies = Array.isArray(book.copies)
-            ? book.copies.filter((copy) => copy.availability === 'Available')
+            ? book.copies
+                .filter((copy) => copy.canBorrow ?? copy.availability === 'Available')
+                .map((copy) => ({ ...copy, condition: copy.conditionLabel ?? copy.condition }))
             : []
           const matchedCopy = item.selectedCopyId
             ? availableCopies.find((copy) => copy.copyId === item.selectedCopyId)

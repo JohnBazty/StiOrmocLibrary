@@ -14,6 +14,7 @@ export const YEAR_GRADE_LEVEL_OPTIONS = [
 
 export type AcademicOptionsResult = {
   programs: string[]
+  strands: string[]
   yearLevels: string[]
   departments: string[]
   loading: boolean
@@ -59,6 +60,7 @@ export function useAcademicOptions(
   extraOptions?: { programs?: string[]; yearLevels?: string[]; departments?: string[] },
 ): AcademicOptionsResult {
   const [programs, setPrograms] = useState<string[]>([])
+  const [strands, setStrands] = useState<string[]>([])
   const [departments, setDepartments] = useState<string[]>([])
   const [yearLevels, setYearLevels] = useState<string[]>([...YEAR_GRADE_LEVEL_OPTIONS])
   const [loading, setLoading] = useState(true)
@@ -73,6 +75,7 @@ export function useAcademicOptions(
         const direct = await fetchBackendAcademicOptions(role, controller.signal).catch(() => null)
         if (!active) return
         if (direct) {
+          setStrands(dedupeOptions(direct.strands ?? []))
           setPrograms(dedupeOptions([...(direct.programs ?? []), ...(direct.strands ?? [])]))
           setDepartments(dedupeOptions(direct.departments ?? direct.programs ?? []))
           if (direct.yearLevels?.length) setYearLevels(dedupeOptions(direct.yearLevels))
@@ -123,6 +126,7 @@ export function useAcademicOptions(
 
   return {
     programs: mergedPrograms,
+    strands,
     departments: mergedDepartments,
     yearLevels: mergedYears,
     loading,

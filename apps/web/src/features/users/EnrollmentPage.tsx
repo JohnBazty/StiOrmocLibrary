@@ -783,6 +783,7 @@ function RosterRecords({
   const unregisteredCount = data?.counts?.unregistered
   const registeredNotActivatedCount = data?.counts?.registeredNotActivated
   const activatedCount = data?.counts?.activated
+  const inconsistentCount = data?.counts?.inconsistent
   const hasFilters = Boolean(query || programFilter || yearFilter || statusFilter)
 
   function clearAllFilters() {
@@ -866,6 +867,12 @@ function RosterRecords({
           <p className="mt-0.5 text-lg font-bold tabular-nums">{countFormat(activatedCount)}</p>
         </div>
       </div>
+
+      {typeof inconsistentCount === 'number' && inconsistentCount > 0 ? (
+        <NoticeBanner tone="warning">
+          {inconsistentCount.toLocaleString('en-PH')} {inconsistentCount === 1 ? 'record has' : 'records have'} cross-role ID or school email conflicts and are excluded from unregistered counts.
+        </NoticeBanner>
+      ) : null}
 
       {emailStatus && (
         <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">

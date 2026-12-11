@@ -98,14 +98,17 @@ export function BookOverview({
   const availableCopies = useMemo<BorrowableCopyOption[]>(
     () =>
       copies
-        .filter((copy) => copy.availability === 'Available')
+        .filter((copy) => copy.canBorrow ?? copy.availability === 'Available')
         .map((copy) => ({
           copyId: copy.copyId,
           accessionNumber: copy.accessionNumber,
           barcode: copy.barcode,
-          condition: copy.condition,
+          condition: copy.conditionLabel ?? copy.condition,
+          conditionLabel: copy.conditionLabel ?? copy.condition,
           shelf: copy.shelf,
           deweyCode: copy.deweyCode ?? null,
+          availability: copy.availability,
+          canBorrow: copy.canBorrow ?? copy.availability === 'Available',
         })),
     [copies],
   )
@@ -436,10 +439,13 @@ export function BookOverview({
                               </thead>
                               <tbody className="divide-y divide-[var(--sl-border)]">
                                 {pagedCopies.map((copy, copyIndex) => {
-                                  const isAvailable = copy.availability === 'Available'
+                                  const isAvailable = copy.canBorrow ?? copy.availability === 'Available'
                                   const isSelected = canChooseCopy && isAvailable && copy.copyId === selectedCopy?.copyId
                                   const borrowerLabel = isAvailable
-                                    ? formatBorrowerCopyLabel(copy, availableCopies)
+                                    ? formatBorrowerCopyLabel(
+                                        { ...copy, condition: copy.conditionLabel ?? copy.condition },
+                                        availableCopies,
+                                      )
                                     : null
                                   return (
                                     <tr

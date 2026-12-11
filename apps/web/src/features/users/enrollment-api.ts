@@ -20,6 +20,7 @@ export type RosterCounts = {
   unregistered?: number
   registeredNotActivated?: number
   activated?: number
+  inconsistent?: number
 }
 export type RosterFilterOptions = {
   programs?: string[]

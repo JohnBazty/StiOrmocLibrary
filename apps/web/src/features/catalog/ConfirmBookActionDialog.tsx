@@ -8,13 +8,17 @@ export type BorrowableCopyOption = {
   accessionNumber: string
   barcode: string
   condition: string
+  conditionLabel?: string | null
   shelf: string
   deweyCode?: string | null
   availability?: string
+  canBorrow?: boolean
 }
 
 function onlyAvailableCopies(copies: BorrowableCopyOption[]): BorrowableCopyOption[] {
-  return copies.filter((copy) => copy.availability === undefined || copy.availability === 'Available')
+  return copies.filter(
+    (copy) => (copy.canBorrow !== undefined ? copy.canBorrow : copy.availability === undefined || copy.availability === 'Available'),
+  )
 }
 
 export function ConfirmBookActionDialog({
@@ -57,15 +61,17 @@ export function ConfirmBookActionDialog({
       .then((overview) => {
         if (controller.signal.aborted) return
         const available = (overview.copies ?? [])
-          .filter((copy) => copy.availability === 'Available')
+          .filter((copy) => copy.canBorrow ?? copy.availability === 'Available')
           .map((copy) => ({
             copyId: copy.copyId,
             accessionNumber: copy.accessionNumber,
             barcode: copy.barcode,
-            condition: copy.condition,
+            condition: copy.conditionLabel ?? copy.condition,
+            conditionLabel: copy.conditionLabel ?? copy.condition,
             shelf: copy.shelf,
             deweyCode: copy.deweyCode ?? null,
             availability: copy.availability,
+            canBorrow: copy.canBorrow ?? copy.availability === 'Available',
           }))
         setLoadedCopies(available)
       })
