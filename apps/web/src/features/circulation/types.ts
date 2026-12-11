@@ -24,6 +24,7 @@ export type BorrowingHistoryData = {
   items: Array<RenewalHistoryFields & {
     transactionId: number; titleId: number | null; title: string; author: string; coverImagePath: string | null; accessionNumber: string | null; barcode: string | null
     borrowDate: string | null; dueDate: string | null; returnDate: string | null; status: BorrowStatus; lostReportStatus: string | null
+    fineBreakdown?: unknown
     caseSummary?: { caseId: number; caseType: 'Damage' | 'Long Overdue'; status: string; openedAt: string; instruction: string } | null
   }>
   pagination: { page: number; limit: number; total: number; totalPages: number }
@@ -49,7 +50,7 @@ export type CirculationMonitorData = {
   items: Array<RenewalHistoryFields & {
     transactionId: number; reservationId?:number|null; userName: string; schoolId: string; role: string; title: string
     accessionNumber: string | null; barcode: string; requestedAt: string; borrowDate: string | null; dueDate: string | null
-    returnDate: string | null; status: BorrowStatus
+    returnDate: string | null; status: BorrowStatus; fineBreakdown?: unknown
   }>
   requests?: Array<{requestKind?:'Reservation'|'CartHandover';reservationStatus?:string;reservationId:number;userName:string;schoolId:string;role:string;title:string;barcode:string;accessionNumber:string|null;requestedAt:string;pickupDeadline:string|null}>
   pagination: { page: number; limit: number; total: number; totalPages: number }

@@ -31,6 +31,8 @@ import type { FineFilterOptions, FineFilters, FineList, FineObligation, FineRece
 import { UrgentCases } from './UrgentCases'
 import { ViolationsRecords } from './ViolationsRecords'
 import { RefreshButton } from '../../components/RefreshButton'
+import { OverdueFineBreakdownCard } from './OverdueFineBreakdownCard'
+import { normalizeFineBreakdown } from './fine-breakdown-types'
 
 type FinesTab = 'fines' | 'urgent' | 'violations'
 
@@ -73,6 +75,7 @@ export function AdminFinesPage() {
   const [payGcashRef, setPayGcashRef] = useState('')
   const [payGcashStatus, setPayGcashStatus] = useState<GcashReferenceStatus>('idle')
   const [voiding, setVoiding] = useState<FineObligation | null>(null)
+  const [breakdownItem, setBreakdownItem] = useState<FineObligation | null>(null)
   const [receipt, setReceipt] = useState<FineReceipt | null>(null)
   const [reversingReceipt, setReversingReceipt] = useState(false)
   const [reversalReason, setReversalReason] = useState('')
@@ -621,6 +624,11 @@ export function AdminFinesPage() {
                                 View violation
                               </Button>
                             ) : null}
+                            {normalizeFineBreakdown(item.fineBreakdown) ? (
+                              <Button size="sm" variant="secondary" onClick={() => setBreakdownItem(item)}>
+                                View breakdown
+                              </Button>
+                            ) : null}
                             {item.fineId && item.status !== 'Accruing' && !['Paid', 'Waived', 'Voided'].includes(item.status) ? (
                               <Button
                                 size="sm"
@@ -925,6 +933,26 @@ export function AdminFinesPage() {
               </div>
             )}
           </div>
+        </LumoDialog>
+      ) : null}
+
+      {breakdownItem ? (
+        <LumoDialog
+          eyebrow="Overdue fine details"
+          title={breakdownItem.title}
+          size="md"
+          onClose={() => setBreakdownItem(null)}
+          footer={<Button onClick={() => setBreakdownItem(null)}>Close</Button>}
+        >
+          <p className="mb-3 text-xs text-[var(--sl-text-secondary)]">
+            {breakdownItem.userName} ({breakdownItem.schoolId}) · {breakdownItem.status}
+          </p>
+          <OverdueFineBreakdownCard
+            breakdown={normalizeFineBreakdown(breakdownItem.fineBreakdown)}
+            mode="finalized"
+            dueAt={breakdownItem.dueDate ?? null}
+            evaluatedAt={breakdownItem.returnedAt ?? breakdownItem.occurredAt}
+          />
         </LumoDialog>
       ) : null}
     </>
