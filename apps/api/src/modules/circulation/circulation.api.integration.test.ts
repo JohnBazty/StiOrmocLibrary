@@ -56,6 +56,21 @@ test('Student token cannot call staff renewal and the renewal service is not inv
   assert.equal(staffRenewalCalls, 0)
 })
 
+test('the administrative return route requires review for a charge and forwards the review token', async () => {
+  const service = { returnBook: async (_account: number, _id: string, options?: { reviewedFineToken?: string | null }) => {
+    if (options?.reviewedFineToken === null) throw new HttpError(409, 'DESK_RETURN_FINE_CHANGED', 'Review the fine before returning this loan.')
+    return { review: options?.reviewedFineToken }
+  } }
+  const app = express(); app.use(express.json())
+  app.use((_request, response, next) => { response.locals.authenticatedUser = { accountId: 3, role: 'Librarian' }; next() })
+  app.use('/api/v1/admin', requireJwtRoles('Librarian', 'Staff'), createAdminCirculationRouter(createCirculationController(service as never)))
+  withHttpErrorHandler(app)
+  const path = '/api/v1/admin/borrowing/31/return'
+  assert.equal((await request(app).put(path)).body.code, 'DESK_RETURN_FINE_CHANGED')
+  const accepted = await request(app).put(path).send({ fineReviewToken: 'a'.repeat(64) })
+  assert.equal(accepted.body.data.review, 'a'.repeat(64))
+})
+
 test('borrower renewal submits are rate limited per account, not per shared campus IP', async () => {
   let calls = 0
   const service = { submitRenewal: async () => { calls += 1; return { status: 'Rejected', decisionSummary: 'Blocked.' } } }

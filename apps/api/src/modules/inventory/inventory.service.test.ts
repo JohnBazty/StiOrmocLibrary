@@ -22,7 +22,7 @@ function fakeDatabase(scenario: Scenario = {}) {
     async beginTransaction() {}, async commit() { state.committed += 1 }, async rollback() { state.rolledBack += 1 }, release() {},
     async execute(sql: string, parameters: unknown[] = []) {
       if (sql.includes('FROM library_profile_settings')) { state.lockOrder.push('circulation'); return [[{ settings_id: 1 }]] }
-      if (sql.includes("pc.availability_status='Available'")) { state.lockOrder.push('allocate'); return [[]] } // no spare copy
+      if (/pc\.availability_status\s*=\s*'Available'/.test(sql)) { state.lockOrder.push('allocate'); return [[]] } // no spare copy
       if (sql.includes('INSERT INTO notifications')) { state.notifications.push(parameters); return [{ affectedRows: 1 }] }
       if (sql.includes('FROM physical_copies pc')) { state.lockOrder.push('copy'); return [[copy]] }
       if (sql.includes('UPDATE borrow_transactions')) { state.claimCancels.push(parameters); return [{ affectedRows: 0 }] }

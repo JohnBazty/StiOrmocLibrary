@@ -79,7 +79,11 @@ export function createCirculationController(service: Service = circulationServic
         data: await service.fulfillClaim(authenticatedActor(response), request.body),
       })
     }),
-    returnBook: asyncController(async (request, response) => { response.json({ success: true, message: 'Return completed successfully.', data: await service.returnBook(authenticatedAccount(response), request.params.transactionId) }) }),
+    returnBook: asyncController(async (request, response) => {
+      const token = request.body?.fineReviewToken
+      const data = await service.returnBook(authenticatedAccount(response), request.params.transactionId, { reviewedFineToken: typeof token === 'string' ? token : null })
+      response.json({ success: true, message: 'Return completed successfully.', data })
+    }),
     calculatePenalty: asyncController(async (request, response) => { response.json({ success: true, data: await service.calculatePenalty(request.params.transactionId) }) }),
     notifications: asyncController(async (request, response) => { response.json({ success: true, data: await service.adminNotifications(request.query.limit) }) }),
   }

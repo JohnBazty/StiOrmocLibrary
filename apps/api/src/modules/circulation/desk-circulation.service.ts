@@ -9,6 +9,7 @@ import type { Pool,PoolConnection,RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
 import { env } from '../../config/env.js'
 import { HttpError } from '../../core/http-error.ts'
+import { evaluateLoanFine, loanFineReviewToken } from '../fines/loan-fine-breakdown.ts'
 import { validateAttendanceCredential } from '../attendance/attendance-credential.service.ts'
 import { createCirculationService } from './circulation.service.ts'
 import { openDamageCaseAtReturn } from './circulation-case.service.ts'
@@ -31,6 +32,7 @@ export function deskRequestDigest(operation:string,input:Record<string,unknown>)
  const fields=[operation,input.payload??null,input.barcode,input.expectedId??null,input.reservationId??null,input.transactionId??null,input.expectedCopyId??null,input.kind??null,input.condition??null,input.assessmentNote??null]
  if(input.conditionDetailId!==undefined)fields.push('ConditionDetailId',input.conditionDetailId)
  if(input.schoolId!==undefined)fields.push('School ID',String(input.schoolId).trim().toUpperCase())
+ if(operation==='Return'&&input.fineReviewToken!==undefined)fields.push('Fine review',input.fineReviewToken)
  return createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 }
 export function conditionAssessment(v:Record<string,unknown>){
@@ -44,10 +46,10 @@ export function conditionAssessment(v:Record<string,unknown>){
  if(condition&&['Damaged','Lost'].includes(condition)&&!note)throw problem('DESK_ASSESSMENT_REQUIRED','Describe the condition for staff assessment.')
  return {condition,note:note||null,...(conditionDetailId!==null?{conditionDetailId}:{})}
 }
-async function copy(q:PoolConnection,barcode:string){
- const [rows]=await q.execute<RowDataPacket[]>(`SELECT pc.*,t.title,t.record_type,t.lifecycle_status AS title_status,t.max_borrowable_copies,m.material_type FROM physical_copies pc JOIN titles t ON t.title_id=pc.title_id LEFT JOIN materials m ON m.material_id=pc.material_id WHERE pc.barcode=? LIMIT 1 FOR UPDATE OF pc,t`,[barcode])
+async function copy(q:PoolConnection,barcode:string,lock=true){
+ const [rows]=await q.execute<RowDataPacket[]>(`SELECT pc.*,t.title,t.record_type,t.lifecycle_status AS title_status,t.max_borrowable_copies,m.material_type FROM physical_copies pc JOIN titles t ON t.title_id=pc.title_id LEFT JOIN materials m ON m.material_id=pc.material_id WHERE pc.barcode=? LIMIT 1${lock?' FOR UPDATE OF pc,t':''}`,[barcode])
  if(!rows[0]){
-  const [research]=await q.execute<RowDataPacket[]>(`SELECT ri.research_inventory_id,ri.title_id,NULL::bigint AS physical_copy_id,NULL::bigint AS material_id,ri.barcode,ri.accession_number,ri.lifecycle_status,INITCAP(ri.availability_status) AS availability_status,CASE ri.condition_state WHEN 'good' THEN 'Good' WHEN 'fair' THEN 'Worn' WHEN 'for_repair' THEN 'Damaged' WHEN 'damaged' THEN 'Damaged' ELSE 'Lost' END AS condition_status,t.title,t.record_type,t.lifecycle_status AS title_status,'Thesis/Manuscript' AS material_type FROM research_inventory ri JOIN titles t ON t.title_id=ri.title_id WHERE ri.barcode=? LIMIT 1 FOR UPDATE OF ri,t`,[barcode])
+  const [research]=await q.execute<RowDataPacket[]>(`SELECT ri.research_inventory_id,ri.title_id,NULL::bigint AS physical_copy_id,NULL::bigint AS material_id,ri.barcode,ri.accession_number,ri.lifecycle_status,INITCAP(ri.availability_status) AS availability_status,CASE ri.condition_state WHEN 'good' THEN 'Good' WHEN 'fair' THEN 'Worn' WHEN 'for_repair' THEN 'Damaged' WHEN 'damaged' THEN 'Damaged' ELSE 'Lost' END AS condition_status,t.title,t.record_type,t.lifecycle_status AS title_status,'Thesis/Manuscript' AS material_type FROM research_inventory ri JOIN titles t ON t.title_id=ri.title_id WHERE ri.barcode=? LIMIT 1${lock?' FOR UPDATE OF ri,t':''}`,[barcode])
   if(research[0])return research[0]
   throw problem('DESK_COPY_NOT_FOUND','No physical copy matches this barcode.')
  }
@@ -134,10 +136,19 @@ export async function flagUnreturnedInLibrary(q:Pick<PoolConnection,'execute'>,n
  return {flagged:result.rows?.length??0}
 }
 export function createDeskCirculationService(database:Pool=db,clock=()=>new Date()){
- async function transaction<T>(actor:DeskActor,work:(q:PoolConnection)=>Promise<T>){
-
+ async function transaction<T>(actor:DeskActor,work:(q:PoolConnection)=>Promise<T>,readOnly=false){
   if(!['Librarian','Staff'].includes(actor.role))throw new HttpError(403,'DESK_FORBIDDEN','Only library desk personnel can scan borrowing and returns.')
-  const q=await database.getConnection();try{await q.beginTransaction();await q.execute('SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE');const [actors]=await q.execute<RowDataPacket[]>('SELECT account_id FROM accounts WHERE account_id=? AND role=? AND account_status=\'Active\' FOR UPDATE',[actor.accountId,actor.role]);if(!actors.length)throw new HttpError(403,'DESK_ACTOR_INACTIVE','Your desk account is not active.');const result=await work(q);await q.commit();return result}catch(e){await q.rollback();throw e}finally{q.release()}
+  const q=await database.getConnection()
+  try {
+   await q.beginTransaction()
+   if(readOnly)await q.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+   else await q.execute('SELECT settings_id FROM library_profile_settings WHERE settings_id=1 FOR UPDATE')
+   const [actors]=await q.execute<RowDataPacket[]>(`SELECT account_id FROM accounts WHERE account_id=? AND role=? AND account_status='Active'${readOnly?'':' FOR UPDATE'}`,[actor.accountId,actor.role])
+   if(!actors.length)throw new HttpError(403,'DESK_ACTOR_INACTIVE','Your desk account is not active.')
+   const result=await work(q)
+   await q.commit()
+   return result
+  }catch(e){await q.rollback();throw e}finally{q.release()}
  }
  async function receipt(q:PoolConnection,actor:DeskActor,input:Record<string,unknown>,operation:string,run:()=>Promise<any>){
   const key=confirmationKey(input.requestId),digest=deskRequestDigest(operation,input)
@@ -145,11 +156,14 @@ export function createDeskCirculationService(database:Pool=db,clock=()=>new Date
   if(rows[0]){if(Number(rows[0].actor_account_id)!==actor.accountId||rows[0].payload_digest!==digest||rows[0].operation!==operation)throw new HttpError(409,'DESK_REQUEST_REUSED','This confirmation ID belongs to a different transaction.');return {...rows[0].result,replayed:true}}
   const result=await run();await q.execute('INSERT INTO circulation_scan_receipts(request_id,actor_account_id,operation,payload_digest,result) VALUES (?,?,?,?,?::jsonb)',[key,actor.accountId,operation,digest,JSON.stringify(result)]);return result
  }
- async function activeAssignment(q:PoolConnection,c:RowDataPacket){
-  const [uses]=await q.execute<RowDataPacket[]>(`SELECT iu.*,u.full_name,u.school_id FROM in_library_uses iu JOIN users u ON u.user_id=iu.user_id WHERE (iu.physical_copy_id=? OR iu.research_inventory_id=?) AND iu.ended_at IS NULL FOR UPDATE OF iu`,[c.physical_copy_id,c.research_inventory_id??null])
+ async function activeAssignment(q:PoolConnection,c:RowDataPacket,lock=true){
+  const [uses]=await q.execute<RowDataPacket[]>(`SELECT iu.*,u.full_name,u.school_id FROM in_library_uses iu JOIN users u ON u.user_id=iu.user_id WHERE (iu.physical_copy_id=? OR iu.research_inventory_id=?) AND iu.ended_at IS NULL${lock?' FOR UPDATE OF iu':''}`,[c.physical_copy_id,c.research_inventory_id??null])
   if(uses[0])return {kind:'InLibrary',id:Number(uses[0].use_id),row:uses[0]}
-  const [loans]=await q.execute<RowDataPacket[]>(`SELECT bt.*,u.full_name,u.school_id,to_char(bt.due_at,'YYYY-MM-DD"T"HH24:MI:SS')||'+08:00' AS due_iso FROM borrow_transactions bt JOIN users u ON u.user_id=bt.user_id WHERE (bt.physical_copy_id=? OR bt.material_id=?) AND bt.transaction_status IN ('Borrowed','Overdue') AND bt.lost_confirmed_at IS NULL FOR UPDATE OF bt`,[c.physical_copy_id,c.material_id])
-  if(!loans[0])throw problem('DESK_NO_ACTIVE_ASSIGNMENT','This copy has no active loan or in-library assignment to return.')
+  const [loans]=await q.execute<RowDataPacket[]>(`SELECT bt.*,u.full_name,u.school_id,u.user_role,(bt.due_at AT TIME ZONE 'Asia/Manila') AS due_iso FROM borrow_transactions bt JOIN users u ON u.user_id=bt.user_id WHERE (bt.physical_copy_id=? OR (bt.physical_copy_id IS NULL AND bt.material_id=?)) AND bt.transaction_status IN ('Borrowed','Overdue') AND bt.lost_confirmed_at IS NULL${lock?' FOR UPDATE OF bt':''}`,[c.physical_copy_id,c.material_id])
+  if(!loans[0]){
+   if(lock)throw new HttpError(409,'DESK_RETURN_STALE','This copy assignment changed. Scan it again before returning.')
+   throw problem('DESK_NO_ACTIVE_ASSIGNMENT','This copy has no active loan or in-library assignment to return.')
+  }
   return {kind:'TakeHome',id:Number(loans[0].transaction_id),row:loans[0]}
  }
  async function borrowerDetails(q:PoolConnection,userId:number,mode:UseMode) {
@@ -204,9 +218,22 @@ export function createDeskCirculationService(database:Pool=db,clock=()=>new Date
   async checkout(actor:DeskActor,body:unknown){const input=object(body),mode=scanMode(input.mode),barcode=scanBarcode(input.barcode);input.barcode=barcode;return transaction(actor,q=>receipt(q,actor,input,mode,async()=>{const now=clock(),qr=await identity(q,input,mode,true),e=await borrowerEligibility(q,qr.userId,now,mode);requireEligible(e);const c=await copy(q,barcode),blockers=await copyBlockers(q,c,qr.userId,mode,Number(e.policy.borrowing_policy_version_id),now);await verifySelectedRequest(q,input,qr.userId,c,mode);if(blockers.length)throw problem('DESK_COPY_BLOCKED',blockers.join(' '));if(mode==='TakeHome'){const result=await createCirculationService(transactionPool(q),clock).confirmCheckout(actor.accountId,{barcode,userId:qr.userId,reservationId:input.reservationId});return {...result,mode,enrollment:e.enrollment}}
    return {...await startInLibraryUse(q,{userId:qr.userId,role:'role' in qr?qr.role:null,actorAccountId:actor.accountId,attendanceLogId:e.visit!.log_id,copy:c,handBackBy:e.state.cutoffAt,now}),mode,enrollment:e.enrollment}
   }))},
-  async returnPreview(actor:DeskActor,body:unknown){const barcode=scanBarcode(object(body).barcode);return transaction(actor,async q=>{const c=await copy(q,barcode),a=await activeAssignment(q,c);return {kind:a.kind,id:a.id,title:c.title,barcode:c.barcode,condition:c.condition_status,borrower:{name:a.row.full_name,schoolId:a.row.school_id},dueAt:a.row.due_iso??a.row.hand_back_by,status:a.row.status??a.row.transaction_status}})},
+  async returnPreview(actor:DeskActor,body:unknown){
+   const barcode=scanBarcode(object(body).barcode)
+   return transaction(actor,async q=>{
+    const now=clock()
+    await requireReturnWindow(q,now)
+    const c=await copy(q,barcode,false), a=await activeAssignment(q,c,false)
+    const dueAt=a.row.due_iso??a.row.hand_back_by??null
+    const fine=a.kind==='TakeHome'?await evaluateLoanFine(q,dueAt,a.row.user_role,now,'estimated'):null
+    const finePreview=fine?.breakdown??null
+    return {kind:a.kind,id:a.id,title:c.title,barcode:c.barcode,condition:c.condition_status,borrower:{name:a.row.full_name,schoolId:a.row.school_id},
+     dueAt,status:a.row.status??a.row.transaction_status,isOverdue:dueAt!=null&&localTimestamp(dueAt)<now.getTime(),
+     proposedReturnAt:now.toISOString(),previewGeneratedAt:now.toISOString(),finePreview,fineReviewToken:loanFineReviewToken(a.id,finePreview)}
+   },true)
+  },
   async returnCopy(actor:DeskActor,body:unknown){const input=object(body);input.barcode=scanBarcode(input.barcode);const assessment=conditionAssessment(input);return transaction(actor,q=>receipt(q,actor,input,'Return',async()=>{await requireReturnWindow(q,clock());let dbCondition=assessment.condition==='Worn'?'Fair':assessment.condition;let displayCondition=assessment.condition;let resolvedDetailId:number|null=null;if(assessment.conditionDetailId){const [condRows]=await q.execute<RowDataPacket[]>('SELECT condition_id,name,behaves_as,is_base,is_active FROM copy_conditions WHERE condition_id=? LIMIT 1',[assessment.conditionDetailId]);const cond=condRows[0];if(!cond||!cond.is_active)throw problem('DESK_CONDITION_INVALID','The selected condition is no longer active.');dbCondition=String(cond.behaves_as);displayCondition=String(cond.name);resolvedDetailId=cond.is_base?null:Number(cond.condition_id);if(dbCondition==='Damaged'&&!assessment.note)throw problem('DESK_ASSESSMENT_REQUIRED','Describe the condition for staff assessment.')}const c=await copy(q,String(input.barcode)),a=await activeAssignment(q,c);if(input.kind!==a.kind||Number(input.expectedId)!==a.id)throw new HttpError(409,'DESK_RETURN_STALE','This copy assignment changed. Scan it again before returning.');if(dbCondition==='Lost')throw problem('DESK_LOST_INCIDENT','A missing copy cannot be handed back. Use Report lost in the existing incident workflow.');const conditionBefore=c.condition_status==null?null:String(c.condition_status);const unusable=dbCondition==='Damaged'||dbCondition==='For Repair';if(dbCondition){c.condition_status=dbCondition;if(resolvedDetailId!==null)await q.execute('UPDATE physical_copies SET condition_status=?,condition_detail_id=? WHERE physical_copy_id=?',[dbCondition,resolvedDetailId,c.physical_copy_id]);else await q.execute('UPDATE physical_copies SET condition_status=? WHERE physical_copy_id=?',[dbCondition,c.physical_copy_id])}let result:Record<string,unknown>;
-   if(a.kind==='TakeHome')result=await createCirculationService(transactionPool(q),clock).returnBook(actor.accountId,a.id,{condition:dbCondition})
+   if(a.kind==='TakeHome')result=await createCirculationService(transactionPool(q),clock).returnBook(actor.accountId,a.id,{condition:dbCondition,reviewedFineToken:typeof input.fineReviewToken==='string'?input.fineReviewToken:null})
    else {await q.execute("UPDATE in_library_uses SET status='Returned',ended_at=?,condition_in=?,assessment_note=?,returned_by_account_id=?,updated_at=NOW() WHERE use_id=?",[clock(),displayCondition??c.condition_status,assessment.note,actor.accountId,a.id]);await q.execute("UPDATE physical_copies SET availability_status='Available',row_version=row_version+1,updated_at=NOW() WHERE physical_copy_id=?",[c.physical_copy_id]);await q.execute("UPDATE materials SET availability_status='Available',updated_at=NOW() WHERE material_id=?",[c.material_id]);result={useId:a.id,status:'Returned',...(c.research_inventory_id?{}:await prepareReturnedCopy(q,c as any,clock()))}}
    if(dbCondition){await q.execute("UPDATE physical_copies SET condition_status=?,availability_status=CASE WHEN ? IN ('Damaged','For Repair') THEN 'Unavailable' ELSE availability_status END,updated_at=NOW() WHERE physical_copy_id=?",[dbCondition,dbCondition,c.physical_copy_id]);if(unusable)await q.execute("UPDATE materials SET availability_status='Unavailable',updated_at=NOW() WHERE material_id=?",[c.material_id]);await q.execute("INSERT INTO admin_notifications(event_type,actor_user_id,message_title,message_body) VALUES ('return_condition_assessment',?,'Returned copy assessment',?)",[a.row.user_id,`${c.barcode}: ${displayCondition}. ${assessment.note??''}`])}
    if(c.research_inventory_id){const finalCondition=dbCondition??c.condition_status;await q.execute('UPDATE research_inventory SET availability_status=?,condition_state=?,row_version=row_version+1,updated_at=NOW() WHERE research_inventory_id=?',[['Damaged','For Repair','Lost'].includes(finalCondition)?'unavailable':'available',finalCondition==='Damaged'?'damaged':finalCondition==='For Repair'?'for_repair':finalCondition==='Lost'?'lost':finalCondition==='Fair'||finalCondition==='Worn'?'fair':'good',c.research_inventory_id])}
