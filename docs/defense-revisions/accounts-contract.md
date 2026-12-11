@@ -47,10 +47,48 @@ Academic options will reuse maintained definitions. School email must satisfy th
 ## Progress and evidence
 
 - Initial discovery complete; frontend contract read at `origin/revision/frontend`.
-- Revisions 2–8: IMPLEMENTED — INTEGRATION PENDING is not yet earned; implementation is in progress.
-- No behavior changes or test claims in this initial contract.
+- Revisions 2–7: implementation in progress, focused checks passing (58 tests, API typecheck). Activation confirmation remains in progress; terms text is pending owner response.
 - `revisionss-2.pdf` has not yet been found in the repository or Downloads; mission requirements and the owner's addendum are available. Searching other likely supplied locations remains pending.
 
 ## Change log
 
 - 2026-12-11: Published initial contract, actual base, ownership, owner decisions, verification gates and proposed migration reservation.
+- 2026-12-11: Added effective roster SQL, Admin-only summary counts, registration filters, academic options, required email and Faculty normalization. Focused PostgreSQL and unit suite: 58 passed. Full-suite default concurrency exhausted local resources; interrupted and will rerun with bounded concurrency.
+
+## Integration contract — milestone 1
+
+### Roster and summary
+
+`GET /api/v1/admin/{enrollment|faculty-enrollment}/semesters/:id/roster` retains the existing envelope and adds:
+
+```json
+{"rows":[],"more":false,"page":1,"pageSize":50,"totalPages":0,"totalImported":0,"filteredTotal":0,"archived":false,"counts":{"totalImported":0,"filteredTotal":0,"unregistered":0,"registeredNotActivated":0,"activated":0,"inconsistent":0},"filterOptions":{"programs":[],"yearLevels":[],"departments":[]}}
+```
+
+- `totalImported`: unique effective identities after the last complete replacement plus later additions, selected semester and role only. Latest file size is unrelated.
+- `filteredTotal`: all matches before the fixed 50-row page. Empty pages retain totals. Summary lifecycle counts and filter options refer to the entire effective roster, independent of filters.
+- `registration_status=not_registered|registered_not_activated|activated`; omit for all. Invalid status: `422 ROSTER_FILTER_INVALID`.
+- `account_status=Registered|Not registered|Active|Deactivated|Archived`; Registered retains account-linked meaning. `department` aliases Faculty `program`. Existing search, year and sort remain; ties include school ID.
+- Each row includes `school_email`, `account_status`, `registration_status`, `enrollment_status`, and historical closure details.
+- `activated` means an existing same-role account, including subsequently deactivated or archived accounts. `registered_not_activated` means an unexpired matching roster signup challenge or an existing legacy PendingEmail/PendingApproval request. It is an unfinished registration, not an inactive account. Expired OTP attempts alone do not prove registration.
+- Cross-role ID or email ownership conflicts without a matching account yield `registration_status:null` and increment `counts.inconsistent`; they are never silently called unregistered.
+- Overview `GET /api/v1/admin/{enrollment|faculty-enrollment}` adds `effective_roster_count` per semester. No `/semesters` list endpoint was introduced.
+- `GET /api/v1/admin/users/summary` adds numeric `unregistered_students`, `registered_not_activated_students`, and `registration_semester_id`; no semester returns zero counts. Use current active semester, otherwise newest draft with a Student roster. Admin/Librarian (`accounts.manage`) only, private/no-store.
+- `GET /api/v1/admin/users/directory?registration_status=...` supports the same lifecycle values. Pending/unregistered entries come from that semester's Student roster; existing accounts remain in the normal directory. Existing `status=Not registered` stays supported.
+- Frontend should refresh summary on page load/refocus and after roster/activation changes; derive the in-app alert from the count and open the filtered roster. No notification job or email reminder was added.
+
+### Academic options and enrollment validation
+
+`GET /api/v1/admin/{enrollment|faculty-enrollment}/academic-options` returns:
+
+```json
+{"programs":["Bachelor of Science in Information Technology","Bachelor of Science in Tourism Management","Bachelor of Science in Hospitality Management"],"strands":["STEM","ABM","HUMSS","General Academic","IT in Mobile App and Web Development","Computer and Communications Technology","Tourism Operations","Culinary Arts"],"yearLevels":["Grade 11","Grade 12","1st Year","2nd Year","3rd Year","4th Year"],"departments":[],"facultyIdPrefix":"OMC"}
+```
+
+- Student options reuse existing registration definitions; BSIT/BSTM/BSHM abbreviations remain accepted without rewriting stored program text. Existing registrar level recognition remains.
+- Faculty departments come from existing maintained assignments. No authoritative closed department list exists; department validation retains required text/length checks rather than inventing a prohibited-values policy.
+- Unsupported programs/levels require row correction; historical records are not rewritten or deleted. College programs require college years and strands require Grade 11/12, matching existing registration rules.
+- Both roles require an existing-policy valid Ormoc school email. Preview flags row errors; corrections revalidate; final import reparses and rejects invalid remaining rows before writes. Manual late enrollment uses the same validation.
+- No Sex requirement exists in current backend. Legacy Sex/Gender columns remain ignored; no database field is dropped or cleared.
+- Faculty numeric text `00123` becomes `OMC00123`; `omc00123` becomes `OMC00123`; full legacy alphanumeric IDs remain accepted for compatibility. Repeated OMC prefixes, embedded whitespace, separators and unsupported characters fail. Spreadsheet numeric cells still require correction to text because lost leading zeroes cannot be recovered.
+- Login/recovery first preserve exact IDs and support the numeric Faculty alias. Auto activation checks Student and Faculty roster candidates and rejects ambiguous matches. No existing IDs are rewritten.

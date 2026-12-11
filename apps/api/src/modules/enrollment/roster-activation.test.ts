@@ -76,7 +76,7 @@ test('rosterRegistration.begin surfaces email send errors instead of hiding them
 })
 
 test('enrollment-parser accepts Faculty Department / Dept column headers', async () => {
-  const csv = Buffer.from('Faculty ID,Full Name,Faculty Department,School Email\nFAC-101,Maria Santos,Computer Studies,maria.santos@ormoc.sti.edu.ph\n')
+  const csv = Buffer.from('Faculty ID,Full Name,Faculty Department,School Email\nOMC00101,Synthetic Faculty,Computer Studies,faculty-fixture@ormoc.sti.edu.ph\n')
   const parsed = await parseEnrollmentFile(
     { buffer: csv, originalname: 'faculty.csv' },
     { listedEnrolled: true, academicYear: '2026-2027', termName: '1st Semester', role: 'Faculty' },

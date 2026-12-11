@@ -7,16 +7,36 @@ const ROLES = new Set<JwtRole>(['Admin', 'Librarian', 'Student', 'Faculty', 'Sta
 import { isNumericStudentId, isOrmocSchoolEmail } from './auth.validation.js'
 
 const SCHOOL_ID_PATTERN = /^[A-Z0-9][A-Z0-9._-]{2,49}$/
-const COLLEGE_PROGRAMS = new Set([
+export const COLLEGE_PROGRAMS = new Set([
   'Bachelor of Science in Information Technology',
   'Bachelor of Science in Tourism Management',
   'Bachelor of Science in Hospitality Management',
 ])
-const SENIOR_HIGH_PROGRAMS = new Set([
+export const SENIOR_HIGH_PROGRAMS = new Set([
   'STEM', 'ABM', 'HUMSS', 'General Academic',
   'IT in Mobile App and Web Development', 'Computer and Communications Technology',
   'Tourism Operations', 'Culinary Arts',
 ])
+export const YEAR_LEVELS = ['Grade 11', 'Grade 12', '1st Year', '2nd Year', '3rd Year', '4th Year']
+const PROGRAM_ABBREVIATIONS: Record<string,string> = {
+  BSIT:'Bachelor of Science in Information Technology', BSTM:'Bachelor of Science in Tourism Management',
+  BSHM:'Bachelor of Science in Hospitality Management',
+}
+
+export function academicErrors(program: string, year: string) {
+  const canonical = PROGRAM_ABBREVIATIONS[program.toUpperCase()] ?? program
+  if (!COLLEGE_PROGRAMS.has(canonical) && !SENIOR_HIGH_PROGRAMS.has(canonical)) return ['Select an offered Ormoc program or strand.']
+  if (!YEAR_LEVELS.includes(year)) return ['Select a valid year or grade level.']
+  if (year.startsWith('Grade') !== SENIOR_HIGH_PROGRAMS.has(canonical)) return ['Select a program or strand that matches the year or grade level.']
+  return []
+}
+
+export function normalizeFacultyId(value: unknown) {
+  const id = normalizeSchoolId(value)
+  if (/^\d{1,47}$/.test(id)) return `OMC${id}`
+  // Complete legacy alphanumeric IDs remain usable; new numeric input gains exactly one prefix.
+  return /^OMC(?!OMC)[A-Z0-9]{1,47}$/.test(id) ? id : ''
+}
 
 function cleanText(value: unknown) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
@@ -67,7 +87,7 @@ export function validateAccountRegistration(body: unknown, officialSchoolDetails
     if (!programStrand) errors.program_strand = 'Program or strand is required.'
     else if (programStrand.length>150 || (!officialSchoolDetails && !(COLLEGE_PROGRAMS.has(programStrand) || SENIOR_HIGH_PROGRAMS.has(programStrand)))) errors.program_strand = 'Select an offered Ormoc program or pathway.'
     if (!yearGradeLevel) errors.year_grade_level = 'Year or grade level is required.'
-    else if (!['Grade 11', 'Grade 12', '1st Year', '2nd Year', '3rd Year', '4th Year'].includes(yearGradeLevel)) errors.year_grade_level = 'Select a valid year or grade level.'
+    else if (!YEAR_LEVELS.includes(yearGradeLevel)) errors.year_grade_level = 'Select a valid year or grade level.'
     else if (!officialSchoolDetails && yearGradeLevel.startsWith('Grade') !== SENIOR_HIGH_PROGRAMS.has(programStrand)) errors.program_strand = 'Select a program that matches your year or grade level.'
   } else {
     if (programStrand.length > 150) errors.program_strand = 'Program or strand must not exceed 150 characters.'
@@ -103,7 +123,7 @@ export function validateRoleLogin(body: unknown) {
 
   if (!portal) errors.portal = 'Choose a valid sign-in page.'
   if (!schoolId) errors.school_id = portal === 'staff' ? 'Personnel ID is required.' : 'ID is required.'
-  else if (!SCHOOL_ID_PATTERN.test(schoolId)) errors.school_id = portal === 'staff' ? 'Enter a valid Personnel ID.' : 'Enter a valid ID.'
+  else if (!SCHOOL_ID_PATTERN.test(schoolId) && !normalizeFacultyId(schoolId)) errors.school_id = portal === 'staff' ? 'Enter a valid Personnel ID.' : 'Enter a valid ID.'
   if (!password) errors.password = 'Password is required.'
   else if (password.length > 72) errors.password = 'Password must not exceed 72 characters.'
 

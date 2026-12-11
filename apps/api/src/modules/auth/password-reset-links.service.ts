@@ -1,3 +1,4 @@
+import { normalizeFacultyId } from './account-auth.validation.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolConnection, RowDataPacket } from '../../config/db.js'
 import { db } from '../../config/db.js'
@@ -19,8 +20,8 @@ export function createPasswordResetLinks(database:Pool=db,send=sendSchoolEmail,c
    passwordResetUrl(randomUUID(),'0'.repeat(64),origin)
    await transaction(async q=>{
     const [accounts]=await q.execute<RowDataPacket[]>(`SELECT a.account_id,a.auth_version,u.email FROM accounts a JOIN users u ON u.user_id=a.user_id
-      WHERE (UPPER(a.school_id)=? OR LOWER(u.email)=?) AND a.role IN ('Student','Faculty','Staff','Librarian','Admin')
-      AND a.account_status='Active' AND u.account_status='Active' FOR UPDATE OF a,u`,[identifier.toUpperCase(),identifier.toLowerCase()])
+      WHERE (UPPER(a.school_id)=? OR LOWER(u.email)=? OR (a.role='Faculty' AND a.school_id=?)) AND a.role IN ('Student','Faculty','Staff','Librarian','Admin')
+      AND a.account_status='Active' AND u.account_status='Active' FOR UPDATE OF a,u`,[identifier.toUpperCase(),identifier.toLowerCase(),normalizeFacultyId(identifier)])
     const account=accounts[0]
     if(!account||!isInstitutionalEmail(account.email))return
     const now=clock()

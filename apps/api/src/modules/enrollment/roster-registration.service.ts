@@ -4,7 +4,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from '../..
 import { db } from '../../config/db.js'
 import { env } from '../../config/env.js'
 import { HttpError } from '../../core/http-error.ts'
-import { normalizeSchoolId } from '../auth/account-auth.validation.ts'
+import { normalizeSchoolId, normalizeFacultyId } from '../auth/account-auth.validation.ts'
 import { createActiveAccount } from '../auth/registration.service.ts'
 import { sendSchoolVerificationCode } from '../auth/school-email.sender.ts'
 import { activeEnrollmentSemester, enrollmentEnabled, linkSemesterMember, lockEnrollment, rosterStudent, type RosterRole } from './enrollment-policy.ts'
@@ -34,7 +34,7 @@ export function createRosterRegistration(database:Pool=db,sendCode=sendSchoolVer
   }
   return {
     async begin(body:unknown){
-      const schoolId=normalizeSchoolId(object(body).school_id)
+      const schoolId=role==='Faculty'?normalizeFacultyId(object(body).school_id):normalizeSchoolId(object(body).school_id)
       if(!/^[A-Z0-9][A-Z0-9._-]{2,49}$/.test(schoolId))throw new HttpError(422,role==='Faculty'?'FACULTY_ID_INVALID':'STUDENT_ID_INVALID',`Enter a valid ${role} ID.`)
       const challengeId=randomUUID(),code=String(randomInt(0,1_000_000)).padStart(6,'0')
       const target=await run(async q=>{
@@ -142,15 +142,15 @@ export function createAutoRosterRegistration(database:Pool=db,sendCode=sendSchoo
   }
   return {
     async begin(body:unknown){
-      const schoolId=normalizeSchoolId(object(body).school_id)
-      if(!/^[A-Z0-9][A-Z0-9._-]{2,49}$/.test(schoolId))throw new HttpError(422,'USER_ID_INVALID','Enter a valid User ID.')
+      const suppliedId=normalizeSchoolId(object(body).school_id)
+      if(!/^[A-Z0-9][A-Z0-9._-]{2,49}$/.test(suppliedId)&&!normalizeFacultyId(suppliedId))throw new HttpError(422,'USER_ID_INVALID','Enter a valid User ID.')
       const challengeId=randomUUID(),code=String(randomInt(0,1_000_000)).padStart(6,'0')
       const target=await run(async q=>{
         const term=await activeEnrollmentSemester(q)
         if(!term)throw notOpen()
         const [studentMatch,facultyMatch]=await Promise.all([
-          rosterStudent(q,Number(term.semester_id),schoolId,'Student'),
-          rosterStudent(q,Number(term.semester_id),schoolId,'Faculty'),
+          rosterStudent(q,Number(term.semester_id),suppliedId,'Student'),
+          rosterStudent(q,Number(term.semester_id),normalizeFacultyId(suppliedId)||suppliedId,'Faculty'),
         ])
         if(studentMatch&&facultyMatch){
           throw new HttpError(409,'ROSTER_ROLE_AMBIGUOUS','This User ID appears on both the Student and Faculty rosters. Please contact the library for assistance.')
@@ -158,6 +158,7 @@ export function createAutoRosterRegistration(database:Pool=db,sendCode=sendSchoo
         const member=studentMatch??facultyMatch
         if(!member)throw new HttpError(422,'ROSTER_NOT_FOUND','This User ID is not on the active Student or Faculty roster. Contact the library or registrar.')
         const resolvedRole: RosterRole = studentMatch ? 'Student' : 'Faculty'
+        const schoolId=String(member.school_id)
         if(!member.school_email)throw new HttpError(422,'ROSTER_EMAIL_MISSING','No school email is listed for this User ID. Contact the library or registrar.')
         const [existing]=await q.execute<RowDataPacket[]>(`SELECT 1 FROM accounts WHERE school_id=?
           UNION ALL SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) OR school_id=? OR institutional_id=? LIMIT 1`,[schoolId,member.school_email,schoolId,schoolId])

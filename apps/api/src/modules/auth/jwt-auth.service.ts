@@ -5,7 +5,7 @@ import { db } from '../../config/db.js'
 import { env, DUMMY_BCRYPT_HASH } from '../../config/env.js'
 import { HttpError } from '../../core/http-error.ts'
 import { validateLoginInput } from './auth.validation.js'
-import { validateRoleLogin } from './account-auth.validation.ts'
+import { normalizeFacultyId, validateRoleLogin } from './account-auth.validation.ts'
 import { createAuthSessionRepository, type AuthSessionRepository } from './auth-session.repository.ts'
 import { restorationEvidence } from '../enrollment/enrollment-policy.ts'
 
@@ -80,9 +80,9 @@ export function createJwtAuthService(database: Pool = db, passwordHasher = bcryp
            FROM accounts AS a
            LEFT JOIN users AS u ON u.user_id = a.user_id
            LEFT JOIN student_profiles AS sp ON sp.account_id = a.account_id
-          WHERE a.school_id = ?
-          LIMIT 1`,
-        [validation.schoolId],
+          WHERE a.school_id = ? OR (a.role='Faculty' AND a.school_id=?)
+          ORDER BY (a.school_id=?) DESC LIMIT 1`,
+        [validation.schoolId,normalizeFacultyId(validation.schoolId),validation.schoolId],
       )
       const account = rows[0]
       const matches = await passwordHasher.compare(validation.password, account?.password_hash ?? DUMMY_BCRYPT_HASH)
