@@ -5,7 +5,7 @@
 - Status: built (backend implementation; approved-content and merged-flow readiness remain separate)
 - Continuation 2026-12-11: owner authorized Revision 8 infrastructure without waiting for legal content. The implementation below supersedes the earlier infrastructure blocker; approved-content readiness remains separate.
 - Actual common base: `b56651336b5f1e03837ceee49870722decae9b97` (`git cat-file -t`: commit; agrees with frontend handoff).
-- Scope: backend revisions 2â€“8. No frontend, operations, production database, deployment, or main-branch changes.
+- Scope: backend revisions 2–8. No frontend, operations, production database, deployment, or main-branch changes.
 
 ## Confirmed owner decisions
 
@@ -14,7 +14,7 @@
 - Revision 8: activate first; require approved terms acknowledgment before protected portal access. Confirmation email is informational. Reuse approved library terms; do not invent terms if unavailable.
 - Revisions 9 / 12 belong to operations: seven calendar days including today in Manila; supplied fine example must yield PHP 36 before cap.
 
-## Revision 8 infrastructure continuation â€” early integration contract
+## Revision 8 infrastructure continuation — early integration contract
 
 - Migration **097_account_terms_acknowledgment.sql**, unapplied. Operations retains 098. Three server-only tables: immutable approved content versions, singleton rollout policy, immutable versioned account acknowledgments with a server timestamp/content hash.
 - Policy starts disabled with no terms content. No invented terms and no production enablement. Configuration is reviewed SQL using genuinely approved content/version; no new dependency or environment variable.
@@ -62,7 +62,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 ## Initial discovery history (superseded by final verification)
 
 - Initial discovery complete; frontend contract read at `origin/revision/frontend`.
-- Revisions 2â€“7: implementation in progress, focused checks passing (58 tests, API typecheck). Activation confirmation remains in progress; terms text is pending owner response.
+- Revisions 2–7: implementation in progress, focused checks passing (58 tests, API typecheck). Activation confirmation remains in progress; terms text is pending owner response.
 - `revisionss-2.pdf` has not yet been found in the repository or Downloads; mission requirements and the owner's addendum are available. Searching other likely supplied locations remains pending.
 
 ## Change log
@@ -71,7 +71,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 - 2026-12-11: Added effective roster SQL, Admin-only summary counts, registration filters, academic options, required email and Faculty normalization. Focused PostgreSQL and unit suite: 58 passed. Full-suite default concurrency exhausted local resources; interrupted and will rerun with bounded concurrency.
 - 2026-12-11: Published activation confirmation with authenticated retry, exact-ID-first Faculty recovery, identity-conflict detection and regression tests. Final focused suite: 146 passed. Combined security/correctness review has no outstanding findings. Preserved original source line endings in the aggregate branch diff.
 
-## Integration contract â€” milestone 1
+## Integration contract — milestone 1
 
 ### Roster and summary
 
@@ -110,7 +110,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 - Faculty numeric text `00123` becomes `OMC00123`; `omc00123` becomes `OMC00123`; full legacy alphanumeric IDs remain accepted for compatibility. Repeated OMC prefixes, embedded whitespace, separators and unsupported characters fail. Spreadsheet numeric cells still require correction to text because lost leading zeroes cannot be recovered.
 - Login/recovery first preserve exact IDs and support the numeric Faculty alias. Auto activation checks Student and Faculty roster candidates and rejects ambiguous matches. No existing IDs are rewritten.
 
-### Activation confirmation â€” milestone 2
+### Activation confirmation — milestone 2
 
 All three existing completion paths (`/account-activation/complete`, `/roster-registration/complete`, `/faculty-roster-registration/complete`) retain the verified challenge/grant/password body. Activation commits before the informational email call. The response adds:
 
@@ -126,7 +126,7 @@ All three existing completion paths (`/account-activation/complete`, `/roster-re
 
 ### Revision 8 infrastructure ready; approved content and enablement separate
 
-**IMPLEMENTED â€” INTEGRATION PENDING:** migration 097, immutable terms versions/acknowledgments, authenticated own-account endpoint, and protected-access enforcement are implemented. The gate is **disabled by default**. No official terms were invented, no migration applied, and no production policy enabled.
+**IMPLEMENTED — INTEGRATION PENDING:** migration 097, immutable terms versions/acknowledgments, authenticated own-account endpoint, and protected-access enforcement are implemented. The gate is **disabled by default**. No official terms were invented, no migration applied, and no production policy enabled.
 
 - Approved-content readiness remains false until genuine approved content/version is configured. This is separate from implementation readiness; absent content no longer blocks infrastructure work.
 - `GET /api/v1/auth/account-activation` returns the actual `terms`, `implementationReady`, `approvedContentReady`, `enforcementEnabled`, and `termsApprovalRequired` from configuration.
@@ -152,13 +152,13 @@ All three existing completion paths (`/account-activation/complete`, `/roster-re
 
 Revision status (backend evidence, separate from merged frontend acceptance):
 
-- **2 â€” VERIFIED:** effective counts, combined filtering, page totals and options. Frontend integration pending.
-- **3 â€” IMPLEMENTED â€” INTEGRATION PENDING:** current summary and filtered roster APIs verified. The visible automatically refreshed Admin alert belongs to the frontend branch. Canonical combined Admin role is Librarian; existing legacy Admin remains authorized. Staff, Student and Faculty are excluded by existing application mounts.
-- **4 â€” VERIFIED:** Student academic choices/compatibility and options API; Faculty department options derive from existing maintained assignments, with existing required-text rules because there is no approved closed department vocabulary.
-- **5 â€” VERIFIED:** required valid Ormoc school email in parser, manual form, corrections and final import; synthetic rejection tests confirm no roster writes on failure.
-- **6 â€” VERIFIED:** backend already does not collect Sex; added regression checks with and without the historical column. No historical fields or constraints changed.
-- **7 â€” VERIFIED:** one idempotent Faculty normalizer, import/form normalization, activation candidate resolution, exact-ID-first login and reset-link recovery. Full legacy alphanumeric IDs are retained; existing IDs are never rewritten.
-- **8 â€” IMPLEMENTED â€” INTEGRATION PENDING:** acknowledgment infrastructure, versioned immutable receipts, protected-access enforcement and safe rollout implemented. Approved-content readiness is still **BLOCKED â€” POLICY DECISION**; policy remains disabled and migration unapplied.
+- **2 — VERIFIED:** effective counts, combined filtering, page totals and options. Frontend integration pending.
+- **3 — IMPLEMENTED — INTEGRATION PENDING:** current summary and filtered roster APIs verified. The visible automatically refreshed Admin alert belongs to the frontend branch. Canonical combined Admin role is Librarian; existing legacy Admin remains authorized. Staff, Student and Faculty are excluded by existing application mounts.
+- **4 — VERIFIED:** Student academic choices/compatibility and options API; Faculty department options derive from existing maintained assignments, with existing required-text rules because there is no approved closed department vocabulary.
+- **5 — VERIFIED:** required valid Ormoc school email in parser, manual form, corrections and final import; synthetic rejection tests confirm no roster writes on failure.
+- **6 — VERIFIED:** backend already does not collect Sex; added regression checks with and without the historical column. No historical fields or constraints changed.
+- **7 — VERIFIED:** one idempotent Faculty normalizer, import/form normalization, activation candidate resolution, exact-ID-first login and reset-link recovery. Full legacy alphanumeric IDs are retained; existing IDs are never rewritten.
+- **8 — IMPLEMENTED — INTEGRATION PENDING:** acknowledgment infrastructure, versioned immutable receipts, protected-access enforcement and safe rollout implemented. Approved-content readiness is still **BLOCKED — POLICY DECISION**; policy remains disabled and migration unapplied.
 
 ## Previous milestone verification record
 
