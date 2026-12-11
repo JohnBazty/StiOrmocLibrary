@@ -1,10 +1,10 @@
 import { getCsrfToken } from '../auth/auth-storage'
 
 export type AccountStatus = 'Active' | 'Deactivated' | 'Archived'
-export type ActiveUser = { id: number; school_id: string; role: string; account_status: AccountStatus; full_name: string; email: string; program: string; year_or_unit: string; clearance_status: string }
-export type DirectoryUser = ActiveUser | (Omit<ActiveUser, 'id' | 'account_status'> & { id: null; account_status: 'Not registered' })
-export type UserSummary = { active_accounts: number; deactivated_accounts: number; archived_accounts: number; student_accounts: number; faculty_accounts: number; staff_accounts: number }
-export type UserFilters = { q: string; role: string; program: string; yearLevel: string; clearance: string; status: string; sort: string; page: number; limit: number }
+export type ActiveUser = { id: number; school_id: string; role: string; account_status: AccountStatus; full_name: string; email: string; program: string; year_or_unit: string; clearance_status: string; registration_status?: string | null; enrollment_status?: string | null }
+export type DirectoryUser = ActiveUser | (Omit<ActiveUser, 'id' | 'account_status'> & { id: null; account_status: 'Not registered' | 'Registered (not activated)' })
+export type UserSummary = { active_accounts: number; deactivated_accounts: number; archived_accounts: number; student_accounts: number; faculty_accounts: number; staff_accounts: number; unregistered_students?: number; registered_not_activated_students?: number }
+export type UserFilters = { q: string; role: string; program: string; yearLevel: string; clearance: string; status: string; registrationStatus?: string; sort: string; page: number; limit: number }
 export type Pagination = { page: number; limit: number; total: number; total_pages: number }
 export type ProfileEdit = { first_name: string; last_name: string; program_strand: string; year_grade_level: string }
 export type UserEvent = { id: number; action: string; previous_status: string | null; new_status: string | null; changed_fields: string | null; reason: string; created_at: string; actor_school_id: string }
@@ -32,11 +32,12 @@ export const usersApi = {
     (await request<{ accountId: number; schoolId: string }>('/api/v1/admin/users/staff', { method: 'POST', body: JSON.stringify(body) })).data,
   summary: async () => (await request<UserSummary>('/api/v1/admin/users/summary')).data,
   programs: async (status = '') => (await request<string[]>(`/api/v1/admin/users/programs?${new URLSearchParams({ status })}`)).data,
-  directory: async (filters: UserFilters) => {
+  directory: async (filters: UserFilters, signal?: AbortSignal) => {
     const query = new URLSearchParams({ page: String(filters.page), limit: String(filters.limit) })
     for (const key of ['q', 'role', 'program', 'clearance', 'status', 'sort'] as const) if (filters[key]) query.set(key, filters[key])
     if (filters.yearLevel) query.set('year_level', filters.yearLevel)
-    const result = await request<DirectoryUser[]>(`/api/v1/admin/users/directory?${query}`)
+    if (filters.registrationStatus) query.set('registration_status', filters.registrationStatus)
+    const result = await request<DirectoryUser[]>(`/api/v1/admin/users/directory?${query}`, { signal })
     return { rows: result.data, pagination: result.meta?.pagination ?? { page: 1, limit: filters.limit, total: 0, total_pages: 0 } }
   },
   detail: async (id: number) => (await request<UserDetail>(`/api/v1/admin/users/${id}`)).data,

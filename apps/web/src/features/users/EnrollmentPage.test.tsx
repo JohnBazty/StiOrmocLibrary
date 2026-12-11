@@ -18,8 +18,8 @@ it('counts students across the file, pages through all rows and filters issues',
     })),
   }] }} />)
   expect(screen.getByText('51 students in the file.')).toBeTruthy()
-  expect(screen.getByText('1 student needs an Ormoc school email')).toBeTruthy()
-  expect(screen.getByText(/All 51 students can still be imported/)).toBeTruthy()
+  expect(screen.getByText(/1 student is missing a valid Ormoc school email/)).toBeTruthy()
+  expect(screen.queryByText(/can still be imported/)).toBeNull()
   expect(screen.queryByText('Test-51')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   expect(screen.getByText('Test-51')).toBeTruthy()
@@ -28,7 +28,7 @@ it('counts students across the file, pages through all rows and filters issues',
   expect(screen.queryByText('Test-1')).toBeNull()
 })
 
-it.each([0, 1])('only blocks import when the preview has errors (%i)', async errorCount => {
+it.each([0, 1])('blocks import when the preview has errors or missing Ormoc school email (%i)', async errorCount => {
   vi.mocked(enrollmentApi.overview).mockResolvedValue([{
     semester_id: 1, academic_year: '2026-2027', term_name: '1st Semester', end_date: '2026-12-18',
     manual_end_at: '2026-12-16T01:00:00Z', scheduled_end_at: '2026-12-18T16:00:00Z',
@@ -46,9 +46,9 @@ it.each([0, 1])('only blocks import when the preview has errors (%i)', async err
   fireEvent.change(await screen.findByLabelText('Roster file'), {
     target: { files: [new File(['Student ID\n00000123'], 'roster.csv')] },
   })
-  expect(await screen.findByText('1 student needs an Ormoc school email')).toBeTruthy()
-  expect((screen.getByRole('button', { name: 'Import roster' }) as HTMLButtonElement).disabled).toBe(errorCount > 0)
-  expect(Boolean(screen.queryByText(/can still be imported/))).toBe(errorCount === 0)
+  expect(await screen.findByText(/1 student is missing a valid Ormoc school email/)).toBeTruthy()
+  expect((screen.getByRole('button', { name: 'Import roster' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByText(/can still be imported/)).toBeNull()
 })
 
 it('blocks early closure and shows ended semesters and their records in the dedicated archive', async () => {

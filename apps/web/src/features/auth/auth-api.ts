@@ -15,6 +15,32 @@ export type LoginResult = AuthSession & {
   user: { id: number; accountId: number; schoolId: string; fullName: string | null; email?: string; role: AuthRole }
 }
 
+export type ActivationTerms = {
+  version?: string
+  title?: string
+  content?: string
+  effectiveDate?: string
+  timing?: 'before_complete' | 'after_complete'
+}
+export type ConfirmationEmailStatus = 'queued' | 'accepted' | 'sent' | 'failed' | 'not_configured'
+export type ConfirmationEmailResult = {
+  status: ConfirmationEmailStatus
+  message?: string
+  retryable?: boolean
+}
+export type AccountActivationStatusResponse = {
+  enabled: boolean
+  open: boolean
+  terms?: ActivationTerms | null
+}
+export type AccountActivationCompleteResponse = {
+  status?: string
+  schoolId: string
+  role?: string
+  terms?: ActivationTerms | null
+  confirmationEmail?: ConfirmationEmailResult | null
+}
+
 export type LoginPortal = 'user' | 'staff' | 'personnel'
 export type LoginChallenge = { otpRequired: true; challengeId: string; emailHint: string; expiresIn: number; resendAfter: number }
 
@@ -61,7 +87,12 @@ export function saveLogin(result: LoginResult) {
   const claims = result.session
   setDeviceHint(claims.deviceSession && claims.sessionId ? { sessionId: claims.sessionId, rememberedUntil: claims.rememberedUntil } : undefined)
   setSessionIdentity(null)
-  saveAuthSession({ session: result.session, csrfToken: result.csrfToken, mustChangePassword: result.mustChangePassword })
+  saveAuthSession({
+    session: result.session,
+    csrfToken: result.csrfToken,
+    mustChangePassword: result.mustChangePassword,
+    mustAcceptTerms: result.mustAcceptTerms,
+  })
 }
 
 export async function login(schoolId: string, password: string, portal: LoginPortal = 'user', remember = false): Promise<LoginResult> {
@@ -117,7 +148,12 @@ export async function resumeDeviceSession(expectedSessionId?: string) {
     }
     const result = await loginResponse(response, 'Your device could not reconnect. Try again.')
     if (deviceHint() !== hint || signOutPending) return null
-    saveAuthSession({ session: result.session, csrfToken: result.csrfToken, mustChangePassword: result.mustChangePassword })
+    saveAuthSession({
+      session: result.session,
+      csrfToken: result.csrfToken,
+      mustChangePassword: result.mustChangePassword,
+      mustAcceptTerms: result.mustAcceptTerms,
+    })
     return getCurrentIdentity()
   })()
   resumePending = { sessionId: hint, request }
@@ -150,6 +186,58 @@ export async function accountActivationRequest<T>(step = '', body?: object, sign
     throw new AuthenticationError(payload?.message ?? 'Account activation is temporarily unavailable. Try again.', payload?.code)
   }
   return payload.data
+}
+
+export async function resendActivationConfirmation(schoolId: string): Promise<{ confirmationEmail?: ConfirmationEmailResult | null }> {
+  const response = await fetch('/api/v1/auth/account-activation/resend-confirmation', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ school_id: schoolId }),
+  })
+  const payload = await response.json().catch(() => null) as { data?: { confirmationEmail?: ConfirmationEmailResult | null }; message?: string; code?: string } | null
+  if (!response.ok || !payload?.data) {
+    throw new AuthenticationError(payload?.message ?? 'Could not resend activation confirmation email.', payload?.code)
+  }
+  return payload.data
+}
+
+export async function getTermsStatus(signal?: AbortSignal): Promise<{ terms?: ActivationTerms | null; accepted?: boolean }> {
+  const response = await fetch('/api/v1/auth/terms', {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+    signal,
+  })
+  if (!response.ok) return {}
+  const payload = await response.json().catch(() => null) as { data?: { terms?: ActivationTerms | null; accepted?: boolean } } | null
+  return payload?.data ?? {}
+}
+
+export async function acceptTerms(input: { termsVersion?: string; schoolId?: string; challengeId?: string }): Promise<{ accepted: boolean }> {
+  const token = getCsrfToken()
+  const response = await fetch('/api/v1/auth/terms/accept', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-CSRF-Token': token } : {}),
+    },
+    body: JSON.stringify({
+      accepted: true,
+      terms_accepted: true,
+      ...(input.termsVersion ? { terms_version: input.termsVersion } : {}),
+      ...(input.schoolId ? { school_id: input.schoolId } : {}),
+      ...(input.challengeId ? { challenge_id: input.challengeId } : {}),
+    }),
+  })
+  if (response.status === 404 || response.status === 405) {
+    return { accepted: true }
+  }
+  const payload = await response.json().catch(() => null) as { data?: { accepted?: boolean }; message?: string; code?: string } | null
+  if (!response.ok) {
+    throw new AuthenticationError(payload?.message ?? 'Terms acknowledgment could not be recorded.', payload?.code)
+  }
+  return { accepted: payload?.data?.accepted ?? true }
 }
 
 async function recoveryRequest<T>(action: string, body: Record<string, string>): Promise<T> {

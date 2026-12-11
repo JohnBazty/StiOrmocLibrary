@@ -12,7 +12,7 @@ export type AccessTokenClaims = {
 }
 
 /** What the API returns at sign-in: the JWT itself stays in an httpOnly cookie. */
-export type AuthSession = { session: AccessTokenClaims; csrfToken: string; mustChangePassword?: boolean }
+export type AuthSession = { session: AccessTokenClaims; csrfToken: string; mustChangePassword?: boolean; mustAcceptTerms?: boolean }
 
 export type AuthenticatedIdentity = {
   userId: number
@@ -36,10 +36,20 @@ export function parseClaims(value: unknown, allowExpired = false): AccessTokenCl
 }
 
 export function parseAuthSession(value: unknown): AuthSession | null {
-  const data = (value && typeof value === 'object' ? value : {}) as Partial<AuthSession>
+  const data = (value && typeof value === 'object' ? value : {}) as Partial<AuthSession> & {
+    termsRequired?: boolean
+    termsAccepted?: boolean
+  }
   const session = parseClaims(data.session, true)
   if (!session || typeof data.csrfToken !== 'string' || !/^[a-f0-9]{64}$/.test(data.csrfToken)) return null
-  return { session, csrfToken: data.csrfToken, mustChangePassword: data.mustChangePassword === true }
+  const mustAcceptTerms =
+    data.mustAcceptTerms === true || data.termsRequired === true || data.termsAccepted === false
+  return {
+    session,
+    csrfToken: data.csrfToken,
+    mustChangePassword: data.mustChangePassword === true,
+    ...(mustAcceptTerms ? { mustAcceptTerms: true } : {}),
+  }
 }
 
 export function dashboardForRole(role: AuthRole) {
@@ -67,6 +77,16 @@ export function getCsrfToken() {
 
 export function passwordChangeRequired() {
   return readAuthSession()?.mustChangePassword === true
+}
+
+export function termsAcceptanceRequired() {
+  return readAuthSession()?.mustAcceptTerms === true
+}
+
+export function markTermsAccepted() {
+  const current = readAuthSession()
+  if (!current) return
+  saveAuthSession({ ...current, mustAcceptTerms: false })
 }
 
 export function clearAuthSession() {

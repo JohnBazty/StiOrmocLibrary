@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { rememberedDeviceExpired, resolveSessionIdentity, restoreCookieSession, resumeDeviceSession } from './auth-api'
 import {
-  clearAuthSession, dashboardForRole, getCurrentIdentity, getCurrentClaims, passwordChangeRequired,
+  clearAuthSession, dashboardForRole, getCurrentIdentity, getCurrentClaims, passwordChangeRequired, termsAcceptanceRequired,
   type AuthenticatedIdentity, type AuthRole,
 } from './auth-storage'
 import { useMockAuth } from '../inventory/MockAuthContext'
@@ -50,6 +50,9 @@ export function ProtectedRoute({ roles }: { roles: AuthRole[] }) {
   if (reconnect) return <ReconnectAuthentication retry={reconnect} />
   if (error) return <main className="flex min-h-screen items-center justify-center bg-[#FFFFFF] p-6 text-center text-[#0b5ea2]"><div><h1 className="text-xl font-bold">Inventory preview could not start</h1><p className="mt-2 text-sm text-[#0b5ea2]/65">{error}</p><a className="mt-5 inline-flex rounded-xl bg-[#0b5ea2] px-4 py-2 text-sm font-bold text-[#FFFFFF]" href="/login">Use normal sign in</a></div></main>
   if (identity?.source === 'jwt' && passwordChangeRequired()) return <Navigate to="/change-password" replace />
+  if (identity?.source === 'jwt' && termsAcceptanceRequired() && ['Student', 'Faculty'].includes(identity.role)) {
+    return <Navigate to="/terms-acknowledgment" replace />
+  }
   if (identity && !roles.includes(identity.role)) return <Navigate to={dashboardForRole(identity.role)} replace />
   if (!identity) {
     if (tokenClaims) clearAuthSession()

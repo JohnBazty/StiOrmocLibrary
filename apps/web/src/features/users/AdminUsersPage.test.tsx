@@ -31,7 +31,7 @@ it('shows roster-only students without account actions when Not registered is se
   expect(await screen.findByText('Roster Student')).toBeTruthy()
   expect(screen.getByText('Account not created')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'View record' })).toBeNull()
-  expect(usersApi.directory).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'Not registered', page: 1 }))
+  expect(usersApi.directory).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'Not registered', page: 1 }), expect.any(AbortSignal))
 })
 
 it('creates Staff accounts from official school details without asking Admin to set a password', async () => {

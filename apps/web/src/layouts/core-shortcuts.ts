@@ -11,7 +11,7 @@ export function coreShortcutsFor(role: ShortcutRole, counts: { auditLogs: number
   if (role === 'admin') {
     return [
       { title: 'Attendance monitoring', subtitle: 'Live occupancy & gate logs', icon: QrCode, path: '/admin/attendance', badge: 'Core' },
-      { title: 'User accounts', subtitle: 'Students, faculty & staff', icon: Users, path: '/admin/users', badge: 'Core' },
+      { title: 'Library Users', subtitle: 'Students, faculty & staff', icon: Users, path: '/admin/users', badge: 'Core' },
       { title: 'System audit logs', subtitle: 'All library transactions', icon: ShieldCheck, path: '/admin/audit-logs', badge: String(counts.auditLogs || '') },
     ]
   }

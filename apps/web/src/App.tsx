@@ -4,6 +4,7 @@ import { PortalLayout } from './layouts/PortalLayout'
 import { RouteErrorBoundary } from './components/RouteErrorBoundary'
 
 const ChangePasswordPage = lazy(() => import('./features/auth/ChangePasswordPage').then(m => ({ default: m.ChangePasswordPage })))
+const TermsAcknowledgmentPage = lazy(() => import('./features/auth/TermsAcknowledgmentPage').then(m => ({ default: m.TermsAcknowledgmentPage })))
 const PaymentResultPage = lazy(() => import('./features/payments/PaymentResultPage').then(m => ({ default: m.PaymentResultPage })))
 const AdminPaymentsPage = lazy(() => import('./features/payments/AdminPaymentsPage').then(m => ({ default: m.AdminPaymentsPage })))
 const GcashPaymentPage = lazy(() => import('./features/payments/GcashPaymentPage').then(m => ({ default: m.GcashPaymentPage })))
@@ -92,6 +93,7 @@ export default function App() {
       <Route path="/reset-password" element={<AppLayout><ResetPasswordPage /></AppLayout>} />
       <Route path="/forgot-password" element={<AppLayout><PasswordRecoveryPage /></AppLayout>} />
       <Route path="/change-password" element={<AppLayout><ChangePasswordPage /></AppLayout>} />
+      <Route path="/terms-acknowledgment" element={<AppLayout><TermsAcknowledgmentPage /></AppLayout>} />
       <Route element={<AppLayout><ProtectedRoute roles={['Student', 'Faculty']} /></AppLayout>}>
         <Route path="/payments/result" element={<AppLayout><PaymentResultPage /></AppLayout>} />
         <Route path="/payments/gcash" element={<AppLayout><GcashPaymentPage /></AppLayout>} />

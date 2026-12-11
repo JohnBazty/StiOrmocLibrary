@@ -15,7 +15,7 @@ export const adminNavigation: AdminNavItem[] = [
       link('Book archive','book-archive',Archive),
     ]},
     {id:'accounts',label:'Accounts',icon:Users,children:[
-      link('Users','users',Users),
+      link('Library Users','users',Users),
       link('QR Roster','student-qr-roster',QrCode),
     ]},
     link('Borrowing policies','borrowing-policies',Scale),
