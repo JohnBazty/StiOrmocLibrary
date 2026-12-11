@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Camera, CheckCircle2, GraduationCap, ImagePlus, LockKeyhole, Save, ShieldCheck, UserRound } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
-import { RequiredMark, PageHeader } from '../../components/ui'
+import { RequiredMark, PageHeader, Button, NoticeBanner } from '../../components/ui'
 import { getCsrfToken } from '../auth/auth-storage'
+import { resendActivationConfirmation, type ConfirmationEmailResult } from '../auth/auth-api'
 import { idLabel } from '../../lib/id-label'
 import { usersApi, type OwnProfile } from './users-api'
 import { notifyProfileUpdated } from './profile-events'
@@ -24,7 +25,36 @@ export function ProfileAvatarPage() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [messageError, setMessageError] = useState(true)
+  const [retryBusy, setRetryBusy] = useState(false)
+  const [retryPending, setRetryPending] = useState(() => {
+    try { return sessionStorage.getItem('smartlib_activation_confirmation_retry') === '1' } catch { return false }
+  })
+  const [confirmationResult, setConfirmationResult] = useState<ConfirmationEmailResult | null>(null)
+  const [confirmationError, setConfirmationError] = useState('')
   const { ask, dialog: confirmSave } = useConfirmSave()
+
+  async function handleResendConfirmation() {
+    if (retryBusy) return
+    setRetryBusy(true)
+    setConfirmationError('')
+    try {
+      const result = await resendActivationConfirmation()
+      const outcome = result.confirmationEmail ?? {
+        status: 'accepted',
+        message: 'The email provider accepted the confirmation message; inbox delivery is not confirmed.',
+        retryable: false,
+      }
+      setConfirmationResult(outcome)
+      if (outcome.status === 'accepted' || outcome.status === 'sent') {
+        setRetryPending(false)
+        try { sessionStorage.removeItem('smartlib_activation_confirmation_retry') } catch { /* ignore */ }
+      }
+    } catch (cause) {
+      setConfirmationError(cause instanceof Error ? cause.message : 'Unable to resend activation confirmation email.')
+    } finally {
+      setRetryBusy(false)
+    }
+  }
   useEffect(() => {
     if (!file) { setPreview(null); return }
     const url = URL.createObjectURL(file)
@@ -111,7 +141,34 @@ export function ProfileAvatarPage() {
           {profile.role === 'Student' && (showAll || section === 'school') ? <fieldset className="profile-field-section" disabled={busy}><legend><GraduationCap size={16} />Academic details</legend><div className="profile-field-grid">
             {([['program_strand', 'Program / strand'], ['year_grade_level', 'Year / grade level']] as const).map(([key, label]) => <label key={key}>{label}<input readOnly value={profile[key] ?? ''} /></label>)}
           </div></fieldset> : null}
-          <div style={!showAll && section !== 'school' ? { display: 'none' } : undefined} className="profile-identity"><div className="profile-identity-heading"><LockKeyhole size={16} /><h3>School identity</h3><span>Read-only</span></div><p className="profile-muted">Your {idLabel(profile.role)} and email are linked to your account.</p><div className="profile-field-grid"><label>{idLabel(profile.role)}<input value={profile.school_id} readOnly /></label><label>School email<input value={profile.email ?? ''} readOnly /></label></div></div>
+          <div style={!showAll && section !== 'school' ? { display: 'none' } : undefined} className="profile-identity"><div className="profile-identity-heading"><LockKeyhole size={16} /><h3>School identity</h3><span>Read-only</span></div><p className="profile-muted">Your {idLabel(profile.role)} and email are linked to your account.</p><div className="profile-field-grid"><label>{idLabel(profile.role)}<input value={profile.school_id} readOnly /></label><label>School email<input value={profile.email ?? ''} readOnly /></label></div>
+            {['Student', 'Faculty'].includes(profile.role) && (retryPending || confirmationResult || confirmationError || showAll || section === 'school') ? (
+              <div className="mt-4 space-y-2 border-t border-current/10 pt-3">
+                {retryPending && !confirmationResult ? (
+                  <NoticeBanner tone="warning" className="mb-2">
+                    Your account is active. You can retry sending your informational activation confirmation email to your saved school email.
+                  </NoticeBanner>
+                ) : null}
+                {confirmationResult ? (
+                  <NoticeBanner
+                    tone={confirmationResult.status === 'failed' ? 'warning' : confirmationResult.status === 'sent' ? 'success' : 'info'}
+                    className="mb-2"
+                  >
+                    {confirmationResult.message ||
+                      (confirmationResult.status === 'accepted'
+                        ? 'The email provider accepted the confirmation message; inbox delivery is not confirmed.'
+                        : confirmationResult.status === 'not_configured'
+                          ? 'Confirmation email delivery is not configured on this server.'
+                          : 'Confirmation email could not be sent right now.')}
+                  </NoticeBanner>
+                ) : null}
+                {confirmationError ? <NoticeBanner tone="error" className="mb-2">{confirmationError}</NoticeBanner> : null}
+                <Button type="button" size="sm" variant="secondary" disabled={retryBusy} onClick={() => void handleResendConfirmation()}>
+                  {retryBusy ? 'Sending confirmation…' : 'Resend activation confirmation email'}
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <footer className="profile-save-bar"><p><ShieldCheck size={15} />Personal and academic details are read-only.</p></footer>
         </div> : <p className="p-6 profile-muted">Loading profile…</p>}
       </section> : null}

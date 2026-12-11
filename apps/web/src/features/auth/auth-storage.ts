@@ -23,7 +23,28 @@ export type AuthenticatedIdentity = {
 }
 
 const SESSION_KEY = 'smartlib_auth_session'
+const CONFIRMATION_RETRY_KEY = 'smartlib_activation_confirmation_retry'
 const ROLES = new Set<AuthRole>(['Admin', 'Librarian', 'Faculty', 'Student', 'Staff'])
+
+/** Canonical combined Admin role is Librarian; legacy Admin remains authorized. */
+export function isLibraryAdminRole(role?: AuthRole | null): boolean {
+  return role === 'Librarian' || role === 'Admin'
+}
+
+export function setActivationConfirmationRetryPending(pending: boolean) {
+  try {
+    if (pending) sessionStorage.setItem(CONFIRMATION_RETRY_KEY, '1')
+    else sessionStorage.removeItem(CONFIRMATION_RETRY_KEY)
+  } catch { /* ignore storage restrictions */ }
+}
+
+export function isActivationConfirmationRetryPending(): boolean {
+  try {
+    return sessionStorage.getItem(CONFIRMATION_RETRY_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 let cachedSessionIdentity: AuthenticatedIdentity | null = null
 
 export function parseClaims(value: unknown, allowExpired = false): AccessTokenClaims | null {

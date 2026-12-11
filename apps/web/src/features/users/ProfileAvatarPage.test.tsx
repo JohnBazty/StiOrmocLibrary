@@ -85,3 +85,32 @@ it('shows the new picture immediately after it is saved', async () => {
   expect(screen.getByAltText('Your profile picture').getAttribute('src')).toBe('/new-picture.png')
   expect(screen.queryByAltText('New picture preview')).toBeNull()
 })
+
+it('retries activation confirmation email using authenticated session without sending school IDs or email addresses', async () => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/v1/auth/account-activation/resend-confirmation' && init?.method === 'POST') {
+      return {
+        ok: true,
+        json: async () => ({
+          data: {
+            confirmationEmail: {
+              status: 'accepted',
+              message: 'Your account is active. The email provider accepted the confirmation message; inbox delivery is not confirmed.',
+              retryable: false,
+            },
+          },
+        }),
+      }
+    }
+    return { ok: true, json: async () => ({ data: { currentUrl: null, pending: null } }) }
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<ProfileAvatarPage />)
+  await screen.findByDisplayValue('STI-9')
+  fireEvent.click(screen.getByRole('button', { name: 'Resend activation confirmation email' }))
+  expect(await screen.findByText(/provider accepted the confirmation message; inbox delivery is not confirmed/i)).toBeTruthy()
+  const retryCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/account-activation/resend-confirmation')
+  expect(retryCall?.[1]?.credentials).toBe('include')
+  expect(retryCall?.[1]?.body).toBeUndefined()
+  expect((retryCall?.[1]?.headers as Record<string, string>)?.['X-CSRF-Token']).toBe('test-token')
+})

@@ -32,12 +32,14 @@ export type AccountActivationStatusResponse = {
   enabled: boolean
   open: boolean
   terms?: ActivationTerms | null
+  termsApprovalRequired?: boolean
 }
 export type AccountActivationCompleteResponse = {
   status?: string
   schoolId: string
   role?: string
   terms?: ActivationTerms | null
+  termsApprovalRequired?: boolean
   confirmationEmail?: ConfirmationEmailResult | null
 }
 
@@ -188,11 +190,19 @@ export async function accountActivationRequest<T>(step = '', body?: object, sign
   return payload.data
 }
 
-export async function resendActivationConfirmation(schoolId: string): Promise<{ confirmationEmail?: ConfirmationEmailResult | null }> {
+/**
+ * Authenticated retry for Student/Faculty activation confirmation email.
+ * Uses only the signed-in session cookie and CSRF token; never sends arbitrary school IDs or email addresses.
+ */
+export async function resendActivationConfirmation(): Promise<{ confirmationEmail?: ConfirmationEmailResult | null }> {
+  const token = getCsrfToken()
   const response = await fetch('/api/v1/auth/account-activation/resend-confirmation', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ school_id: schoolId }),
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { 'X-CSRF-Token': token } : {}),
+    },
   })
   const payload = await response.json().catch(() => null) as { data?: { confirmationEmail?: ConfirmationEmailResult | null }; message?: string; code?: string } | null
   if (!response.ok || !payload?.data) {
@@ -201,18 +211,24 @@ export async function resendActivationConfirmation(schoolId: string): Promise<{ 
   return payload.data
 }
 
-export async function getTermsStatus(signal?: AbortSignal): Promise<{ terms?: ActivationTerms | null; accepted?: boolean }> {
-  const response = await fetch('/api/v1/auth/terms', {
+export async function getTermsStatus(signal?: AbortSignal): Promise<{ terms?: ActivationTerms | null; termsApprovalRequired?: boolean; accepted?: boolean }> {
+  const response = await fetch('/api/v1/auth/account-activation', {
     credentials: 'include',
     headers: { Accept: 'application/json' },
     signal,
   })
-  if (!response.ok) return {}
-  const payload = await response.json().catch(() => null) as { data?: { terms?: ActivationTerms | null; accepted?: boolean } } | null
-  return payload?.data ?? {}
+  if (!response.ok) return { terms: null, termsApprovalRequired: true }
+  const payload = await response.json().catch(() => null) as {
+    data?: { terms?: ActivationTerms | null; termsApprovalRequired?: boolean; accepted?: boolean }
+  } | null
+  return {
+    terms: payload?.data?.terms ?? null,
+    termsApprovalRequired: payload?.data?.termsApprovalRequired ?? !payload?.data?.terms,
+    accepted: payload?.data?.accepted,
+  }
 }
 
-export async function acceptTerms(input: { termsVersion?: string; schoolId?: string; challengeId?: string }): Promise<{ accepted: boolean }> {
+export async function acceptTerms(input: { termsVersion: string; challengeId?: string }): Promise<{ accepted: boolean }> {
   const token = getCsrfToken()
   const response = await fetch('/api/v1/auth/terms/accept', {
     method: 'POST',
@@ -225,19 +241,18 @@ export async function acceptTerms(input: { termsVersion?: string; schoolId?: str
     body: JSON.stringify({
       accepted: true,
       terms_accepted: true,
-      ...(input.termsVersion ? { terms_version: input.termsVersion } : {}),
-      ...(input.schoolId ? { school_id: input.schoolId } : {}),
+      terms_version: input.termsVersion,
       ...(input.challengeId ? { challenge_id: input.challengeId } : {}),
     }),
   })
-  if (response.status === 404 || response.status === 405) {
-    return { accepted: true }
-  }
   const payload = await response.json().catch(() => null) as { data?: { accepted?: boolean }; message?: string; code?: string } | null
-  if (!response.ok) {
-    throw new AuthenticationError(payload?.message ?? 'Terms acknowledgment could not be recorded.', payload?.code)
+  if (!response.ok || payload?.data?.accepted !== true) {
+    throw new AuthenticationError(
+      payload?.message ?? 'Official terms acknowledgment is not available yet.',
+      payload?.code ?? 'TERMS_ACKNOWLEDGMENT_UNAVAILABLE',
+    )
   }
-  return { accepted: payload?.data?.accepted ?? true }
+  return { accepted: true }
 }
 
 async function recoveryRequest<T>(action: string, body: Record<string, string>): Promise<T> {

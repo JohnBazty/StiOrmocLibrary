@@ -7,14 +7,14 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ThemeToggle } from '../theme/ThemeToggle'
 import { AuthMessage } from './AuthMessage'
 import { login, AuthenticationError, LoginCodeRequired, DeviceSwitchRequired, confirmDeviceSwitch, deviceLoginAvailable, rememberedDeviceExpired, resumeDeviceSession, saveLogin, verifyLoginCode, resendLoginCode, type LoginChallenge, type LoginResult } from './auth-api'
-import { dashboardForRole, getCurrentClaims, type AuthRole } from './auth-storage'
+import { dashboardForRole, getCurrentClaims, setActivationConfirmationRetryPending, type AuthRole } from './auth-storage'
 import { catalogAuthLink } from '../catalog/catalog-login-continuation'
 import { useAuthPopupBusy } from './PublicAuthLayout'
 import { DeviceSwitchPrompt } from './DeviceSwitchPrompt'
 import { OtpCodeInput } from './OtpCodeInput'
 
 const SCHOOL_ID = /^[A-Z0-9][A-Z0-9._-]{2,49}$/
-type LoginLocationState = { deniedPath?: string; registrationSuccess?: boolean; registrationSchoolId?: string; sessionExpired?: boolean; rememberedExpired?: boolean; passwordChanged?: string }
+type LoginLocationState = { deniedPath?: string; registrationSuccess?: boolean; registrationSchoolId?: string; retryConfirmation?: boolean; sessionExpired?: boolean; rememberedExpired?: boolean; passwordChanged?: string }
 
 function loginDestination(role: AuthRole) {
   return dashboardForRole(role)
@@ -58,7 +58,11 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
     else if (state?.registrationSuccess || new URLSearchParams(location.search).has('registered')) {
       if (state?.registrationSchoolId) setSchoolId(state.registrationSchoolId)
       setMessageError(false)
-      setMessage('Your school email is verified. Sign in using your Student ID or Faculty ID and password.')
+      setMessage(
+        state?.retryConfirmation
+          ? 'Your account is active. Sign in with your Student ID or Faculty ID to retry sending your confirmation email.'
+          : 'Your school email is verified. Sign in using your Student ID or Faculty ID and password.',
+      )
     } else if (state?.rememberedExpired) { setMessage('Your remembered sign-in has expired. Sign in again to continue.')
     } else if (state?.sessionExpired) { setMessage('Your sign-in has ended. Sign in to continue.')
     } else if (state?.passwordChanged) { setMessageError(false); setMessage(state.passwordChanged)
@@ -79,7 +83,13 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
   }, [location.search, location.state, navigate])
 
   function finish(result: LoginResult) {
+    const state = location.state as LoginLocationState | null
     saveLogin(result)
+    if (state?.retryConfirmation && ['Student', 'Faculty'].includes(result.user.role)) {
+      setActivationConfirmationRetryPending(true)
+      navigate(`/${result.user.role.toLowerCase()}/profile?section=school`, { replace: true })
+      return
+    }
     navigate(loginDestination(result.user.role), { replace: true })
   }
 

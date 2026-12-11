@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { Button, RequiredMark } from '../../components/ui'
 import { isOrmocSchoolEmail, isValidFacultyId, ORMOC_EMAIL_HINT } from '../../lib/campus-validation'
 import { AcademicSelect } from './AcademicSelect'
-import { useAcademicOptions } from './academic-options'
+import { filterYearLevelsForProgram, useAcademicOptions } from './academic-options'
 import type { RosterPreview, RosterRowOverride } from './enrollment-api'
 import { FacultyIdInput } from './FacultyIdInput'
 
@@ -57,7 +57,7 @@ export function RosterPreviewTable({
     email: '',
   })
   const [draftError, setDraftError] = useState('')
-  const { programs, departments, yearLevels } = useAcademicOptions(role)
+  const { programs, collegePrograms = [], strands = [], departments, yearLevels } = useAcademicOptions(role)
 
   const sheet = preview.sheets[sheetIndex]
   const visibleHeadingIndices = useMemo(
@@ -344,10 +344,11 @@ export function RosterPreviewTable({
                               <label className="text-xs font-semibold">
                                 {role === 'Faculty' ? 'Department' : 'Program / strand'}
                                 <AcademicSelect
+                                  allowCustom={role === 'Faculty'}
                                   ariaLabel={`Edit row ${row.row} ${role === 'Faculty' ? 'Department' : 'Program / strand'}`}
                                   value={draft.program}
                                   options={programOptions}
-                                  placeholder={role === 'Faculty' ? 'Choose department' : 'Choose program / strand'}
+                                  placeholder={role === 'Faculty' ? 'Choose or enter department' : 'Choose program / strand'}
                                   className={`${inlineInput} mt-1`}
                                   onChange={next => setDraft(prev => ({ ...prev, program: next }))}
                                 />
@@ -358,7 +359,7 @@ export function RosterPreviewTable({
                                   <AcademicSelect
                                     ariaLabel={`Edit row ${row.row} Year / grade level`}
                                     value={draft.yearLevel}
-                                    options={yearLevels}
+                                    options={filterYearLevelsForProgram(draft.program, collegePrograms, strands, yearLevels)}
                                     placeholder="Choose level"
                                     className={`${inlineInput} mt-1`}
                                     onChange={next => setDraft(prev => ({ ...prev, yearLevel: next }))}

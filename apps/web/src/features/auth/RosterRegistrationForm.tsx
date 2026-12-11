@@ -8,7 +8,6 @@ import { TermsAcknowledgmentCard } from './TermsAcknowledgmentCard'
 import {
   acceptTerms,
   accountActivationRequest,
-  resendActivationConfirmation,
   rosterRegistrationRequest,
   type AccountActivationCompleteResponse,
   type ActivationTerms,
@@ -20,11 +19,20 @@ type Props = {
   fieldClass: string
   busy: boolean
   terms?: ActivationTerms | null
+  termsApprovalRequired?: boolean
   onBusy: (busy: boolean) => void
-  onComplete: (schoolId: string) => void
+  onComplete: (schoolId: string, options?: { retryConfirmation?: boolean }) => void
 }
 
-export function RosterRegistrationForm({ fieldClass, busy, terms: initialTerms, onBusy, onComplete, role }: Props) {
+export function RosterRegistrationForm({
+  fieldClass,
+  busy,
+  terms: initialTerms,
+  termsApprovalRequired: initialTermsApprovalRequired = true,
+  onBusy,
+  onComplete,
+  role,
+}: Props) {
   const [schoolId, setSchoolId] = useState('')
   const [challengeId, setChallengeId] = useState('')
   const [code, setCode] = useState('')
@@ -36,7 +44,6 @@ export function RosterRegistrationForm({ fieldClass, busy, terms: initialTerms, 
   const [error, setError] = useState('')
   const [activated, setActivated] = useState<AccountActivationCompleteResponse | null>(null)
   const [emailStatus, setEmailStatus] = useState<ConfirmationEmailResult | null>(null)
-  const [emailRetryError, setEmailRetryError] = useState('')
   const [termsError, setTermsError] = useState('')
   const inFlight = useRef(false)
   const lastAutoCode = useRef('')
@@ -116,38 +123,22 @@ export function RosterRegistrationForm({ fieldClass, busy, terms: initialTerms, 
     })
   }
 
-  async function handleRetryConfirmationEmail() {
-    if (!activated || busy || inFlight.current) return
-    inFlight.current = true
-    onBusy(true)
-    setEmailRetryError('')
-    try {
-      const response = await resendActivationConfirmation(activated.schoolId)
-      if (response.confirmationEmail) {
-        setEmailStatus(response.confirmationEmail)
-      } else {
-        setEmailStatus({ status: 'sent', message: 'Confirmation email request accepted.' })
-      }
-    } catch (err) {
-      setEmailRetryError(err instanceof Error ? err.message : 'Unable to resend confirmation email right now.')
-    } finally {
-      inFlight.current = false
-      onBusy(false)
-    }
-  }
-
   async function handleAcknowledgeTerms() {
-    if (!activated || busy || inFlight.current) return
+    const activeTerms = activated?.terms ?? initialTerms
+    if (!activated || busy || inFlight.current || !activeTerms?.version) return
     inFlight.current = true
     onBusy(true)
     setTermsError('')
     try {
-      await acceptTerms({
-        termsVersion: activated.terms?.version ?? initialTerms?.version,
-        schoolId: activated.schoolId,
+      const response = await acceptTerms({
+        termsVersion: activeTerms.version,
         challengeId,
       })
-      onComplete(activated.schoolId)
+      if (response.accepted) {
+        onComplete(activated.schoolId, {
+          retryConfirmation: emailStatus?.status === 'failed' && emailStatus.retryable !== false,
+        })
+      }
     } catch (err) {
       setTermsError(err instanceof Error ? err.message : 'Unable to record terms acknowledgment. Try again.')
     } finally {
@@ -165,40 +156,43 @@ export function RosterRegistrationForm({ fieldClass, busy, terms: initialTerms, 
     setConfirmation('')
     setActivated(null)
     setEmailStatus(null)
-    setEmailRetryError('')
     setTermsError('')
     setError('')
   }
 
   if (activated) {
     const activeTerms = activated.terms ?? initialTerms
+    const isTermsPendingApproval =
+      activated.termsApprovalRequired ?? (initialTermsApprovalRequired || !activeTerms?.content || !activeTerms?.version)
     const emailFailed = emailStatus?.status === 'failed'
+    const canRetryAfterSignIn = emailFailed && emailStatus?.retryable !== false
     return (
       <div className="mt-5 space-y-4">
         <NoticeBanner tone="success" title={`Account activated for ${activated.schoolId}`}>
-          Your library account password is set and your account is active. Acknowledge the library terms and conditions below to continue to sign in.
+          Your library account password is set and your account is active.
         </NoticeBanner>
 
-        {emailStatus?.status === 'sent' ? (
+        {emailStatus?.status === 'accepted' ? (
+          <NoticeBanner tone="info">
+            {emailStatus.message ||
+              'Your account is active. The email provider accepted the confirmation message; inbox delivery is not confirmed.'}
+          </NoticeBanner>
+        ) : emailStatus?.status === 'sent' ? (
           <NoticeBanner tone="success">
             {emailStatus.message || 'An informational activation confirmation email has been sent to your Ormoc school email.'}
           </NoticeBanner>
-        ) : emailStatus?.status === 'queued' || emailStatus?.status === 'accepted' ? (
+        ) : emailStatus?.status === 'queued' ? (
           <NoticeBanner tone="info">
-            {emailStatus.message || `Confirmation email status: ${emailStatus.status}. Check your school inbox shortly.`}
+            {emailStatus.message || 'Activation confirmation email is queued for delivery.'}
           </NoticeBanner>
         ) : emailFailed ? (
-          <NoticeBanner
-            tone="warning"
-            title="Confirmation email was not delivered"
-            action={
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleRetryConfirmationEmail()}>
-                {busy ? 'Retrying…' : 'Retry confirmation email'}
-              </Button>
-            }
-          >
-            {emailStatus.message || 'Your account is active, but the informational confirmation email failed to send.'}
-            {emailRetryError ? <p className="mt-1 font-semibold text-[#b42318]">{emailRetryError}</p> : null}
+          <NoticeBanner tone="warning" title="Confirmation email could not be sent">
+            <p>{emailStatus.message || 'Your account is active, but the informational confirmation email failed to send.'}</p>
+            <p className="mt-1 text-xs">
+              {canRetryAfterSignIn
+                ? 'Sign in with your activated account to retry sending your confirmation email, or contact the library.'
+                : 'Your account remains active. Contact the library if you need confirmation assistance.'}
+            </p>
           </NoticeBanner>
         ) : emailStatus?.status === 'not_configured' ? (
           <NoticeBanner tone="info">
@@ -208,10 +202,20 @@ export function RosterRegistrationForm({ fieldClass, busy, terms: initialTerms, 
 
         <TermsAcknowledgmentCard
           terms={activeTerms}
+          termsApprovalRequired={isTermsPendingApproval}
           busy={busy}
           error={termsError}
-          submitLabel="Acknowledge and continue to sign in"
+          submitLabel={canRetryAfterSignIn ? 'Acknowledge and sign in to retry confirmation' : 'Acknowledge and continue to sign in'}
           onAcknowledge={() => void handleAcknowledgeTerms()}
+          continueAction={
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => onComplete(activated.schoolId, { retryConfirmation: canRetryAfterSignIn })}
+            >
+              {canRetryAfterSignIn ? 'Sign in to retry confirmation' : 'Continue to sign in'}
+            </Button>
+          }
         />
       </div>
     )

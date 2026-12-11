@@ -16,6 +16,7 @@ export function TermsAcknowledgmentPage() {
   const navigate = useNavigate()
   const identity = getCurrentIdentity()
   const [terms, setTerms] = useState<ActivationTerms | null>(null)
+  const [termsApprovalRequired, setTermsApprovalRequired] = useState(true)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -32,10 +33,16 @@ export function TermsAcknowledgmentPage() {
     const controller = new AbortController()
     getTermsStatus(controller.signal)
       .then(result => {
-        if (!controller.signal.aborted && result?.terms) setTerms(result.terms)
+        if (!controller.signal.aborted) {
+          setTerms(result.terms ?? null)
+          setTermsApprovalRequired(Boolean(result.termsApprovalRequired || !result.terms?.content || !result.terms?.version))
+        }
       })
       .catch(() => {
-        /* Terms text fallback is handled safely inside TermsAcknowledgmentCard. */
+        if (!controller.signal.aborted) {
+          setTerms(null)
+          setTermsApprovalRequired(true)
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -44,13 +51,15 @@ export function TermsAcknowledgmentPage() {
   }, [identity?.userId, identity?.role, navigate])
 
   async function handleAcknowledge() {
-    if (!identity || busy) return
+    if (!identity || busy || !terms?.version || termsApprovalRequired) return
     setBusy(true)
     setError('')
     try {
-      await acceptTerms({ termsVersion: terms?.version, schoolId: identity.schoolId })
-      markTermsAccepted()
-      navigate(dashboardForRole(identity.role), { replace: true })
+      const response = await acceptTerms({ termsVersion: terms.version })
+      if (response.accepted) {
+        markTermsAccepted()
+        navigate(dashboardForRole(identity.role), { replace: true })
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to record terms acknowledgment. Try again.')
     } finally {
@@ -76,7 +85,7 @@ export function TermsAcknowledgmentPage() {
       <PageHeader
         eyebrow="Account activation"
         title="Terms and conditions"
-        description="Acknowledge the STI College Ormoc Library terms and conditions before entering your library portal."
+        description="Review the official STI College Ormoc Library terms and conditions."
       />
       <SectionCard className="p-6">
         {loading ? (
@@ -86,6 +95,7 @@ export function TermsAcknowledgmentPage() {
         ) : (
           <TermsAcknowledgmentCard
             terms={terms}
+            termsApprovalRequired={termsApprovalRequired}
             busy={busy}
             error={error}
             submitLabel="Acknowledge and enter portal"
