@@ -12,10 +12,10 @@ test('effective roster counts, lifecycle, filters and pages share one Postgres s
       CREATE TABLE enrollment_roster_imports(roster_id int PRIMARY KEY,semester_id int,roster_role text,complete boolean,uploaded_by int);
       CREATE TABLE enrollment_roster_students(roster_id int,school_id text,student_name text,school_email text,program text,year_level text);
       CREATE TABLE accounts(account_id int PRIMARY KEY,school_id text UNIQUE,role text,account_status text,user_id int);
-      CREATE TABLE users(user_id int PRIMARY KEY,email text);
+      CREATE TABLE users(user_id int PRIMARY KEY,email text,school_id text,institutional_id text);
       CREATE TABLE enrollment_semester_members(semester_id int,school_id text,account_id int,closed_status text,closed_auth_version int);
       CREATE TABLE enrollment_signup_challenges(semester_id int,roster_role text,school_id text,school_email text,roster_id int,expires_at timestamptz,code_hash text,grant_hash text);
-      CREATE TABLE registration_requests(school_id text,requested_role text,status text);
+      CREATE TABLE registration_requests(school_id text,requested_role text,status text,email text);
       INSERT INTO enrollment_roster_imports VALUES(1,1,'Student',true,1),(2,1,'Student',false,1),(3,1,'Student',true,1),(4,1,'Student',false,1),(5,1,'Faculty',true,1),(6,2,'Student',true,1);
       INSERT INTO enrollment_roster_students VALUES
         (1,'obsolete','Old','old@ormoc.sti.edu.ph','BSIT','1st Year'),
@@ -30,7 +30,7 @@ test('effective roster counts, lifecycle, filters and pages share one Postgres s
         (5,'OMC001','Faculty','f@ormoc.sti.edu.ph','GE',''),
         (6,'other-term','Other','o@ormoc.sti.edu.ph','BSIT','1st Year');
       INSERT INTO accounts VALUES(2,'002','Student','Active',2),(3,'003','Student','Deactivated',3),(4,'004','Student','Archived',4);
-      INSERT INTO users VALUES(2,'b@ormoc.sti.edu.ph'),(3,'c@ormoc.sti.edu.ph'),(4,'d@ormoc.sti.edu.ph');
+      INSERT INTO users(user_id,email) VALUES(2,'b@ormoc.sti.edu.ph'),(3,'c@ormoc.sti.edu.ph'),(4,'d@ormoc.sti.edu.ph');
       INSERT INTO enrollment_signup_challenges VALUES(1,'Student','005','e@ormoc.sti.edu.ph',3,NOW()+interval '1 hour','hash',NULL);
     `)
     const q = { execute: async (sql: string, values: unknown[]) => [(await pg.query(toPgPlaceholders(sql), values)).rows] }
@@ -49,6 +49,13 @@ test('effective roster counts, lifecycle, filters and pages share one Postgres s
     assert.equal(emptyPage.totalImported, 6)
     assert.equal((await read({ program: 'missing' })).filteredTotal, 0)
     assert.equal((await readEnrollmentRoster(q as never,'Faculty',1,1,'',{})).totalImported, 1)
+    await pg.exec(`INSERT INTO users VALUES(6,'other-address@ormoc.sti.edu.ph','006','006')`)
+    assert.equal((await read()).counts.inconsistent,1)
+    assert.equal((await read()).counts.unregistered,1)
+    await pg.exec('DELETE FROM users WHERE user_id=6')
+    await pg.exec(`INSERT INTO accounts VALUES(6,'006','Faculty','Active',NULL)`)
+    assert.equal((await read()).rows.find(row=>row.school_id==='006')?.registration_status,null)
+    await pg.exec('DELETE FROM accounts WHERE account_id=6')
     await pg.exec(`CREATE TABLE enrollment_semesters(semester_id int,ended_at timestamptz,started_at timestamptz,scheduled_end_at timestamptz);
       INSERT INTO enrollment_semesters VALUES(1,NULL,NOW()-interval '1 hour',NOW()+interval '1 hour')`)
     const previous = process.env.ENROLLMENT_ROSTER_ENABLED

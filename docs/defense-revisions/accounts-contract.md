@@ -43,6 +43,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 - Current directory ends at `096_category_compartments.sql`; tracker says applied 096, next 097 (older header/wiki numbers are stale).
 - Accounts reserves **097** if an additive acknowledgment migration is needed. Operations should use **098+**. No final migration file created yet; integration lead must confirm reservation before final numbering.
 - Shared middleware changes, if needed to enforce terms, will be described here for operations/integration review.
+- Operations contract now confirms the same base and reserves 098. This branch currently needs **no migration** and changes no shared middleware. Reservation 097 is only for prospective terms persistence after approved terms are supplied; 098 has no dependency on an absent 097 file.
 
 ## Progress and evidence
 
@@ -76,6 +77,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 - `GET /api/v1/admin/users/summary` adds numeric `unregistered_students`, `registered_not_activated_students`, and `registration_semester_id`; no semester returns zero counts. Use current active semester, otherwise newest draft with a Student roster. Admin/Librarian (`accounts.manage`) only, private/no-store.
 - `GET /api/v1/admin/users/directory?registration_status=...` supports the same lifecycle values. Pending/unregistered entries come from that semester's Student roster; existing accounts remain in the normal directory. Existing `status=Not registered` stays supported.
 - Frontend should refresh summary on page load/refocus and after roster/activation changes; derive the in-app alert from the count and open the filtered roster. No notification job or email reminder was added.
+- Effective roster results deliberately omit people removed by a later complete replacement. Their historical accounts, semester membership and closure records are preserved; they are not counted as currently imported identities.
 
 ### Academic options and enrollment validation
 
@@ -92,3 +94,27 @@ Academic options will reuse maintained definitions. School email must satisfy th
 - No Sex requirement exists in current backend. Legacy Sex/Gender columns remain ignored; no database field is dropped or cleared.
 - Faculty numeric text `00123` becomes `OMC00123`; `omc00123` becomes `OMC00123`; full legacy alphanumeric IDs remain accepted for compatibility. Repeated OMC prefixes, embedded whitespace, separators and unsupported characters fail. Spreadsheet numeric cells still require correction to text because lost leading zeroes cannot be recovered.
 - Login/recovery first preserve exact IDs and support the numeric Faculty alias. Auto activation checks Student and Faculty roster candidates and rejects ambiguous matches. No existing IDs are rewritten.
+
+### Activation confirmation — milestone 2
+
+All three existing completion paths (`/account-activation/complete`, `/roster-registration/complete`, `/faculty-roster-registration/complete`) retain the verified challenge/grant/password body. Activation commits before the informational email call. The response adds:
+
+```json
+{"status":"Active","schoolId":"OMC00123","role":"Faculty","confirmationEmail":{"status":"accepted","message":"Your account is active. The email provider accepted the confirmation message; inbox delivery is not confirmed.","retryable":false}}
+```
+
+- `confirmationEmail.status`: `accepted`, `failed`, or `not_configured`. Accepted means provider acceptance only. No inbox-delivery claim.
+- Failure does not roll back the created account or claim that email succeeded. `retryable:true` directs the person to sign in and retry, or contact the library.
+- `POST /api/v1/auth/account-activation/resend-confirmation`: **authenticated Student/Faculty session required**, existing cookie CSRF required, three requests per account per 15 minutes. Body is not needed; only the authenticated account's saved school email is used. A caller-supplied school ID or address cannot select another recipient. Returns `{confirmationEmail}` in the existing envelope. This endpoint does not create accounts.
+- Existing registration grants are still consumed. Replaying completion cannot create another account or resend confirmation; use the authenticated retry route.
+- No confirmation email is sent by a test; test senders are injected.
+
+### Revision 8 policy gate — not ready for release
+
+**BLOCKED — POLICY DECISION:** no approved Terms and Conditions content/version was found in source, the preserved Final Draft, or Administrative System Flow PDFs. The owner has been asked to identify or supply it. The acknowledgment-before-portal rule is approved, but inventing official text is prohibited.
+
+- `GET /api/v1/auth/account-activation` adds `terms:null` and `termsApprovalRequired:true` while this remains unresolved.
+- Terms acknowledgment persistence and protected-access enforcement are **not implemented**. No acknowledgment endpoint or terms migration exists yet. Existing protected access is unchanged.
+- Frontend must not treat a fallback policy notice or local checkbox as recorded official acknowledgment, and must not infer that an activation confirmation email verifies terms acceptance.
+- Frontend's currently proposed unauthenticated retry with `{school_id}` is not authorized by this contract. Retry requires sign-in to avoid exposing or spamming another account's address.
+- Integration lead must withhold Revision 8 terms sign-off until approved content is provided, then coordinate the server-side acknowledgment gate and matching frontend flow. Unrelated revisions can integrate independently.

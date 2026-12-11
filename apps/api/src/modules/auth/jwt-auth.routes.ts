@@ -18,6 +18,7 @@ import { env } from '../../config/env.js'
 import { HttpError } from '../../core/http-error.ts'
 import { activeEnrollmentSemester, enrollmentEnabled, rosterRegistrationRequired } from '../enrollment/enrollment-policy.ts'
 import { autoRosterRegistration, rosterRegistration, facultyRosterRegistration } from '../enrollment/roster-registration.service.ts'
+import { resendActivationConfirmation } from './activation-confirmation.ts'
 
 type Service = typeof jwtAuthService
 export function createJwtLoginController(service: Service = jwtAuthService) {
@@ -129,11 +130,17 @@ for(const step of ['begin','verify','complete'] as const)jwtAuthRouter.post(`/fa
 })
 jwtAuthRouter.get('/account-activation',async (_request,response,next)=>{
   response.set('Cache-Control','no-store')
-  try{response.json({success:true,data:{enabled:enrollmentEnabled(),open:enrollmentEnabled()&&Boolean(await activeEnrollmentSemester(db))}})}catch(e){next(e)}
+  try{response.json({success:true,data:{enabled:enrollmentEnabled(),open:enrollmentEnabled()&&Boolean(await activeEnrollmentSemester(db)),terms:null,termsApprovalRequired:true}})}catch(e){next(e)}
 })
 for(const step of ['begin','verify','complete'] as const)jwtAuthRouter.post(`/account-activation/${step}`,step==='begin'?rosterCodeLimiter:rosterStepLimiter,async(request,response,next)=>{
   response.set('Cache-Control','no-store')
   try{response.json({success:true,data:await autoRosterRegistration[step](request.body)})}catch(e){next(e)}
+})
+const confirmationLimiter=rateLimit({windowMs:15*60_000,limit:3,standardHeaders:'draft-8',legacyHeaders:false,
+  keyGenerator:(_request,response)=>String(response.locals.authenticatedUser.accountId)})
+jwtAuthRouter.post('/account-activation/resend-confirmation',authenticateJwt,ensureActiveJwtAccount,requireJwtRoles('Student','Faculty'),requireJwtCsrf,confirmationLimiter,async(_request,response,next)=>{
+  response.set('Cache-Control','no-store')
+  try{response.json({success:true,data:await resendActivationConfirmation(response.locals.authenticatedUser.accountId)})}catch(error){next(error)}
 })
 const ownershipSetupLimiter=rateLimit({windowMs:15*60_000,limit:30,standardHeaders:'draft-8',legacyHeaders:false})
 for(const action of ['setupPreview','complete'] as const)jwtAuthRouter.post(`/ownership-setup/${action==='setupPreview'?'preview':'complete'}`,ownershipSetupLimiter,async(request,response,next)=>{

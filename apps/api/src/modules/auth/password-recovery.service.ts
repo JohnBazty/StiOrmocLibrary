@@ -1,4 +1,3 @@
-import { normalizeFacultyId } from './account-auth.validation.ts'
 import { createHmac, randomInt, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import bcrypt from 'bcrypt'
 import type { Pool, PoolConnection, RowDataPacket } from '../../config/db.js'
@@ -86,7 +85,7 @@ export function createPasswordRecoveryService(
       const publicId = randomUUID()
       const timestamp = now()
       const delivery = await transaction(async connection => {
-        const account = await eligible(connection, `(UPPER(a.school_id)=? OR LOWER(u.email)=? OR (a.role='Faculty' AND a.school_id=?))`, [identifier.toUpperCase(), identifier.toLowerCase(),normalizeFacultyId(identifier)], portal)
+        const account = await eligible(connection, '(UPPER(a.school_id)=? OR LOWER(u.email)=?)', [identifier.toUpperCase(), identifier.toLowerCase()], portal)
         if (!account) return null
         const [rows] = await connection.execute<Challenge[]>('SELECT * FROM account_recovery_challenges WHERE account_id=? FOR UPDATE', [account.account_id])
         const previous = rows[0]

@@ -9,12 +9,14 @@ const text = (value: unknown, limit: number) => typeof value === 'string' ? valu
 export const rosterAccountsSql = (role: RosterRole) => `SELECT r.*,a.account_id,a.account_status,u.email AS account_email,
   CASE WHEN a.account_id IS NOT NULL THEN 'activated'
     WHEN EXISTS(SELECT 1 FROM accounts other WHERE other.school_id=r.school_id)
-      OR EXISTS(SELECT 1 FROM users other WHERE LOWER(other.email)=LOWER(r.school_email)) THEN NULL
+      OR EXISTS(SELECT 1 FROM users other WHERE LOWER(other.email)=LOWER(r.school_email)
+        OR other.school_id=r.school_id OR other.institutional_id=r.school_id) THEN NULL
     WHEN EXISTS(SELECT 1 FROM enrollment_signup_challenges c WHERE c.semester_id=r.semester_id
       AND c.roster_role='${role}' AND c.school_id=r.school_id AND c.roster_id=r.roster_id
       AND c.school_email=r.school_email AND c.expires_at>clock_timestamp() AND (c.code_hash IS NOT NULL OR c.grant_hash IS NOT NULL))
       OR EXISTS(SELECT 1 FROM registration_requests pending WHERE pending.school_id=r.school_id
-        AND pending.requested_role='${role}' AND pending.status IN ('PendingEmail','PendingApproval'))
+        AND pending.requested_role='${role}' AND LOWER(pending.email)=LOWER(r.school_email)
+        AND pending.status IN ('PendingEmail','PendingApproval'))
       THEN 'registered_not_activated' ELSE 'not_registered' END AS registration_status
   FROM (${rosterSql(role)}) r
   LEFT JOIN accounts a ON a.school_id=r.school_id AND a.role='${role}'

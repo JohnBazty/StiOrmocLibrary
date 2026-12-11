@@ -21,7 +21,8 @@ export function createPasswordResetLinks(database:Pool=db,send=sendSchoolEmail,c
    await transaction(async q=>{
     const [accounts]=await q.execute<RowDataPacket[]>(`SELECT a.account_id,a.auth_version,u.email FROM accounts a JOIN users u ON u.user_id=a.user_id
       WHERE (UPPER(a.school_id)=? OR LOWER(u.email)=? OR (a.role='Faculty' AND a.school_id=?)) AND a.role IN ('Student','Faculty','Staff','Librarian','Admin')
-      AND a.account_status='Active' AND u.account_status='Active' FOR UPDATE OF a,u`,[identifier.toUpperCase(),identifier.toLowerCase(),normalizeFacultyId(identifier)])
+      AND a.account_status='Active' AND u.account_status='Active'
+      ORDER BY (UPPER(a.school_id)=?) DESC,a.account_id LIMIT 1 FOR UPDATE OF a,u`,[identifier.toUpperCase(),identifier.toLowerCase(),normalizeFacultyId(identifier),identifier.toUpperCase()])
     const account=accounts[0]
     if(!account||!isInstitutionalEmail(account.email))return
     const now=clock()
