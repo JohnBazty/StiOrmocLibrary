@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { catalogAuthLink } from '../catalog/catalog-login-continuation'
 import { AuthMessage } from './AuthMessage'
 import { useAuthPopupBusy } from './PublicAuthLayout'
-import { accountActivationRequest } from './auth-api'
+import { accountActivationRequest, type AccountActivationStatusResponse, type ActivationTerms } from './auth-api'
 import { RosterRegistrationForm } from './RosterRegistrationForm'
 
 const fieldClass = 'h-12 w-full rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] px-4 text-sm text-[#0b5ea2] outline-none transition placeholder:text-[#0b5ea2]/40 focus:border-[#0b5ea2] focus:ring-4 focus:ring-[#0b5ea2]/10'
@@ -15,14 +15,18 @@ export function RegistrationPage({ popup = false }: { popup?: boolean }) {
   const loginLink = catalogAuthLink('/login', location.search)
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<'loading' | 'open' | 'closed' | 'unavailable'>('loading')
+  const [terms, setTerms] = useState<ActivationTerms | null>(null)
   const [retry, setRetry] = useState(0)
   useAuthPopupBusy(busy)
 
   useEffect(() => {
     const controller = new AbortController()
-    accountActivationRequest<{ enabled: boolean; open: boolean }>('', undefined, controller.signal)
+    accountActivationRequest<AccountActivationStatusResponse>('', undefined, controller.signal)
       .then(result => {
-        if (!controller.signal.aborted) setMode(result.enabled ? result.open ? 'open' : 'closed' : 'unavailable')
+        if (!controller.signal.aborted) {
+          setTerms(result.terms ?? null)
+          setMode(result.enabled ? result.open ? 'open' : 'closed' : 'unavailable')
+        }
       })
       .catch(() => { if (!controller.signal.aborted) setMode('unavailable') })
     return () => controller.abort()
@@ -41,7 +45,7 @@ export function RegistrationPage({ popup = false }: { popup?: boolean }) {
         <section className={popup ? '' : 'p-6 sm:p-10'}>
           {!popup && <p className="text-xs font-black uppercase tracking-[.18em] text-[#0b5ea2]/55">New account</p>}<h2 id={popup ? 'auth-form-heading' : undefined} className="mt-2 font-display text-3xl font-black tracking-tight text-[#0b5ea2]">Account Activation</h2>
           {popup && <p className="mt-2 text-sm leading-relaxed opacity-65">Your library account comes from the school roster. Verify your school email to activate it.</p>}
-          {mode === 'open' && <RosterRegistrationForm fieldClass={fieldClass} busy={busy} onBusy={setBusy}
+          {mode === 'open' && <RosterRegistrationForm fieldClass={fieldClass} busy={busy} terms={terms} onBusy={setBusy}
             onComplete={schoolId => navigate(loginLink, { replace: true, state: { ...location.state, registrationSuccess: true, registrationSchoolId: schoolId } })} />}
           {mode === 'loading' && <p className="mt-4 text-sm" role="status">Checking whether account activation is open…</p>}
           {mode === 'closed' && <p className="mt-4 text-sm" role="status">Account activation opens when the library starts the semester. If you already have an account, sign in below.</p>}

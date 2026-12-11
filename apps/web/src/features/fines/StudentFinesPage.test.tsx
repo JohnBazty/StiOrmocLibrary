@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StudentFinesPage } from './StudentFinesPage'
 import { MemoryRouter } from 'react-router-dom'
@@ -48,6 +48,27 @@ expect(screen.getByText('You have no violation fine records.')).toBeTruthy()
     render(<MemoryRouter><StudentFinesPage /></MemoryRouter>)
     expect(await screen.findByText('Voided / adjusted: ₱28.00')).toBeTruthy()
     expect(screen.queryByText(/Waived or reduced/i)).toBeNull()
+  })
+  it('opens the finalized overdue fine breakdown dialog when fineBreakdown is present', async () => {
+    api.mine.mockResolvedValue({
+      ...empty,
+      summary: { ...empty.summary, assessed: 36, outstanding: 36 },
+      items: [{
+        id: 'F-12', fineId: 12, lostBookReportId: null, title: 'Database Systems', type: 'Overdue', typeLabel: 'Overdue',
+        reason: 'Cumulative overdue fine', occurredAt: '2026-12-17T09:50:00+08:00', assessed: 36, paid: 0, adjusted: 0,
+        balance: 36, status: 'Unpaid', paymentAllowed: false,
+        fineBreakdown: {
+          mode: 'finalized', isOverdue: true, dueAt: '2026-12-16T08:59:00+08:00', evaluatedAt: '2026-12-17T09:50:00+08:00',
+          hourlyRate: 2, dailyRate: 10, maximumFine: 500, totalBillableHours: 13, hourlySubtotal: 26,
+          billableDays: 1, dailySubtotal: 10, combinedBeforeCap: 36, capAdjustment: 0, capApplied: false, finalAmount: 36,
+          hourlyByDate: [],
+        },
+      }],
+    })
+    render(<MemoryRouter><StudentFinesPage /></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: 'View breakdown' }))
+    expect(await screen.findByText('Final recorded fine')).toBeTruthy()
+    expect(screen.getAllByText('₱36.00').length).toBeGreaterThanOrEqual(2)
   })
 })
 

@@ -26,6 +26,19 @@ const label = (r: ReservationQueueItem) =>
     cancelled: 'Cancelled',
   }[r.status])
 
+function readInitialFilters(params: URLSearchParams): ReservationFilters {
+  const kindParam = params.get('kind')
+  const kind: ReservationFilters['kind'] = kindParam === 'CartHandover' ? 'CartHandover' : initial.kind
+  return {
+    status: params.get('status') ?? initial.status,
+    dateFrom: params.get('dateFrom') ?? initial.dateFrom,
+    dateTo: params.get('dateTo') ?? initial.dateTo,
+    user: params.get('user') ?? initial.user,
+    role: params.get('role') ?? initial.role,
+    kind,
+  }
+}
+
 export function AdminReservationQueuePage() {
   const [params, setParams] = useSearchParams()
   const scheduled = params.get('tab') === 'scheduled'
@@ -38,10 +51,14 @@ export function AdminReservationQueuePage() {
     setParams(next, { replace: true })
   }
 
-  const [filters, setFilters] = useState(initial)
+  const [filters, setFilters] = useState(() => readInitialFilters(params))
   const [page, setPage] = useState(1)
-  const query = useLiveQuery(`reservation-queue:${JSON.stringify(filters)}:${page}`, () => reservationApi.queue(filters, page))
+  const query = useLiveQuery(
+    `reservation-queue:${JSON.stringify(filters)}:${page}`,
+    signal => reservationApi.queue(filters, page, signal),
+  )
   const items = query.data?.items ?? []
+  const total = query.data?.pagination.total ?? items.length
   const pages = query.data?.pagination.pages ?? 1
   const loading = query.loading
   const load = query.refresh
@@ -254,8 +271,27 @@ export function AdminReservationQueuePage() {
 
           {loading && !query.data ? (
             <SectionCard className="p-8 text-center text-sm text-[var(--sl-text-secondary)]">Loading book requests…</SectionCard>
+          ) : query.error && !items.length ? (
+            <SectionCard className="p-6">
+              <NoticeBanner tone="error">
+                {query.error.message || 'Unable to load the reservation queue right now.'}
+              </NoticeBanner>
+              <div className="mt-3">
+                <Button variant="secondary" size="sm" onClick={() => void load()}>
+                  Retry
+                </Button>
+              </div>
+            </SectionCard>
           ) : items.length ? (
             <SectionCard className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sl-border)] px-5 py-3">
+                <h2 className="font-display text-sm font-semibold text-[var(--sl-text-header)]">
+                  {cart ? 'Cart handovers' : 'Book reservations'}
+                </h2>
+                <span className="text-xs font-medium text-[var(--sl-text-muted)] tabular-nums">
+                  {total} matching {total === 1 ? 'request' : 'requests'}
+                </span>
+              </div>
               <ResponsiveTable label="Reservation queue table">
                 <table className="w-full min-w-[980px] text-left text-sm">
                   <caption className="sr-only">Reservation queue in original waiting order</caption>

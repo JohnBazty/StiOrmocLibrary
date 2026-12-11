@@ -25,7 +25,7 @@ it.each(['staff','admin'] as const)('retains the existing restricted %s navigati
  render(<MemoryRouter initialEntries={[`/${role}/dashboard`]}><ThemeProvider><Routes><Route element={<PortalLayout role={role}/> }><Route path={`/${role}/dashboard`} element={<h1>Workspace content</h1>}/></Route></Routes></ThemeProvider></MemoryRouter>)
  expect(screen.queryByRole('list',{name:'Admin menu'})).toBeNull()
  expect(screen.queryByRole('link',{name:'Book register'})).toBeNull()
- expect(screen.getByRole('link',{name:role==='staff'?'Printing queue':'Users'})).toBeTruthy()
+ expect(screen.getByRole('link',{name:role==='staff'?'Printing queue':'Library Users'})).toBeTruthy()
 })
 it('previews notices, marks one read, and clears the shortcut and badge after deleting the inbox', async () => {
   const ready = { notificationId: 17, title: 'Book ready for pickup', body: 'Pick up your book at the counter.', type: 'Reservation Arrival', actionPath: '/student/reservations', isRead: false, createdAt: '2026-11-09T08:00:00Z' }

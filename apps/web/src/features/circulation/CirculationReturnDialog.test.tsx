@@ -124,4 +124,130 @@ describe('Return review dialog', () => {
     await waitFor(() => expect(api.returnCopy).toHaveBeenCalled())
     expect(api.returnCopy.mock.calls[0].slice(2)).toEqual(['Damaged', 'Spilled water on pages', 12])
   })
+
+  it('displays estimated PHP 36 fine preview without saving on open, refresh, or cancel', async () => {
+    const overduePreview = {
+      ...preview,
+      isOverdue: true,
+      proposedReturnAt: '2026-12-17T09:50:00+08:00',
+      fineReviewToken: 'review-tok-1',
+      finePreview: {
+        currency: 'PHP',
+        timezone: 'Asia/Manila',
+        mode: 'estimated',
+        isOverdue: true,
+        dueAt: '2026-12-16T08:59:00+08:00',
+        evaluatedAt: '2026-12-17T09:50:00+08:00',
+        hourlyRate: 2,
+        dailyRate: 10,
+        maximumFine: 500,
+        totalBillableHours: 13,
+        hourlySubtotal: 26,
+        billableDays: 1,
+        dailySubtotal: 10,
+        combinedBeforeCap: 36,
+        capAdjustment: 0,
+        capApplied: false,
+        finalAmount: 36,
+        hourlyByDate: [
+          { date: '2026-12-16', operatingHours: '08:00–19:00', billableMinutes: 601, billableHours: 11, rate: 2, subtotal: 22, dailyCharge: 0 },
+          { date: '2026-12-17', operatingHours: '08:00–19:00', billableMinutes: 110, billableHours: 2, rate: 2, subtotal: 4, dailyCharge: 10 },
+        ],
+      },
+    }
+    api.returnPreview.mockResolvedValue(overduePreview)
+    const onClose = vi.fn()
+    const onReturned = vi.fn()
+    render(<CirculationReturnDialog barcode="COPY-7" onClose={onClose} onReturned={onReturned} />)
+
+    await screen.findByText('Estimated preview')
+    expect(screen.getAllByText('₱36.00').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('11 hrs')).toBeTruthy()
+    expect(screen.getByText('2 hrs')).toBeTruthy()
+    expect(api.returnCopy).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh preview' }))
+    await waitFor(() => expect(api.returnPreview).toHaveBeenCalledTimes(2))
+    expect(api.returnCopy).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(api.returnCopy).not.toHaveBeenCalled()
+    expect(onReturned).not.toHaveBeenCalled()
+  })
+
+  it('offers Reload preview when backend rejects a stale fine preview and displays finalized breakdown on confirmation', async () => {
+    const overduePreview = {
+      ...preview,
+      isOverdue: true,
+      proposedReturnAt: '2026-12-17T09:50:00+08:00',
+      fineReviewToken: 'review-tok-stale',
+      finePreview: {
+        mode: 'estimated',
+        isOverdue: true,
+        dueAt: '2026-12-16T08:59:00+08:00',
+        evaluatedAt: '2026-12-17T09:50:00+08:00',
+        hourlyRate: 2,
+        dailyRate: 10,
+        totalBillableHours: 13,
+        hourlySubtotal: 26,
+        billableDays: 1,
+        dailySubtotal: 10,
+        combinedBeforeCap: 36,
+        finalAmount: 36,
+        hourlyByDate: [],
+      },
+    }
+    const staleErr = Object.assign(new Error('Fine preview changed. Review the updated amount before confirming.'), {
+      code: 'DESK_RETURN_FINE_CHANGED',
+      status: 409,
+    })
+    api.returnPreview.mockResolvedValue(overduePreview)
+    api.returnCopy
+      .mockRejectedValueOnce(staleErr)
+      .mockResolvedValueOnce({
+        title: 'Test Book',
+        assessmentNeeded: false,
+        returnedAt: '2026-12-17T10:02:00+08:00',
+        fineAmount: 38,
+        fineId: 91,
+        fineBreakdown: {
+          mode: 'finalized',
+          isOverdue: true,
+          dueAt: '2026-12-16T08:59:00+08:00',
+          evaluatedAt: '2026-12-17T10:02:00+08:00',
+          hourlyRate: 2,
+          dailyRate: 10,
+          totalBillableHours: 14,
+          hourlySubtotal: 28,
+          billableDays: 1,
+          dailySubtotal: 10,
+          combinedBeforeCap: 38,
+          finalAmount: 38,
+          hourlyByDate: [],
+        },
+      })
+
+    const onReturned = vi.fn()
+    render(<CirculationReturnDialog barcode="COPY-7" onClose={() => {}} onReturned={onReturned} />)
+
+    await screen.findByText('Estimated preview')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm return' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
+
+    await screen.findByText(/Fine preview changed/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload preview' }))
+    await waitFor(() => expect(api.returnPreview).toHaveBeenCalledTimes(2))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm return' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, save' }))
+
+    await screen.findByRole('heading', { name: 'Return recorded' })
+    expect(screen.getByText('Final recorded fine')).toBeTruthy()
+    expect(screen.getAllByText('₱38.00').length).toBeGreaterThanOrEqual(2)
+    expect(onReturned).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onReturned).toHaveBeenCalledWith('Test Book returned.')
+  })
 })

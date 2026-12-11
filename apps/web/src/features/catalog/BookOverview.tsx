@@ -9,6 +9,7 @@ import { BookAvailabilityInfo } from './BookAvailabilityInfo'
 import { BookCoverThumbnail } from './BookCoverThumbnail'
 import { CatalogDetailsPanel } from './CatalogDetailsPanel'
 import { ConfirmBookActionDialog, type BorrowableCopyOption } from './ConfirmBookActionDialog'
+import { formatBorrowerCopyLabel } from './copy-selection'
 import { validateBookCartAddition } from './book-cart'
 import { fetchBookOverview } from './book-catalog-api'
 import { catalogApi } from './catalog-api'
@@ -26,7 +27,11 @@ type Props = {
   alreadyReserved?: boolean
   libraryClosed?: boolean
   hasUnpaidFines?: boolean
-  onAddToCart: (book: BookCatalogItem & { selectedCopyId?: number | null; selectedAccessionNumber?: string | null; selectedBarcode?: string | null }) => void
+  onAddToCart: (book: BookCatalogItem & {
+    selectedCopyId?: number | null
+    selectedCondition?: string | null
+    selectedShelf?: string | null
+  }) => void
   onClose: () => void
   onReserve?: (book: BookCatalogItem) => void
   onRequest?: (book: BookCatalogItem) => void
@@ -93,18 +98,22 @@ export function BookOverview({
   const availableCopies = useMemo<BorrowableCopyOption[]>(
     () =>
       copies
-        .filter((copy) => copy.availability === 'Available')
+        .filter((copy) => copy.canBorrow ?? copy.availability === 'Available')
         .map((copy) => ({
           copyId: copy.copyId,
           accessionNumber: copy.accessionNumber,
           barcode: copy.barcode,
-          condition: copy.condition,
+          condition: copy.conditionLabel ?? copy.condition,
+          conditionLabel: copy.conditionLabel ?? copy.condition,
           shelf: copy.shelf,
           deweyCode: copy.deweyCode ?? null,
+          availability: copy.availability,
+          canBorrow: copy.canBorrow ?? copy.availability === 'Available',
         })),
     [copies],
   )
-  const canChooseCopy = ['Student', 'Faculty'].includes(role) && availableCopies.length > 1
+  const isBorrower = ['Student', 'Faculty'].includes(role)
+  const canChooseCopy = isBorrower && availableCopies.length > 1
   const selectedCopy = availableCopies.find((copy) => copy.copyId === selectedCopyId) ?? availableCopies[0] ?? null
 
   useEffect(() => {
@@ -198,8 +207,8 @@ export function BookOverview({
       ...(copyToUse
         ? {
             selectedCopyId: copyToUse.copyId,
-            selectedAccessionNumber: copyToUse.accessionNumber,
-            selectedBarcode: copyToUse.barcode,
+            selectedCondition: formatBorrowerCopyLabel(copyToUse, availableCopies).primary,
+            selectedShelf: copyToUse.shelf,
           }
         : {}),
     })
@@ -408,9 +417,15 @@ export function BookOverview({
                                       Choose
                                     </th>
                                   ) : null}
-                                  <th scope="col" className="px-3 py-2.5">
-                                    Accession &amp; barcode
-                                  </th>
+                                  {!isBorrower ? (
+                                    <th scope="col" className="px-3 py-2.5">
+                                      Accession &amp; barcode
+                                    </th>
+                                  ) : (
+                                    <th scope="col" className="px-3 py-2.5">
+                                      Copy option
+                                    </th>
+                                  )}
                                   <th scope="col" className="px-3 py-2.5">
                                     Availability
                                   </th>
@@ -423,9 +438,15 @@ export function BookOverview({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[var(--sl-border)]">
-                                {pagedCopies.map((copy) => {
-                                  const isAvailable = copy.availability === 'Available'
+                                {pagedCopies.map((copy, copyIndex) => {
+                                  const isAvailable = copy.canBorrow ?? copy.availability === 'Available'
                                   const isSelected = canChooseCopy && isAvailable && copy.copyId === selectedCopy?.copyId
+                                  const borrowerLabel = isAvailable
+                                    ? formatBorrowerCopyLabel(
+                                        { ...copy, condition: copy.conditionLabel ?? copy.condition },
+                                        availableCopies,
+                                      )
+                                    : null
                                   return (
                                     <tr
                                       key={copy.copyId}
@@ -446,7 +467,7 @@ export function BookOverview({
                                             <input
                                               type="radio"
                                               name="overview-copy-choice"
-                                              aria-label={`Select copy ${copy.accessionNumber}`}
+                                              aria-label={`Select ${borrowerLabel?.primary ?? 'copy'} on ${copy.shelf}`}
                                               checked={isSelected}
                                               onChange={() => setSelectedCopyId(copy.copyId)}
                                               className="h-4 w-4 accent-[#0b5ea2]"
@@ -456,14 +477,20 @@ export function BookOverview({
                                           )}
                                         </td>
                                       ) : null}
-                                      <td className="px-3 py-2.5">
-                                        <strong className="block text-[var(--sl-text-header)]">
-                                          {copy.accessionNumber}
-                                        </strong>
-                                        <span className="font-mono text-[var(--sl-text-muted)]">
-                                          {copy.barcode}
-                                        </span>
-                                      </td>
+                                      {!isBorrower ? (
+                                        <td className="px-3 py-2.5">
+                                          <strong className="block text-[var(--sl-text-header)]">
+                                            {copy.accessionNumber}
+                                          </strong>
+                                          <span className="font-mono text-[var(--sl-text-muted)]">
+                                            {copy.barcode}
+                                          </span>
+                                        </td>
+                                      ) : (
+                                        <td className="px-3 py-2.5 font-semibold text-[var(--sl-text-header)]">
+                                          {borrowerLabel ? borrowerLabel.primary : `Copy ${(currentCopyPage - 1) * copyPageSize + copyIndex + 1}`}
+                                        </td>
+                                      )}
                                       <td className="px-3 py-2.5">
                                         <StatusBadge status={copy.availability} />
                                       </td>
@@ -546,7 +573,7 @@ export function BookOverview({
                       </span>
                       {canChooseCopy && selectedCopy ? (
                         <span className="inline-flex items-center rounded-full border border-[#0b5ea2]/25 bg-[#0b5ea2]/8 px-2.5 py-0.5 text-[11px] font-semibold text-[#0b5ea2] dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300">
-                          Selected copy: {selectedCopy.accessionNumber}
+                          Selected copy: {formatBorrowerCopyLabel(selectedCopy, availableCopies).primary}
                         </span>
                       ) : null}
                     </div>

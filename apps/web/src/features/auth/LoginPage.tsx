@@ -1,3 +1,4 @@
+import { collapseDuplicateFacultyPrefix } from '../../lib/campus-validation'
 import { RequiredMark } from '../../components/ui'
 import { ArrowLeft, Eye, EyeOff, IdCard, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { BrandLogo } from '../../components/BrandLogo'
@@ -133,7 +134,7 @@ export function LoginPage({ popup = false }: { popup?: boolean }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    const normalizedSchoolId = schoolId.trim().toUpperCase()
+    const normalizedSchoolId = collapseDuplicateFacultyPrefix(schoolId)
     const nextErrors: Record<string, string> = {}
     if (!normalizedSchoolId) nextErrors.school_id = 'Student ID or Faculty ID is required.'
     else if (!SCHOOL_ID.test(normalizedSchoolId)) nextErrors.school_id = 'Enter a valid Student ID or Faculty ID.'

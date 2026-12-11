@@ -63,6 +63,9 @@ describe('authentication pages', () => {
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'ExamplePass123' } })
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'ExamplePass123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText(/Account activated for 0001234/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have read and acknowledge/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Acknowledge and continue to sign in' }))
     expect(await screen.findByText('Sign in 0001234 ?catalogTitleId=42')).toBeTruthy()
   })
 

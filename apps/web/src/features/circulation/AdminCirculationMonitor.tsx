@@ -1,7 +1,9 @@
 import { formatLoanDate } from './loan-time'
 import { BookOpen, CalendarPlus, PackageCheck, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
+import { Button, EmptyState, LumoDialog, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
+import { OverdueFineBreakdownCard } from '../fines/OverdueFineBreakdownCard'
+import { normalizeFineBreakdown } from '../fines/fine-breakdown-types'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { reservationApi } from '../reservations/reservation-api'
 import { getCurrentIdentity } from '../auth/auth-storage'
@@ -35,6 +37,7 @@ export function AdminCirculationMonitor() {
   const [cancelCartError, setCancelCartError] = useState('')
   const [lostTarget, setLostTarget] = useState<CirculationMonitorData['items'][number] | null>(null)
   const [renewTarget, setRenewTarget] = useState<CirculationMonitorData['items'][number] | null>(null)
+  const [breakdownLoan, setBreakdownLoan] = useState<CirculationMonitorData['items'][number] | null>(null)
   const [lostError, setLostError] = useState('')
 
   const load = useCallback(async () => {
@@ -307,6 +310,11 @@ export function AdminCirculationMonitor() {
                     {item.status === 'Overdue' ? (
                       <Button size="sm" variant="secondary" disabled={locked} onClick={() => void penalty(item.transactionId)}>
                         Calculate penalty
+                      </Button>
+                    ) : null}
+                    {normalizeFineBreakdown(item.fineBreakdown) ? (
+                      <Button size="sm" variant="secondary" onClick={() => setBreakdownLoan(item)}>
+                        Fine breakdown
                       </Button>
                     ) : null}
                     <Button
@@ -657,6 +665,25 @@ export function AdminCirculationMonitor() {
           }}
           onConfirm={() => void reportLost()}
         />
+      ) : null}
+      {breakdownLoan ? (
+        <LumoDialog
+          eyebrow="Loan fine breakdown"
+          title={breakdownLoan.title}
+          size="md"
+          onClose={() => setBreakdownLoan(null)}
+          footer={<Button onClick={() => setBreakdownLoan(null)}>Close</Button>}
+        >
+          <p className="mb-3 text-xs text-[var(--sl-text-secondary)]">
+            {breakdownLoan.userName} ({breakdownLoan.schoolId}) · {breakdownLoan.status}
+          </p>
+          <OverdueFineBreakdownCard
+            breakdown={normalizeFineBreakdown(breakdownLoan.fineBreakdown)}
+            mode="finalized"
+            dueAt={breakdownLoan.dueDate}
+            evaluatedAt={breakdownLoan.returnDate}
+          />
+        </LumoDialog>
       ) : null}
     </>
   )

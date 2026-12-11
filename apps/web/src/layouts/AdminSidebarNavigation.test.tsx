@@ -30,7 +30,7 @@ it('uses the requested order as visible sections, with only Books, Accounts and 
  }
  expect(within(menu).queryByRole('link',{name:'Account overview'})).toBeNull()
  const accounts=group('Accounts',section('File maintenance'))
- expect(within(accounts).getAllByRole('link',{hidden:true}).map(link=>link.textContent)).toEqual(['Users','QR Roster'])
+ expect(within(accounts).getAllByRole('link',{hidden:true}).map(link=>link.textContent)).toEqual(['Library Users','QR Roster'])
  const routes=librarianNav.map(item=>item.to)
  expect(routes).toHaveLength(21)
  expect(new Set(routes).size).toBe(21)
@@ -54,7 +54,7 @@ it('toggles a group without navigating and closes mobile navigation only for a p
  fireEvent.click(accounts.querySelector('summary')!)
  expect(accounts.open).toBe(true)
  expect(close).not.toHaveBeenCalled()
- fireEvent.click(within(accounts).getByRole('link',{name:'Users'}))
+ fireEvent.click(within(accounts).getByRole('link',{name:'Library Users'}))
  expect(close).toHaveBeenCalledOnce()
 })
 

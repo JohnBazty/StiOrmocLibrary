@@ -22,7 +22,7 @@ export type BookCatalogItem = {
   reservedCopiesCount?: number
   reservableMaterialId: number | null
   previewBarcode: string | null
-  copies?: Array<{ copyId: number; accessionNumber: string; barcode: string; availability: string; condition: string; shelf: string; deweyCode?:string|null;deweyDescription?:string|null }>
+  copies?: Array<{ copyId: number; accessionNumber: string; barcode: string; availability: string; canBorrow?: boolean; condition: string; conditionLabel?: string | null; shelf: string; deweyCode?:string|null;deweyDescription?:string|null }>
 }
 
 export type CatalogCopyAsset = {

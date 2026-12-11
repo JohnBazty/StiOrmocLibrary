@@ -5,9 +5,40 @@ export type Semester = {
   manual_end_at:string; scheduled_end_at:string; started_at:string|null; ended_at:string|null
   end_kind:'Manual'|'Scheduled'|null; status:'Draft'|'Active'|'Ended'; can_end:boolean
   has_complete:boolean; active_accounts:number
+  effective_roster_count?: number
   latest_roster:{file_name:string;student_count:number;source_date:string;complete:boolean;source_kind?:string}|null
 }
-export type RosterRow = {school_id:string; student_name:string; program:string|null; year_level:string|null; closed_status:string|null; deactivated_at_end:boolean; account_id:number|null; email_mismatch:boolean}
+export type RosterRow = {
+  school_id:string; student_name:string; program:string|null; year_level:string|null
+  department?:string|null; school_email?:string|null
+  closed_status:string|null; deactivated_at_end:boolean; account_id:number|null; email_mismatch:boolean
+  account_status?:string|null; registration_status?:string|null; enrollment_status?:string|null
+}
+export type RosterCounts = {
+  totalImported?: number
+  filteredTotal?: number
+  unregistered?: number
+  registeredNotActivated?: number
+  activated?: number
+  inconsistent?: number
+}
+export type RosterFilterOptions = {
+  programs?: string[]
+  yearLevels?: string[]
+  departments?: string[]
+}
+export type RosterQueryResponse = {
+  rows: RosterRow[]
+  more: boolean
+  archived: boolean
+  page?: number
+  pageSize?: number
+  totalPages?: number
+  totalImported?: number
+  filteredTotal?: number
+  counts?: RosterCounts
+  filterOptions?: RosterFilterOptions
+}
 export type RowIssue = {sheet:string;row:number;errors:string[]}
 export type RosterRowOverride = { schoolId?: string; name?: string; program?: string; yearLevel?: string; email?: string }
 export type RosterPreview = {
@@ -67,13 +98,15 @@ return {
   lateReview:(id:number,body:unknown)=>call<LateReview>(`/semesters/${id}/late-enrollment/review`,body),
   lateSave:(id:number,body:unknown)=>call<LateResult>(`/semesters/${id}/late-enrollment`,body),
   upload:(id:number,body:FormData)=>call<{alreadyUploaded:boolean;students:number;missingEmail:number}>(`/semesters/${id}/roster`,body),
-  roster:(id:number,page:number,q:string,signal?:AbortSignal,filters?:{program?:string;yearLevel?:string;accountStatus?:string;sort?:string})=>{
+  roster:(id:number,page:number,q:string,signal?:AbortSignal,filters?:{program?:string;department?:string;yearLevel?:string;accountStatus?:string;registrationStatus?:string;sort?:string})=>{
     const params = new URLSearchParams({ page: String(page), q })
     if (filters?.program) params.set('program', filters.program)
+    if (filters?.department) params.set('department', filters.department)
     if (filters?.yearLevel) params.set('year_level', filters.yearLevel)
     if (filters?.accountStatus) params.set('account_status', filters.accountStatus)
+    if (filters?.registrationStatus) params.set('registration_status', filters.registrationStatus)
     if (filters?.sort) params.set('sort', filters.sort)
-    return call<{rows:RosterRow[];more:boolean;archived:boolean}>(`/semesters/${id}/roster?${params}`,undefined,signal)
+    return call<RosterQueryResponse>(`/semesters/${id}/roster?${params}`,undefined,signal)
   },
   sendActivationEmails:(id:number)=>call<{total:number;sent:number;failed:number;skippedNoEmail:number;failures:Array<{schoolId:string;reason:string}>}>(`/semesters/${id}/activation-emails`,{}),
 }

@@ -2,7 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { RequiredMark, Button, SectionCard } from '../../components/ui'
 import { SelectedFilePreview } from '../../components/SelectedFilePreview'
 import { UnsavedGuard } from '../../components/UnsavedChanges'
-import { isOrmocSchoolEmail, ORMOC_EMAIL_HINT, stripNonDigits, STUDENT_ID_NUMERIC_HINT } from '../../lib/campus-validation'
+import {
+  isOrmocSchoolEmail,
+  isValidFacultyId,
+  ORMOC_EMAIL_HINT,
+  stripNonDigits,
+  STUDENT_ID_NUMERIC_HINT,
+} from '../../lib/campus-validation'
+import { AcademicSelect } from './AcademicSelect'
+import { useAcademicOptions } from './academic-options'
 import {
   enrollmentApi as studentEnrollmentApi,
   facultyEnrollmentApi,
@@ -10,9 +18,10 @@ import {
   type LateResult,
   type Semester,
 } from './enrollment-api'
-import { RosterPreviewTable } from './RosterPreviewTable'
+import { FacultyIdInput } from './FacultyIdInput'
+import { RosterPreviewTable, rowHasEmailValidationError } from './RosterPreviewTable'
 
-const field = 'mt-1 block min-h-11 w-full rounded-xl border border-current/30 bg-white p-2 text-[#003399] dark:bg-[#003399] dark:text-white'
+const field = 'mt-1 block min-h-11 w-full rounded-xl border border-current/30 bg-white p-2 text-[#003399] dark:bg-slate-900 dark:text-white'
 const emptyEntry = { schoolId: '', firstName: '', lastName: '', program: '', yearLevel: '', email: '' }
 
 export function LateEnrollment({
@@ -40,6 +49,7 @@ export function LateEnrollment({
   const [idNotice, setIdNotice] = useState('')
   const feedback = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const { programs, departments, yearLevels } = useAcademicOptions(role)
 
   useEffect(() => {
     if (error || review || result) feedback.current?.focus()
@@ -63,14 +73,30 @@ export function LateEnrollment({
     return body
   }
 
+  const emailInvalid = !entry.email.trim() || !isOrmocSchoolEmail(entry.email)
+  const facultyIdInvalid = isFaculty && !isValidFacultyId(entry.schoolId)
+  const reviewHasBlockingErrors = review
+    ? review.errorCount > 0 || review.sheets.some(sheet => sheet.rows.some(row => rowHasEmailValidationError(row)))
+    : false
+
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
+    if (!review && mode === 'one') {
+      if (facultyIdInvalid) {
+        setError('Enter a valid Faculty ID (OMC followed by letters or digits, e.g., OMC12345).')
+        return
+      }
+      if (emailInvalid) {
+        setError(`Ormoc school email is required. ${ORMOC_EMAIL_HINT}`)
+        return
+      }
+    }
     setBusy(true)
     setError('')
     try {
       if (!review) setReview(await api.lateReview(term.semester_id, payload(false)))
-      else if (confirmed && review.errorCount === 0 && review.added > 0) {
+      else if (confirmed && !reviewHasBlockingErrors && review.added > 0) {
         setResult(await api.lateSave(term.semester_id, payload(true)))
         setReview(null)
         setFile(null)
@@ -85,23 +111,6 @@ export function LateEnrollment({
       setBusy(false)
     }
   }
-
-  const fields = isFaculty
-    ? ([
-        ['schoolId', 'Employee ID', 50],
-        ['firstName', 'First name', 100],
-        ['lastName', 'Last name', 100],
-        ['program', 'Department', 150],
-        ['email', 'Ormoc school email (optional)', 191],
-      ] as const)
-    : ([
-        ['schoolId', 'Student ID', 15],
-        ['firstName', 'First name', 100],
-        ['lastName', 'Last name', 100],
-        ['program', 'Program or strand', 150],
-        ['yearLevel', 'Year or grade level', 50],
-        ['email', 'Ormoc school email (optional)', 191],
-      ] as const)
 
   return (
     <SectionCard className="p-5">
@@ -172,40 +181,130 @@ export function LateEnrollment({
                 </label>
                 {mode === 'one' ? (
                   <div className="grid gap-4 sm:grid-cols-2">
-                    {fields.map(([key, label, maxLength]) => (
-                      <label key={key}>
-                        {label}
-                        {key !== 'email' ? <RequiredMark /> : null}
+                    {isFaculty ? (
+                      <FacultyIdInput
+                        label="Employee ID"
+                        value={entry.schoolId}
+                        disabled={busy}
+                        onChange={next => {
+                          setEntry({ ...entry, schoolId: next })
+                          changed()
+                        }}
+                      />
+                    ) : (
+                      <label className="block text-sm font-semibold">
+                        Student ID<RequiredMark />
                         <input
-                          required={key !== 'email'}
-                          type={key === 'email' ? 'email' : 'text'}
-                          inputMode={!isFaculty && key === 'schoolId' ? 'numeric' : undefined}
-                          maxLength={maxLength}
+                          required
+                          aria-required="true"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={15}
                           className={field}
-                          value={entry[key]}
+                          value={entry.schoolId}
                           onChange={e => {
-                            if (!isFaculty && key === 'schoolId') {
-                              const digits = stripNonDigits(e.target.value)
-                              setIdNotice(digits !== e.target.value ? STUDENT_ID_NUMERIC_HINT : '')
-                              setEntry({ ...entry, schoolId: digits })
-                            } else {
-                              setEntry({ ...entry, [key]: e.target.value })
-                            }
+                            const digits = stripNonDigits(e.target.value)
+                            setIdNotice(digits !== e.target.value ? STUDENT_ID_NUMERIC_HINT : '')
+                            setEntry({ ...entry, schoolId: digits })
                             changed()
                           }}
                         />
-                        {!isFaculty && key === 'schoolId' && idNotice ? (
+                        {idNotice ? (
                           <span role="status" className="mt-1 block text-xs text-red-700 dark:text-red-300">
                             {idNotice}
                           </span>
                         ) : null}
-                        {key === 'email' && entry.email.trim() && !isOrmocSchoolEmail(entry.email) ? (
-                          <span role="status" className="mt-1 block text-xs text-red-700 dark:text-red-300">
-                            {ORMOC_EMAIL_HINT}
-                          </span>
-                        ) : null}
                       </label>
-                    ))}
+                    )}
+
+                    <label className="block text-sm font-semibold">
+                      First name<RequiredMark />
+                      <input
+                        required
+                        aria-required="true"
+                        type="text"
+                        maxLength={100}
+                        className={field}
+                        value={entry.firstName}
+                        onChange={e => {
+                          setEntry({ ...entry, firstName: e.target.value })
+                          changed()
+                        }}
+                      />
+                    </label>
+
+                    <label className="block text-sm font-semibold">
+                      Last name<RequiredMark />
+                      <input
+                        required
+                        aria-required="true"
+                        type="text"
+                        maxLength={100}
+                        className={field}
+                        value={entry.lastName}
+                        onChange={e => {
+                          setEntry({ ...entry, lastName: e.target.value })
+                          changed()
+                        }}
+                      />
+                    </label>
+
+                    <label className="block text-sm font-semibold">
+                      {isFaculty ? 'Department' : 'Program or strand'}<RequiredMark />
+                      <AcademicSelect
+                        required
+                        ariaLabel={isFaculty ? 'Department' : 'Program or strand'}
+                        value={entry.program}
+                        options={isFaculty ? departments : programs}
+                        placeholder={isFaculty ? 'Select department' : 'Select program or strand'}
+                        className={field}
+                        onChange={value => {
+                          setEntry({ ...entry, program: value })
+                          changed()
+                        }}
+                      />
+                    </label>
+
+                    {!isFaculty ? (
+                      <label className="block text-sm font-semibold">
+                        Year or grade level<RequiredMark />
+                        <AcademicSelect
+                          required
+                          ariaLabel="Year or grade level"
+                          value={entry.yearLevel}
+                          options={yearLevels}
+                          placeholder="Select year or grade level"
+                          className={field}
+                          onChange={value => {
+                            setEntry({ ...entry, yearLevel: value })
+                            changed()
+                          }}
+                        />
+                      </label>
+                    ) : null}
+
+                    <label className="block text-sm font-semibold">
+                      Ormoc school email<RequiredMark />
+                      <input
+                        required
+                        aria-required="true"
+                        type="email"
+                        maxLength={191}
+                        placeholder="name@ormoc.sti.edu.ph"
+                        aria-invalid={entry.email.trim().length > 0 && !isOrmocSchoolEmail(entry.email) ? true : undefined}
+                        className={field}
+                        value={entry.email}
+                        onChange={e => {
+                          setEntry({ ...entry, email: e.target.value })
+                          changed()
+                        }}
+                      />
+                      {entry.email.trim() && !isOrmocSchoolEmail(entry.email) ? (
+                        <span role="alert" className="mt-1 block text-xs text-red-700 dark:text-red-300">
+                          {ORMOC_EMAIL_HINT}
+                        </span>
+                      ) : null}
+                    </label>
                   </div>
                 ) : (
                   <>
@@ -237,7 +336,7 @@ export function LateEnrollment({
                 )}
               </fieldset>
               <div ref={feedback} tabIndex={-1}>
-                {error && <p role="alert">{error}</p>}
+                {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-900">{error}</p>}
                 {review && (
                   <>
                     <p>
@@ -250,9 +349,10 @@ export function LateEnrollment({
                       school email. Returning {isFaculty ? 'faculty members' : 'students'} sign in with their existing
                       account.
                     </p>
-                    {review.added > 0 && review.errorCount === 0 && (
+                    {review.added > 0 && !reviewHasBlockingErrors && (
                       <label className="mt-3 flex items-start gap-2">
-                        <input aria-required="true"
+                        <input
+                          aria-required="true"
                           type="checkbox"
                           checked={confirmed}
                           disabled={busy}
@@ -273,7 +373,10 @@ export function LateEnrollment({
                   <Button type="button" variant="secondary" disabled={busy} onClick={changed}>
                     Edit additions
                   </Button>
-                  <Button type="submit" disabled={busy || review.errorCount > 0 || review.added === 0 || !confirmed}>
+                  <Button
+                    type="submit"
+                    disabled={busy || reviewHasBlockingErrors || review.added === 0 || !confirmed}
+                  >
                     {busy ? 'Saving…' : isFaculty ? 'Confirm and add faculty' : 'Confirm and add students'}
                   </Button>
                 </div>

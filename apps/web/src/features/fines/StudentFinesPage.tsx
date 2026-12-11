@@ -2,10 +2,12 @@ import { usePaymentUpdates } from '../payments/payment-updates'
 import { idLabel } from '../../lib/id-label'
 import { AlertTriangle, PhilippinePeso, ReceiptText } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { NoticeBanner, PageHeader, StatCard, StatusBadge, TableShell } from '../../components/ui'
+import { NoticeBanner, PageHeader, StatCard, StatusBadge, TableShell, LumoDialog, Button } from '../../components/ui'
 import { fineDate,fineMoney,today } from './fine-format'
 import { finesApi } from './fines-api'
-import type { FineList } from './types'
+import { OverdueFineBreakdownCard } from './OverdueFineBreakdownCard'
+import { normalizeFineBreakdown } from './fine-breakdown-types'
+import type { FineList, FineObligation } from './types'
 import {Link} from 'react-router-dom'
 import {getCurrentIdentity} from '../auth/auth-storage'
 import { PaymentAction } from '../payments/PaymentAction'
@@ -15,6 +17,7 @@ import { RefreshButton } from '../../components/RefreshButton'
 
 export function StudentFinesPage(){
   const [data,setData]=useState<FineList|null>(null);const [error,setError]=useState('')
+  const [breakdownItem,setBreakdownItem]=useState<FineObligation|null>(null)
   const request=useRef(0);const [paymentVersion,setPaymentVersion]=useState(0)
   const prefix=getCurrentIdentity()?.role==='Faculty'?'/faculty':'/student'
   const load=useCallback(async()=>{
@@ -69,8 +72,13 @@ export function StudentFinesPage(){
                     <td className="px-4 py-3.5"><StatusBadge status={item.status}/></td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="flex flex-col items-end gap-2">
+                        {normalizeFineBreakdown(item.fineBreakdown) ? (
+                          <Button size="sm" variant="secondary" onClick={() => setBreakdownItem(item)}>
+                            View breakdown
+                          </Button>
+                        ) : null}
                         {item.localPaymentId ? <Link className="inline-flex min-h-9 items-center rounded-[6px] border border-[var(--sl-border-strong)] bg-[var(--sl-bg-elevated)] px-3 text-xs font-semibold text-[var(--sl-text-header)] hover:bg-[var(--sl-bg-subtle)]" to={paymentResultPath({paymentId:item.localPaymentId})}>View payment</Link> : null}
-                        {item.balance > 0 ? <PaymentAction kind={item.fineId ? 'Fine' : 'LostBook'} targetId={item.fineId ?? item.lostBookReportId!} title={item.title} onUpdated={() => void load()} refreshKey={paymentVersion} allowNew={item.paymentAllowed}/> : (!item.localPaymentId ? <span className="text-xs font-medium text-[var(--sl-text-muted)]">N/A</span> : null)}
+                        {item.balance > 0 ? <PaymentAction kind={item.fineId ? 'Fine' : 'LostBook'} targetId={item.fineId ?? item.lostBookReportId!} title={item.title} onUpdated={() => void load()} refreshKey={paymentVersion} allowNew={item.paymentAllowed}/> : (!item.localPaymentId && !normalizeFineBreakdown(item.fineBreakdown) ? <span className="text-xs font-medium text-[var(--sl-text-muted)]">N/A</span> : null)}
                       </div>
                     </td>
                   </tr>
@@ -92,5 +100,21 @@ export function StudentFinesPage(){
         )
       })()}
     </div>
+    {breakdownItem ? (
+      <LumoDialog
+        eyebrow="Overdue fine details"
+        title={breakdownItem.title}
+        size="md"
+        onClose={() => setBreakdownItem(null)}
+        footer={<Button onClick={() => setBreakdownItem(null)}>Close</Button>}
+      >
+        <OverdueFineBreakdownCard
+          breakdown={normalizeFineBreakdown(breakdownItem.fineBreakdown)}
+          mode="finalized"
+          dueAt={breakdownItem.dueDate ?? null}
+          evaluatedAt={breakdownItem.returnedAt ?? breakdownItem.occurredAt}
+        />
+      </LumoDialog>
+    ) : null}
   </>
 }

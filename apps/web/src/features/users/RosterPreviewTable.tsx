@@ -1,6 +1,10 @@
-import { Fragment, useState } from 'react'
-import { Button } from '../../components/ui'
+import { Fragment, useMemo, useState } from 'react'
+import { Button, RequiredMark } from '../../components/ui'
+import { isOrmocSchoolEmail, isValidFacultyId, ORMOC_EMAIL_HINT } from '../../lib/campus-validation'
+import { AcademicSelect } from './AcademicSelect'
+import { useAcademicOptions } from './academic-options'
 import type { RosterPreview, RosterRowOverride } from './enrollment-api'
+import { FacultyIdInput } from './FacultyIdInput'
 
 const pageSize = 50
 const inlineInput =
@@ -8,6 +12,22 @@ const inlineInput =
 
 export function rosterRowKey(sheetName: string, rowNumber: number) {
   return `${sheetName}:${rowNumber}`
+}
+
+function isSexHeading(heading: string) {
+  const normalized = heading.trim().toLowerCase().replace(/[^a-z]/g, '')
+  return normalized === 'sex' || normalized === 'gender'
+}
+
+export function rowHasEmailValidationError(row: RosterPreview['sheets'][number]['rows'][number]) {
+  if (row.data && (!row.data.email?.trim() || !isOrmocSchoolEmail(row.data.email))) {
+    return true
+  }
+  return row.warnings.some(w => /email/i.test(w))
+}
+
+export function rowHasBlockingIssue(row: RosterPreview['sheets'][number]['rows'][number]) {
+  return row.errors.length > 0 || rowHasEmailValidationError(row)
 }
 
 export function RosterPreviewTable({
@@ -36,23 +56,36 @@ export function RosterPreviewTable({
     yearLevel: '',
     email: '',
   })
+  const [draftError, setDraftError] = useState('')
+  const { programs, departments, yearLevels } = useAcademicOptions(role)
 
   const sheet = preview.sheets[sheetIndex]
-  const rows = issuesOnly ? sheet.rows.filter(row => row.errors.length || row.warnings.length) : sheet.rows
+  const visibleHeadingIndices = useMemo(
+    () =>
+      sheet.headings
+        .map((heading, index) => ({ heading, index }))
+        .filter(item => !isSexHeading(item.heading)),
+    [sheet.headings],
+  )
+  const rows = issuesOnly ? sheet.rows.filter(row => rowHasBlockingIssue(row) || row.warnings.length > 0) : sheet.rows
   const offset = page * pageSize
   const number = new Intl.NumberFormat('en-PH')
 
   const excludedCount = excludedRows ? excludedRows.size : 0
-  const activeErrorCount = excludedRows
-    ? preview.sheets.reduce(
-        (sum, s) =>
-          sum + s.rows.filter(r => r.errors.length > 0 && !excludedRows.has(rosterRowKey(s.name, r.row))).length,
-        0,
-      )
-    : preview.errorCount
+  const activeBlockingCount = preview.sheets.reduce(
+    (sum, s) =>
+      sum + s.rows.filter(r => rowHasBlockingIssue(r) && !excludedRows?.has(rosterRowKey(s.name, r.row))).length,
+    0,
+  )
+  const activeEmailIssueCount = preview.sheets.reduce(
+    (sum, s) =>
+      sum + s.rows.filter(r => rowHasEmailValidationError(r) && !excludedRows?.has(rosterRowKey(s.name, r.row))).length,
+    0,
+  )
   const activeCount = Math.max(0, preview.studentCount - excludedCount)
   const hasActions = Boolean(onToggleExcludeRow || onSaveRowOverride)
-  const totalCols = sheet.headings.length + 2 + (hasActions ? 1 : 0)
+  const totalCols = visibleHeadingIndices.length + 2 + (hasActions ? 1 : 0)
+  const programOptions = role === 'Faculty' ? departments : programs
 
   function startEdit(key: string, row: RosterPreview['sheets'][number]['rows'][number]) {
     const existing = rowOverrides?.[key]
@@ -63,16 +96,27 @@ export function RosterPreviewTable({
       yearLevel: existing?.yearLevel ?? row.data?.yearLevel ?? '',
       email: existing?.email ?? row.data?.email ?? '',
     })
+    setDraftError('')
     setEditingKey(key)
   }
 
   function saveEdit(key: string) {
+    const trimmedEmail = draft.email.trim().toLowerCase()
+    if (!trimmedEmail || !isOrmocSchoolEmail(trimmedEmail)) {
+      setDraftError(ORMOC_EMAIL_HINT)
+      return
+    }
+    if (role === 'Faculty' && !isValidFacultyId(draft.schoolId)) {
+      setDraftError('Enter a valid Faculty ID (OMC followed by letters or digits, e.g., OMC12345).')
+      return
+    }
+    setDraftError('')
     onSaveRowOverride?.(key, {
       schoolId: draft.schoolId.trim(),
       name: draft.name.trim(),
       program: draft.program.trim(),
       yearLevel: draft.yearLevel.trim(),
-      email: draft.email.trim(),
+      email: trimmedEmail,
     })
     setEditingKey(null)
   }
@@ -88,37 +132,27 @@ export function RosterPreviewTable({
         The count uses unique {role === 'Faculty' ? 'Faculty' : 'Student'} IDs.
         {excludedCount > 0 ? ` (${number.format(excludedCount)} row${excludedCount === 1 ? '' : 's'} removed.)` : ''}
       </p>
-      {activeErrorCount > 0 && (
-        <p className="text-sm font-semibold text-red-700 dark:text-red-300">
-          Fix or remove {number.format(activeErrorCount)} rows with errors before importing.
-        </p>
-      )}
-      {preview.warningCount > 0 && (
+      {activeBlockingCount > 0 && (
         <div
-          role="status"
+          role="alert"
           className="space-y-1 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-950 dark:border-red-800 dark:bg-red-950/50 dark:text-red-100"
         >
           <p className="font-bold">
-            {number.format(preview.warningCount)}{' '}
-            {role === 'Faculty'
-              ? preview.warningCount === 1
-                ? 'Faculty member needs'
-                : 'Faculty members need'
-              : preview.warningCount === 1
-                ? 'student needs'
-                : 'students need'}{' '}
-            an Ormoc school email
+            Fix or remove {number.format(activeBlockingCount)} {activeBlockingCount === 1 ? 'row' : 'rows'} with errors before importing.
           </p>
-          <p>They can register once their Ormoc email is added.</p>
-          {activeErrorCount === 0 && (
+          {activeEmailIssueCount > 0 ? (
             <p>
-              {activeCount === 1
-                ? role === 'Faculty'
-                  ? 'This Faculty member can still be imported.'
-                  : 'This student can still be imported.'
-                : `All ${number.format(activeCount)} ${role === 'Faculty' ? 'Faculty members' : 'students'} can still be imported.`}
+              {number.format(activeEmailIssueCount)}{' '}
+              {role === 'Faculty'
+                ? activeEmailIssueCount === 1
+                  ? 'Faculty member is'
+                  : 'Faculty members are'
+                : activeEmailIssueCount === 1
+                  ? 'student is'
+                  : 'students are'}{' '}
+              missing a valid Ormoc school email (@ormoc.sti.edu.ph or @ormoc.sti.edu). Edit each row or remove it before importing.
             </p>
-          )}
+          ) : null}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -169,7 +203,7 @@ export function RosterPreviewTable({
                   <th scope="col" className="p-2">
                     Row
                   </th>
-                  {sheet.headings.map((heading, index) => (
+                  {visibleHeadingIndices.map(({ heading, index }) => (
                     <th scope="col" key={index} className="whitespace-nowrap p-2">
                       {heading}
                     </th>
@@ -190,15 +224,16 @@ export function RosterPreviewTable({
                   const removed = Boolean(excludedRows?.has(key))
                   const isEditing = editingKey === key
                   const isEdited = Boolean(rowOverrides?.[key])
+                  const missingOrmocEmail = rowHasEmailValidationError(row)
                   return (
                     <Fragment key={row.row}>
                       <tr className={`border-t border-current/10 ${removed ? 'opacity-50 line-through' : ''}`}>
                         <th scope="row" className="p-2 tabular-nums">
                           {row.row}
                         </th>
-                        {row.cells.map((cell, index) => (
+                        {visibleHeadingIndices.map(({ index }) => (
                           <td key={index} className="min-w-24 break-words p-2">
-                            {cell || '—'}
+                            {row.cells[index] || '—'}
                           </td>
                         ))}
                         <td className="min-w-36 p-2">
@@ -209,11 +244,18 @@ export function RosterPreviewTable({
                               {row.errors.length > 0 && (
                                 <p className="text-red-700 dark:text-red-300">{row.errors.join(' ')}</p>
                               )}
-                              {row.warnings.length > 0 && (
+                              {missingOrmocEmail && row.errors.length === 0 && (
+                                <p className="font-semibold text-red-700 dark:text-red-300">
+                                  {row.warnings.length > 0
+                                    ? row.warnings.join(' ')
+                                    : 'Valid Ormoc school email (@ormoc.sti.edu.ph or @ormoc.sti.edu) is required.'}
+                                </p>
+                              )}
+                              {!missingOrmocEmail && row.warnings.length > 0 && (
                                 <p className="text-amber-800 dark:text-amber-300">{row.warnings.join(' ')}</p>
                               )}
                               {row.status && <p>{row.status}</p>}
-                              {!row.status && !row.errors.length && !row.warnings.length && (
+                              {!row.status && !row.errors.length && !missingOrmocEmail && !row.warnings.length && (
                                 <span>{isEdited ? 'Ready (edited)' : 'Ready'}</span>
                               )}
                             </>
@@ -265,16 +307,31 @@ export function RosterPreviewTable({
                       {isEditing ? (
                         <tr className="border-t border-[#0b5ea2]/20 bg-[#f0f7ff]/70 dark:bg-slate-800/70">
                           <td colSpan={totalCols} className="p-3">
+                            {draftError ? (
+                              <p role="alert" className="mb-3 rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-900">
+                                {draftError}
+                              </p>
+                            ) : null}
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                              <label className="text-xs font-semibold">
-                                {role === 'Faculty' ? 'Faculty ID' : 'Student ID'}
-                                <input
-                                  aria-label={`Edit row ${row.row} ${role === 'Faculty' ? 'Faculty ID' : 'Student ID'}`}
-                                  className={`${inlineInput} mt-1`}
+                              {role === 'Faculty' ? (
+                                <FacultyIdInput
+                                  label="Faculty ID"
+                                  ariaLabel={`Edit row ${row.row} Faculty ID`}
                                   value={draft.schoolId}
-                                  onChange={event => setDraft(prev => ({ ...prev, schoolId: event.target.value }))}
+                                  showHint={false}
+                                  onChange={next => setDraft(prev => ({ ...prev, schoolId: next }))}
                                 />
-                              </label>
+                              ) : (
+                                <label className="text-xs font-semibold">
+                                  Student ID
+                                  <input
+                                    aria-label={`Edit row ${row.row} Student ID`}
+                                    className={`${inlineInput} mt-1`}
+                                    value={draft.schoolId}
+                                    onChange={event => setDraft(prev => ({ ...prev, schoolId: event.target.value }))}
+                                  />
+                                </label>
+                              )}
                               <label className="text-xs font-semibold">
                                 Full name
                                 <input
@@ -286,26 +343,45 @@ export function RosterPreviewTable({
                               </label>
                               <label className="text-xs font-semibold">
                                 {role === 'Faculty' ? 'Department' : 'Program / strand'}
-                                <input
-                                  aria-label={`Edit row ${row.row} ${role === 'Faculty' ? 'Department' : 'Program / strand'}`}
-                                  className={`${inlineInput} mt-1`}
+                                <AcademicSelect
+                                  ariaLabel={`Edit row ${row.row} ${role === 'Faculty' ? 'Department' : 'Program / strand'}`}
                                   value={draft.program}
-                                  onChange={event => setDraft(prev => ({ ...prev, program: event.target.value }))}
-                                />
-                              </label>
-                              <label className="text-xs font-semibold">
-                                Level {role === 'Faculty' ? '(optional)' : ''}
-                                <input
-                                  aria-label={`Edit row ${row.row} Level`}
+                                  options={programOptions}
+                                  placeholder={role === 'Faculty' ? 'Choose department' : 'Choose program / strand'}
                                   className={`${inlineInput} mt-1`}
-                                  value={draft.yearLevel}
-                                  onChange={event => setDraft(prev => ({ ...prev, yearLevel: event.target.value }))}
+                                  onChange={next => setDraft(prev => ({ ...prev, program: next }))}
                                 />
                               </label>
+                              {role === 'Student' ? (
+                                <label className="text-xs font-semibold">
+                                  Year / grade level
+                                  <AcademicSelect
+                                    ariaLabel={`Edit row ${row.row} Year / grade level`}
+                                    value={draft.yearLevel}
+                                    options={yearLevels}
+                                    placeholder="Choose level"
+                                    className={`${inlineInput} mt-1`}
+                                    onChange={next => setDraft(prev => ({ ...prev, yearLevel: next }))}
+                                  />
+                                </label>
+                              ) : (
+                                <label className="text-xs font-semibold">
+                                  Level (optional)
+                                  <input
+                                    aria-label={`Edit row ${row.row} Level`}
+                                    className={`${inlineInput} mt-1`}
+                                    value={draft.yearLevel}
+                                    onChange={event => setDraft(prev => ({ ...prev, yearLevel: event.target.value }))}
+                                  />
+                                </label>
+                              )}
                               <label className="text-xs font-semibold">
-                                Campus email
+                                Ormoc school email<RequiredMark />
                                 <input
-                                  aria-label={`Edit row ${row.row} Campus email`}
+                                  type="email"
+                                  required
+                                  aria-required="true"
+                                  aria-label={`Edit row ${row.row} Ormoc school email`}
                                   className={`${inlineInput} mt-1`}
                                   value={draft.email}
                                   onChange={event => setDraft(prev => ({ ...prev, email: event.target.value }))}

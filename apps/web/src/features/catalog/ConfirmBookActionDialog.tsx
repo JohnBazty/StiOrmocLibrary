@@ -1,14 +1,24 @@
 import { useEffect, useState } from 'react'
 import { RequiredMark, Button, LumoDialog } from '../../components/ui'
 import { fetchBookOverview } from './book-catalog-api'
+import { formatBorrowerCopyLabel } from './copy-selection'
 
 export type BorrowableCopyOption = {
   copyId: number
   accessionNumber: string
   barcode: string
   condition: string
+  conditionLabel?: string | null
   shelf: string
   deweyCode?: string | null
+  availability?: string
+  canBorrow?: boolean
+}
+
+function onlyAvailableCopies(copies: BorrowableCopyOption[]): BorrowableCopyOption[] {
+  return copies.filter(
+    (copy) => (copy.canBorrow !== undefined ? copy.canBorrow : copy.availability === undefined || copy.availability === 'Available'),
+  )
 }
 
 export function ConfirmBookActionDialog({
@@ -31,12 +41,14 @@ export function ConfirmBookActionDialog({
   onConfirm: (selectedCopy?: BorrowableCopyOption | null) => void
 }) {
   const borrow = kind === 'borrow'
-  const [loadedCopies, setLoadedCopies] = useState<BorrowableCopyOption[]>(availableCopies ?? [])
+  const [loadedCopies, setLoadedCopies] = useState<BorrowableCopyOption[]>(() =>
+    onlyAvailableCopies(availableCopies ?? []),
+  )
   const [loadingCopies, setLoadingCopies] = useState(false)
 
   useEffect(() => {
     if (availableCopies) {
-      setLoadedCopies(availableCopies)
+      setLoadedCopies(onlyAvailableCopies(availableCopies))
       return
     }
     if (!borrow || !titleId || (availableCount ?? 0) <= 1) {
@@ -49,14 +61,17 @@ export function ConfirmBookActionDialog({
       .then((overview) => {
         if (controller.signal.aborted) return
         const available = (overview.copies ?? [])
-          .filter((copy) => copy.availability === 'Available')
+          .filter((copy) => copy.canBorrow ?? copy.availability === 'Available')
           .map((copy) => ({
             copyId: copy.copyId,
             accessionNumber: copy.accessionNumber,
             barcode: copy.barcode,
-            condition: copy.condition,
+            condition: copy.conditionLabel ?? copy.condition,
+            conditionLabel: copy.conditionLabel ?? copy.condition,
             shelf: copy.shelf,
             deweyCode: copy.deweyCode ?? null,
+            availability: copy.availability,
+            canBorrow: copy.canBorrow ?? copy.availability === 'Available',
           }))
         setLoadedCopies(available)
       })
@@ -70,7 +85,7 @@ export function ConfirmBookActionDialog({
   }, [availableCopies, availableCount, borrow, titleId])
 
   const [selectedCopyId, setSelectedCopyId] = useState<number | null>(
-    () => initialCopyId ?? availableCopies?.[0]?.copyId ?? null,
+    () => initialCopyId ?? onlyAvailableCopies(availableCopies ?? [])[0]?.copyId ?? null,
   )
 
   useEffect(() => {
@@ -127,6 +142,7 @@ export function ConfirmBookActionDialog({
           <div className="max-h-52 space-y-2 overflow-y-auto pr-0.5">
             {loadedCopies.map((copy) => {
               const checked = copy.copyId === selectedCopy?.copyId
+              const copyLabel = formatBorrowerCopyLabel(copy, loadedCopies)
               return (
                 <label
                   key={copy.copyId}
@@ -146,13 +162,10 @@ export function ConfirmBookActionDialog({
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block font-bold text-[var(--sl-text-header)]">
-                      {copy.accessionNumber}
-                    </span>
-                    <span className="block font-mono text-[11px] text-[var(--sl-text-muted)]">
-                      {copy.barcode}
+                      {copyLabel.primary}
                     </span>
                     <span className="mt-0.5 block text-[11px] text-[var(--sl-text-secondary)]">
-                      {copy.condition} · {copy.shelf}
+                      Condition: {copyLabel.conditionLabel} · {copy.shelf}
                       {copy.deweyCode ? ` · Dewey ${copy.deweyCode}` : ''}
                     </span>
                   </span>
