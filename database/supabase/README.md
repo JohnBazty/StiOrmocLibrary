@@ -1,3 +1,7 @@
+## Account terms rollout — 2026-12-11
+
+`097_account_terms_acknowledgment.sql` is written on `revision/accounts-backend`, **not applied**. It adds approved terms versions, immutable account acknowledgments, and a disabled policy. No legal content is seeded. First enablement preserves all existing accounts; later Student/Faculty accounts require acceptance of the current version. Operations owns `098`; next unreserved number is `099`. Latest recorded applied remains `096` in the current tracker. Apply only reviewed individual files after separate owner authorization. See `docs/defense-revisions/accounts-contract.md` for configuration, rollback, and integration.
+
 ## Hosted-system integration — 2026-11-20
 
 Application source matches hosted deployment `dpl_8SSF1zDLKLbi4y6tHoKBB4nkSVe5` for Student, Faculty, Staff, Librarian and Admin. Existing main migration bytes are preserved. Latest applied migration **076** (`074_violation_categories.sql`, `075_violation_fine_four_digits.sql` and `076_violation_fine_limit_setting.sql`, all applied 2026-11-20 with Ethan's go-ahead), next unused **077**; no migration is run by merging. See `docs/plans/2026-11-20-hosted-system-main-merge.md` for checks and source boundaries. Older deployment/tracker notes below are historical.

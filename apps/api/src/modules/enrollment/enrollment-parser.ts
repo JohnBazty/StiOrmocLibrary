@@ -5,6 +5,7 @@ import { HttpError } from '../../core/http-error.ts'
 import { validateXlsxArchive } from '../catalog/holdings-parser.ts'
 import { academicErrors, normalizeFacultyId } from '../auth/account-auth.validation.ts'
 import { isOrmocSchoolEmail } from '../auth/auth.validation.js'
+import { parseFacultyDepartment } from '../users/faculty-departments.ts'
 
 export type EnrollmentData = { schoolId:string; name:string; firstName:string; lastName:string; program:string; yearLevel:string; section:string; email:string; status:'Enrolled'|'Not Enrolled'|'' }
 export type RosterRowOverride = { schoolId?: string; name?: string; program?: string; yearLevel?: string; email?: string }
@@ -54,6 +55,9 @@ function validateStudent(
   if (!data.name || data.name.length > 150) errors.push(role === 'Faculty' ? 'A faculty name of at most 150 characters is required.' : 'A student name of at most 150 characters is required.')
   if (data.firstName.length > 100 || data.lastName.length > 100) errors.push('First and last names must each be at most 100 characters.')
   if (!data.program || data.program.length > 150) errors.push(role === 'Faculty' ? 'A department of at most 150 characters is required.' : 'A program or strand of at most 150 characters is required.')
+  if(role==='Faculty' && data.program) {
+    try{parseFacultyDepartment(data.program)}catch(error){if(error instanceof HttpError)errors.push(error.message);else throw error}
+  }
   if ((role !== 'Faculty' && !data.yearLevel) || data.yearLevel.length > 50) errors.push('A year or grade level of at most 50 characters is required.')
   if (role === 'Student' && data.program && data.yearLevel) errors.push(...academicErrors(data.program,data.yearLevel))
   if (data.section.length > 100) errors.push('Section must have at most 100 characters.')

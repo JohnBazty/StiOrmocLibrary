@@ -35,3 +35,10 @@ test('Faculty normalization adds one prefix, preserves zeroes and rejects malfor
   for (const input of ['OMCOMC123','OMC-123','1 23','12/3','','OMC']) assert.equal(normalizeFacultyId(input),'')
   assert.equal(parseLateEnrollmentForm({schoolId:'00123',firstName:'Synthetic',lastName:'Faculty',program:'GE',email:'faculty@ormoc.sti.edu.ph'},'Faculty').rows[0].data.schoolId,'OMC00123')
 })
+
+test('Faculty department validation preserves legitimate legacy names and rejects unsafe values',()=>{
+  const faculty={schoolId:'00123',firstName:'Synthetic',lastName:'Faculty',email:'faculty@ormoc.sti.edu.ph'}
+  assert.equal(parseLateEnrollmentForm({...faculty,program:'Legacy GE Department'},'Faculty').errors,0)
+  assert.ok(parseLateEnrollmentForm({...faculty,program:'GE\u0000Department'},'Faculty').errors)
+  assert.ok(parseLateEnrollmentForm({...faculty,program:''},'Faculty').errors)
+})

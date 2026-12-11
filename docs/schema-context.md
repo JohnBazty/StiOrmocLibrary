@@ -1,5 +1,9 @@
 # Database Schema Context
 
+## Account terms acknowledgment — 2026-12-11
+
+Additive migration `097_account_terms_acknowledgment.sql` is written and pending live approval. `account_terms_versions` stores approved immutable content, version, and digest. `account_terms_policy` defaults to disabled and captures the existing-account cutoff on first enablement. `account_terms_acknowledgments` stores immutable, versioned receipts with server timestamps. The migration records no acceptance for existing accounts and seeds no official terms. Once enabled, new Student and Faculty accounts must acknowledge the approved version. Authenticated security and recovery routes remain available. See [the accounts contract](defense-revisions/accounts-contract.md).
+
 ## Finalized return fine breakdown — 2026-12-11
 
 Additive Postgres migration `098_return_fine_breakdown.sql` adds nullable JSONB `borrow_transactions.return_fine_breakdown`. New returns store the final calculation and the recorded return timestamp in the same transaction as the loan, fine, inventory, and audit updates. The snapshot records the due and return instants, the fine policy version and rates, the per-date charge, the cap, and the final amount. Old records have no snapshot. Reading their history leaves the original financial amounts and payment history intact. Migration `098` is pending release and approval.

@@ -2,7 +2,8 @@
 
 - Owner: Codex 1, `revision/accounts-backend`
 - Created / updated: 2026-12-11
-- Status: inprogress
+- Status: built (backend implementation; approved-content and merged-flow readiness remain separate)
+- Continuation 2026-12-11: owner authorized Revision 8 infrastructure without waiting for legal content. The implementation below supersedes the earlier infrastructure blocker; approved-content readiness remains separate.
 - Actual common base: `b56651336b5f1e03837ceee49870722decae9b97` (`git cat-file -t`: commit; agrees with frontend handoff).
 - Scope: backend revisions 2–8. No frontend, operations, production database, deployment, or main-branch changes.
 
@@ -12,6 +13,21 @@
 - Revision 7: `OMC` prefix without separator, numeric identifier, preserve leading zeroes; accept numeric text and complete identifiers, reject repeated prefixes and malformed values. Legacy alphanumeric Faculty IDs require compatibility for existing accounts.
 - Revision 8: activate first; require approved terms acknowledgment before protected portal access. Confirmation email is informational. Reuse approved library terms; do not invent terms if unavailable.
 - Revisions 9 / 12 belong to operations: seven calendar days including today in Manila; supplied fine example must yield PHP 36 before cap.
+
+## Revision 8 infrastructure continuation — early integration contract
+
+- Migration **097_account_terms_acknowledgment.sql**, unapplied. Operations retains 098. Three server-only tables: immutable approved content versions, singleton rollout policy, immutable versioned account acknowledgments with a server timestamp/content hash.
+- Policy starts disabled with no terms content. No invented terms and no production enablement. Configuration is reviewed SQL using genuinely approved content/version; no new dependency or environment variable.
+- First enablement snapshots all existing accounts as grandfathered. Only later Student/Faculty accounts require acknowledgment. Disabling/re-enabling preserves that original cohort; existing accounts are never assigned fabricated acceptance records.
+- `GET /api/v1/auth/terms`: authenticated current terms and own acknowledgment/rollout status. Additive `terms`, `implementationReady`, `approvedContentReady`, `enforcementEnabled`, `acknowledgmentRequired`, `acknowledgedAt`, `exemptReason`.
+- `POST /api/v1/auth/terms/accept` (also `/acknowledge`): authenticated Student/Faculty; cookie CSRF required. Body `{ "accepted": true, "terms_version": "<approved version>", "terms_content_hash": "<optional hash from GET>" }`. Exact version is required; published versions are immutable, so the hash may be omitted for Antigravity's current client. A supplied hash is checked. No caller-selected account. Retry preserves the first server timestamp. Changed version/hash returns `409 TERMS_VERSION_CHANGED`; unchecked acceptance `422 TERMS_ACCEPTANCE_REQUIRED`; unavailable content/schema `503 TERMS_NOT_CONFIGURED` / `TERMS_NOT_READY`. Response includes `accepted:true` only after persistence succeeds. Account activation does not itself sign the person in.
+- Protected access returns `403 TERMS_ACKNOWLEDGMENT_REQUIRED` with the acknowledgment path when required. Authentication, exact terms endpoints, password change, session activity, logout and the authorized own-account confirmation-email retry remain accessible; existing authentication/CSRF/role checks still apply.
+- `GET /api/v1/auth/me` adds `termsAcknowledgment` (own full status) and `mustAcceptTerms` (boolean; `null` if terms status cannot be read). Session recovery still returns successfully during a terms outage with `termsAcknowledgment:{unavailable:true}`; protected routes remain blocked. `GET /terms` includes `accepted` (real persisted receipt for the current version). Public activation metadata exposes approved terms/readiness without claiming the gate is enabled.
+- **Antigravity integration action:** activation does not create an authenticated session. After activation, sign in using the existing verified login flow, fetch `/auth/me` or `/auth/terms`, then post acknowledgment with the session's CSRF token. The current pre-sign-in acknowledgment attempt must be moved after sign-in. No anonymous school-ID-based acknowledgment or retry is provided. A missing official terms response cannot be replaced with a fabricated notice or assumed acceptance.
+- Existing activated accounts and installations without 097 keep access. An installed but invalid enabled policy fails closed for affected protected access; it never silently treats missing acknowledgment as accepted.
+- Shared-file proposal for integration lead: only `modules/auth/jwt-auth.middleware.ts` adds the gate after account/session validation. No application entry point, operations module or shared permissions change.
+- Revision 3 mapping confirmed in `docs/admin-librarian-account-consolidation.md` and `core/library-permissions.ts`: `accounts.manage` allows canonical Librarian (combined Admin) plus legacy Admin; excludes ordinary Staff/Student/Faculty. No unresolved source-level mapping; hosted identities have not been re-audited.
+- Revision 4 review found **no separate maintained Faculty department vocabulary**: migration 060 stores per-account department assignments; catalog programs/research groups classify different things. Options therefore remain suggestions (`departmentOptionsSource:'existing_assignments'`, `departmentOptionsAuthoritative:false`). Enrollment now reuses `parseFacultyDepartment` validation, including rejection of control characters, without rejecting legitimate historical names or inventing a closed list. No unresolved source-level role mapping exists; a closed Faculty department vocabulary would require an owner-maintained source before whitelist enforcement.
 
 ## Plan and finishing criteria
 
@@ -32,7 +48,7 @@ All administrative routes require `accounts.manage`; existing `{ success: true, 
 - `GET /semesters/:id/roster`: existing `{rows,more,page,archived}` and `page,q,program,year_level,account_status,sort`; add `registration_status`, Faculty `department` alias, totals before pagination, registration counts and filter options. All is omitted/empty query value.
 - `POST /semesters/:id/roster/preview` and `/roster`: multipart roster, independently parsed and checked at final confirmation. Invalid rows fail with `422 ROSTER_ROWS_INVALID` and row context.
 - `POST /semesters/:id/late-enrollment/review` and `/late-enrollment`: existing review-token flow; form `{schoolId,firstName,lastName,program,yearLevel,email,sourceDate}`, save also needs `confirmed` and `reviewToken`.
-- Existing registration/activation routes under `/api/v1/auth` retain OTP, password and eligibility checks. Exact acknowledgment and confirmation endpoints will be published after source review.
+- Existing registration/activation routes under `/api/v1/auth` retain OTP, password and eligibility checks. Exact acknowledgment and confirmation endpoints are published below.
 
 Registration status is separate from account status. Deactivated/archived accounts must never become `not_registered`. Pending verification cannot be inferred from account inactivity; inspect registration challenges and consumed grants before finalizing semantics.
 
@@ -40,12 +56,10 @@ Academic options will reuse maintained definitions. School email must satisfy th
 
 ## Migration coordination
 
-- Current directory ends at `096_category_compartments.sql`; tracker says applied 096, next 097 (older header/wiki numbers are stale).
-- Accounts reserves **097** if an additive acknowledgment migration is needed. Operations should use **098+**. No final migration file created yet; integration lead must confirm reservation before final numbering.
-- Shared middleware changes, if needed to enforce terms, will be described here for operations/integration review.
-- Operations contract now confirms the same base and reserves 098. This branch currently needs **no migration** and changes no shared middleware. Reservation 097 is only for prospective terms persistence after approved terms are supplied; 098 has no dependency on an absent 097 file.
+- Latest applied migration remains **096**. Account migration **097_account_terms_acknowledgment.sql** is written, reviewed and **unapplied**. Operations owns **098**; next unreserved number is **099**.
+- The additive account migration starts disabled, contains no legal content and is independent of operations 098. Shared auth guard changes are described in the early contract above. No live migration is authorized by this handoff.
 
-## Progress and evidence
+## Initial discovery history (superseded by final verification)
 
 - Initial discovery complete; frontend contract read at `origin/revision/frontend`.
 - Revisions 2–7: implementation in progress, focused checks passing (58 tests, API typecheck). Activation confirmation remains in progress; terms text is pending owner response.
@@ -89,7 +103,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 ```
 
 - Student options reuse existing registration definitions; BSIT/BSTM/BSHM abbreviations remain accepted without rewriting stored program text. Existing registrar level recognition remains.
-- Faculty departments come from existing maintained assignments. No authoritative closed department list exists; department validation retains required text/length checks rather than inventing a prohibited-values policy.
+- Faculty department suggestions come from existing assignments; the response adds `departmentOptionsSource:"existing_assignments"` and `departmentOptionsAuthoritative:false`. No authoritative closed department list exists; department validation retains required text/length checks rather than inventing a prohibited-values policy.
 - Unsupported programs/levels require row correction; historical records are not rewritten or deleted. College programs require college years and strands require Grade 11/12, matching existing registration rules.
 - Both roles require an existing-policy valid Ormoc school email. Preview flags row errors; corrections revalidate; final import reparses and rejects invalid remaining rows before writes. Manual late enrollment uses the same validation.
 - No Sex requirement exists in current backend. Legacy Sex/Gender columns remain ignored; no database field is dropped or cleared.
@@ -110,15 +124,18 @@ All three existing completion paths (`/account-activation/complete`, `/roster-re
 - Existing registration grants are still consumed. Replaying completion cannot create another account or resend confirmation; use the authenticated retry route.
 - No confirmation email is sent by a test; test senders are injected.
 
-### Revision 8 policy gate — not ready for release
+### Revision 8 infrastructure ready; approved content and enablement separate
 
-**BLOCKED — POLICY DECISION:** no approved Terms and Conditions content/version was found in source, the preserved Final Draft, or Administrative System Flow PDFs. The owner has been asked to identify or supply it. The acknowledgment-before-portal rule is approved, but inventing official text is prohibited.
+**IMPLEMENTED — INTEGRATION PENDING:** migration 097, immutable terms versions/acknowledgments, authenticated own-account endpoint, and protected-access enforcement are implemented. The gate is **disabled by default**. No official terms were invented, no migration applied, and no production policy enabled.
 
-- `GET /api/v1/auth/account-activation` adds `terms:null` and `termsApprovalRequired:true` while this remains unresolved.
-- Terms acknowledgment persistence and protected-access enforcement are **not implemented**. No acknowledgment endpoint or terms migration exists yet. Existing protected access is unchanged.
-- Frontend must not treat a fallback policy notice or local checkbox as recorded official acknowledgment, and must not infer that an activation confirmation email verifies terms acceptance.
-- Frontend's currently proposed unauthenticated retry with `{school_id}` is not authorized by this contract. Retry requires sign-in to avoid exposing or spamming another account's address.
-- Integration lead must withhold Revision 8 terms sign-off until approved content is provided, then coordinate the server-side acknowledgment gate and matching frontend flow. Unrelated revisions can integrate independently.
+- Approved-content readiness remains false until genuine approved content/version is configured. This is separate from implementation readiness; absent content no longer blocks infrastructure work.
+- `GET /api/v1/auth/account-activation` returns the actual `terms`, `implementationReady`, `approvedContentReady`, `enforcementEnabled`, and `termsApprovalRequired` from configuration.
+- A complete installation with no selected approved content reports implementation ready, content not ready, enforcement off. An installation without 097 reports implementation not ready and keeps existing access.
+- Existing activated accounts are grandfathered on **first enablement**, including accounts created after migration installation but before enablement. They are exempt, not falsely marked as accepted. Pausing/re-enabling never expands the exempt cohort. New content versions require a new receipt from the same post-rollout cohort.
+- Version/hash mismatch is rejected and publishing cannot mutate an already approved version. Receipt retries preserve the first timestamp. No caller-supplied identity or acknowledgment timestamp is stored.
+- Shared guard checks run after existing account/session validation; pending acknowledgment does not block exact auth/status/terms/password/logout/authorized-retry paths. Role and CSRF restrictions remain in place. An installed enabled policy with missing storage/content fails closed for protected access.
+- Canonical Librarian/Admin and ordinary Staff accounts are outside the Student/Faculty terms cohort. Ordinary Staff still cannot access the unregistered Student alert.
+- Antigravity must sign the activated person in before acknowledgment, consume `mustAcceptTerms` / `termsAcknowledgment`, fetch current terms and post `/terms/accept` with current version and CSRF. No anonymous school-ID acknowledgment is supported. Display content as plain text; no fabricated fallback terms or assumed acceptance.
 
 ## Implementation tracking and revision status
 
@@ -129,7 +146,8 @@ All three existing completion paths (`/account-activation/complete`, `/roster-re
 - [x] Run combined security/correctness review and fix the identified identity-conflict case.
 - [x] Verify API/web typechecks and builds; run full API suite and baseline comparison.
 - [x] Finish full API coverage rerun at final source state: 1,315 total, 1,301 passed, the same 14 baseline failures.
-- [ ] Obtain approved terms content/version, then implement persistent acknowledgment and protected-access enforcement. This is the only account policy blocker.
+- [x] Implement migration 097, versioned persistence, authenticated acknowledgment, protected gate and safe existing-account rollout.
+- [ ] Obtain approved terms content/version, authorize/apply 097, integrate frontend, and separately enable the policy. These are approval/deployment readiness steps, not missing implementation.
 - [ ] Integration lead verifies the merged frontend/account/operations flow. No hosted acceptance claim yet.
 
 Revision status (backend evidence, separate from merged frontend acceptance):
@@ -140,7 +158,7 @@ Revision status (backend evidence, separate from merged frontend acceptance):
 - **5 — VERIFIED:** required valid Ormoc school email in parser, manual form, corrections and final import; synthetic rejection tests confirm no roster writes on failure.
 - **6 — VERIFIED:** backend already does not collect Sex; added regression checks with and without the historical column. No historical fields or constraints changed.
 - **7 — VERIFIED:** one idempotent Faculty normalizer, import/form normalization, activation candidate resolution, exact-ID-first login and reset-link recovery. Full legacy alphanumeric IDs are retained; existing IDs are never rewritten.
-- **8 — BLOCKED — POLICY DECISION:** informational email and safe retry are verified; official terms acknowledgment and the portal gate are not implemented until approved text/version exists.
+- **8 — IMPLEMENTED — INTEGRATION PENDING:** acknowledgment infrastructure, versioned immutable receipts, protected-access enforcement and safe rollout implemented. Approved-content readiness is still **BLOCKED — POLICY DECISION**; policy remains disabled and migration unapplied.
 
 ## Verification record
 
@@ -162,10 +180,40 @@ No tests used production student identities, real activation recipients, live mi
 ## Integration instructions
 
 1. Codex 2 assembles `revision/integration` from the agreed base and merges the three assigned branches. This account branch does not assemble integration or modify main.
-2. Account endpoints are ready for frontend wiring as documented above. Merge independent revisions 2–7; retain the explicit Revision 8 policy blocker. Confirmation email does not imply terms acceptance.
-3. Apply no account migration: none was created. Do not replay schema files. Operations 098 is independently owned and requires the owner's separate live-migration authorization.
+2. Account endpoints, including terms infrastructure, are ready for frontend wiring. Keep the policy disabled until approved content, migration and matching authenticated frontend flow are verified. Confirmation email does not imply terms acceptance.
+3. Account migration 097 is additive and starts disabled. Apply it individually only with separate owner authorization. Do not replay schema files. Operations 098 remains independently owned; its own contract defines its dependencies.
 4. Verify roster totals over multiple pages; combine search/program/year/registration/account filters; verify Admin alert refresh after roster changes and completed signup; verify preview corrections and rejected final imports; exercise numeric/full Faculty IDs without changing Student identity.
 5. Use test email infrastructure or injected senders for activation failure/retry checks. Retry currently requires the newly activated person to sign in first and uses their saved email. The backend reports provider acceptance, never guaranteed inbox delivery.
-6. Do not release the requested terms gate until approved text/version, persisted server timestamps, acknowledgment route and protected-access checks have been implemented and tested together with frontend. The missing `revisionss-2.pdf` and missing approved terms remain explicitly recorded, not replaced with invented policy text.
+6. Do not enable the production terms gate until approved text/version is supplied and the implemented acknowledgment route and protected-access checks have been tested together with frontend. The missing `revisionss-2.pdf` and missing approved terms remain explicitly recorded, not replaced with invented policy text.
 
-Final handoff: implementation source at `fe5af2f`, verification/handoff publication follows `51596f1`; all publications are on `revision/accounts-backend`. Latest remote frontend inspected: `a6e3aeff`; operations contract confirms the same base and 098 reservation. No cross-branch merge, PR, production migration, deployment or main change was performed.
+Previous milestone: implementation source `fe5af2f` and handoff publication `e7e0b06`. The continuation below adds the terms mechanism; all publications remain on `revision/accounts-backend`. Frontend inspection at the previous milestone was `a6e3aeff`; fetch current branch updates for integration. Operations contract confirms the same base and 098 reservation. No cross-branch merge, PR, production migration, deployment or main change was performed.
+
+## Migration 097 configuration and safe rollout
+
+This is a runbook, not authorization to run SQL on production. No content or enablement SQL was executed by this task. Migration 097 uses only `public` and has no dependency on operations 098.
+
+1. Apply reviewed `097_account_terms_acknowledgment.sql` individually after owner authorization. The singleton starts `enabled=false`, `current_version=NULL`, with no fabricated acceptance or legal content.
+2. Deploy/integrate the backend and authenticated terms frontend while disabled. Confirm `implementationReady:true`, `approvedContentReady:false`, `enforcementEnabled:false` until the owner supplies content.
+3. Publish approved content via reviewed, parameterized SQL in a transaction. `$1` is the approved version, `$2` approved title, `$3` exact approved plain text, `$4` the active canonical Librarian/Admin approver account. The database calculates the digest; no browser-supplied digest or timestamp becomes the authoritative receipt.
+
+```sql
+BEGIN;
+INSERT INTO public.account_terms_versions(version,title,content,approved_by_account_id,approved_at)
+VALUES ($1,$2,$3,$4,clock_timestamp());
+UPDATE public.account_terms_policy SET current_version=$1 WHERE policy_id=1;
+COMMIT;
+```
+
+4. Check content readiness and version/hash through the API; verify the integrated sign-in/acknowledgment flow in an isolated environment. Publication alone does not enable enforcement.
+5. On separate owner approval, enable with `UPDATE public.account_terms_policy SET enabled=true WHERE policy_id=1`. The trigger serializes with account creation and captures all existing account IDs as exempt on first enablement. Future Student/Faculty accounts require the current version. Accounts created during the disabled rollout are preserved.
+6. Rollback enforcement with `UPDATE public.account_terms_policy SET enabled=false WHERE policy_id=1`. Retain approved versions, receipts and the initial rollout cutoff. Do not drop tables, alter accounts, delete receipts or rewrite a published version. A new legal text requires a new version. Re-enable retains the original cohort.
+
+No new dependencies, environment variables, configuration service or background job. Required tracker/schema documentation edits identify 097 as written/unapplied, 098 as operations-owned, and 099 as next unreserved. Existing applied migration bytes are untouched.
+
+### Continuation change log
+
+- 2026-12-11: Owner explicitly authorized completing infrastructure independently of approved legal content. Early contract published in `99aa318`.
+- 2026-12-11: Implemented default-off server policy, immutable versions/receipts, exact recovery exceptions, authenticated accept/acknowledge endpoints, safe grandfathering and existing department validator reuse. Separate security and database reviews completed. The recovery-endpoint finding was fixed and regression-tested; no outstanding database findings. Verification totals and final commit follow below.
+
+- 2026-12-11: Fetched frontend `547bd470` and operations `caf23f4`; `origin/main` still resolves to commit `b56651336b5f1e03837ceee49870722decae9b97`. No merge performed. Frontend handoff still lists acknowledgment persistence as missing; this contract supersedes that backend blocker. Antigravity owns authenticated screen wiring and must handle unavailable session terms metadata without assuming acceptance.
+- 2026-12-11: Final focused auth/enrollment/users suite: **152 passed, 0 failed** (both TypeScript and JavaScript tests). API typecheck/build passed. Review recovery finding fixed with observed failing-then-passing regression; both reviewers report no outstanding findings. Final full API evidence is recorded after completion below.
