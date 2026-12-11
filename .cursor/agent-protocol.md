@@ -105,7 +105,9 @@ Always know and document:
 | --- | --- |
 | Migrations directory | `database/supabase/` (Postgres only; MySQL was retired 2026-11-10) |
 | Latest applied migration | `096_category_compartments.sql` (2026-12-11; applied cleanly to live Supabase with Ethan's go-ahead) |
-| **Next available number** | **`097`** |
+| Pending account migration | `097_account_terms_acknowledgment.sql` (written 2026-12-11, not applied; disabled by default) |
+| Operations reservation | `098` (owned by `revision/operations-backend`) |
+| **Next available number** | **`099`** |
 
 Applied enrollment 031 supersedes the removed 028 draft. Keep applied filenames and source bytes, including line endings. The 003 source still needs checksum reconciliation. Apply reviewed individual files with `npm run db:supabase -w @sti-library/api -- filename.sql` when `DATABASE_URL` is set.
 

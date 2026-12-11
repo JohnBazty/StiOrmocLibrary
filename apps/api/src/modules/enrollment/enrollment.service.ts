@@ -215,7 +215,7 @@ export function createEnrollmentService(database: Pool = db, enabled = enrollmen
         const [departments] = await q.execute<RowDataPacket[]>(`SELECT DISTINCT department FROM faculty_department_assignments
           WHERE NULLIF(TRIM(department),'') IS NOT NULL ORDER BY department`)
         return { programs:[...COLLEGE_PROGRAMS], strands:[...SENIOR_HIGH_PROGRAMS], yearLevels:YEAR_LEVELS,
-          departments:departments.map(row=>String(row.department)), facultyIdPrefix:'OMC' }
+          departments:departments.map(row=>String(row.department)), departmentOptionsSource:'existing_assignments',departmentOptionsAuthoritative:false,facultyIdPrefix:'OMC' }
       })
     },
     async qrSemesters(actor: number) {

@@ -1,5 +1,9 @@
 # Database Schema Context
 
+## Account terms acknowledgment — 2026-12-11
+
+Additive migration `097_account_terms_acknowledgment.sql` is written, not applied. `account_terms_versions` stores approved immutable content/version/digest; `account_terms_policy` defaults disabled and captures the existing-account cutoff on first enablement; `account_terms_acknowledgments` stores immutable per-account/version/hash receipts with server timestamps. No existing account is modified or assigned fabricated acceptance. New Student/Faculty accounts after first enablement are gated on the current version; authenticated security/recovery routes remain reachable. No official terms are seeded. Operations owns 098; next unreserved 099. See `defense-revisions/accounts-contract.md`; deployment and approved-content readiness are separate.
+
 ## Shared violation warning rules — 2026-11-25
 
 Additive Postgres migration `087_shared_violation_warning_rules.sql` (written on `feat/shared-violation-warning-rules`, pending live apply; next unused **088**) adds `warnings_before_fine` and `level_warnings` (`jsonb`) to `violation_settings` and `allowed_levels` (`text[]`) to `violation_categories`. Violation progression counts non-voided `conduct_incidents` (plus legacy `conduct_students.prior_warnings`) across all categories for a person, using the library-wide default or per-level override (`Grade 11`, `Grade 12`, `1st Year`, `2nd Year`, `3rd Year`, `4th Year`). Historical incidents and issued fines remain unchanged. See [plan](plans/2026-11-25-shared-violation-warning-rules.md).

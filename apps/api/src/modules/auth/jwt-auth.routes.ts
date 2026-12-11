@@ -19,6 +19,8 @@ import { HttpError } from '../../core/http-error.ts'
 import { activeEnrollmentSemester, enrollmentEnabled, rosterRegistrationRequired } from '../enrollment/enrollment-policy.ts'
 import { autoRosterRegistration, rosterRegistration, facultyRosterRegistration } from '../enrollment/roster-registration.service.ts'
 import { resendActivationConfirmation } from './activation-confirmation.ts'
+import { accountTermsService } from './account-terms.ts'
+import { accountTermsRouter } from './account-terms.routes.ts'
 
 type Service = typeof jwtAuthService
 export function createJwtLoginController(service: Service = jwtAuthService) {
@@ -29,6 +31,7 @@ export function createJwtLoginController(service: Service = jwtAuthService) {
 }
 
 export const jwtAuthRouter = Router()
+jwtAuthRouter.use('/terms',accountTermsRouter)
 const deviceCookieName = env.isProduction ? '__Host-library-device' : 'library-device'
 const deviceCookieOptions = { httpOnly: true, secure: env.isProduction, sameSite: 'strict' as const, path: '/' }
 
@@ -130,7 +133,7 @@ for(const step of ['begin','verify','complete'] as const)jwtAuthRouter.post(`/fa
 })
 jwtAuthRouter.get('/account-activation',async (_request,response,next)=>{
   response.set('Cache-Control','no-store')
-  try{response.json({success:true,data:{enabled:enrollmentEnabled(),open:enrollmentEnabled()&&Boolean(await activeEnrollmentSemester(db)),terms:null,termsApprovalRequired:true}})}catch(e){next(e)}
+  try{response.json({success:true,data:{enabled:enrollmentEnabled(),open:enrollmentEnabled()&&Boolean(await activeEnrollmentSemester(db)),...await accountTermsService.configuration()}})}catch(e){next(e)}
 })
 for(const step of ['begin','verify','complete'] as const)jwtAuthRouter.post(`/account-activation/${step}`,step==='begin'?rosterCodeLimiter:rosterStepLimiter,async(request,response,next)=>{
   response.set('Cache-Control','no-store')
@@ -221,6 +224,8 @@ jwtAuthRouter.post('/change-password', authenticateJwt, ensureActiveJwtAccount, 
 jwtAuthRouter.get('/me', authenticateJwt, ensureActiveJwtAccount, (request, response) => {
   response.set('Cache-Control', 'no-store').json({ success: true, data: {
     ...response.locals.authenticatedUser, ...sessionBody(requestAccessToken(request)!.token), mustChangePassword: response.locals.mustChangePassword === true,
+    termsAcknowledgment:response.locals.accountTerms??null,
+    mustAcceptTerms:response.locals.accountTerms?.unavailable===true?null:response.locals.accountTerms?.acknowledgmentRequired===true,
   } })
 })
 

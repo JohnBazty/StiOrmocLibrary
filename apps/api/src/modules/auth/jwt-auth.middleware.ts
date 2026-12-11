@@ -7,6 +7,9 @@ import type { JwtRole } from './jwt-auth.service.ts'
 import { hasLibraryPermission, type LibraryPermission } from '../../core/library-permissions.ts'
 import { semesterAccessEnded } from '../enrollment/enrollment-policy.ts'
 import { DEVICE_DEADLINE_SQL, DEVICE_IDLE_SQL, loginDevicesEnabled } from './login-device-policy.ts'
+import { createAccountTermsService } from './account-terms.ts'
+import type { Pool } from '../../config/db.js'
+import { HttpError } from '../../core/http-error.ts'
 
 export type AuthenticatedJwtUser = { id: number; accountId: number; schoolId: string; role: JwtRole; authVersion: number; sessionId?: string; deviceSession?: boolean; rememberedUntil?: number }
 
@@ -56,6 +59,11 @@ const PASSWORD_CHANGE_ROUTES = new Set([
   'GET /api/v1/auth/me', 'POST /api/v1/auth/activity', 'POST /api/v1/auth/change-password', 'POST /api/auth/logout', 'POST /auth/logout',
 ])
 const passwordChangeRoute = (request: Request) => PASSWORD_CHANGE_ROUTES.has(`${request.method} ${request.originalUrl.split('?')[0].replace(/\/$/, '')}`)
+const TERMS_RECOVERY_ROUTES = new Set([
+  ...PASSWORD_CHANGE_ROUTES,'GET /api/auth/me','GET /auth/me','GET /api/v1/auth/terms',
+  'POST /api/v1/auth/terms/accept','POST /api/v1/auth/terms/acknowledge','POST /api/v1/auth/account-activation/resend-confirmation',
+])
+const termsRecoveryRoute = (request:Request) => TERMS_RECOVERY_ROUTES.has(`${request.method} ${request.originalUrl.split('?')[0].replace(/\/$/, '')}`)
 
 export function verifyAccessToken(token: string, { ignoreExpiration = false } = {}): AuthenticatedJwtUser {
   const decoded = jwt.verify(token, env.jwt.secret, {
@@ -77,12 +85,13 @@ export function verifyAccessToken(token: string, { ignoreExpiration = false } = 
 }
 
 /** Check current state on every request so older bearer tokens stop working immediately. */
-export function createActiveJwtAccountGuard(database: Pick<typeof db, 'execute'> = db) {
+export function createActiveJwtAccountGuard(database: Pick<typeof db, 'execute'> = db, terms = createAccountTermsService(database as Pool)) {
   return (request: Request, response: Response, next: NextFunction) => {
   const identity = response.locals.authenticatedUser as AuthenticatedJwtUser | undefined
   if (!identity) return response.status(401).json({ success: false, code: 'JWT_REQUIRED', message: 'Sign in again.' })
   void database.execute(
-    `SELECT a.account_status,a.auth_version,a.school_id,a.role,a.must_change_password,u.account_status AS user_status
+    `SELECT a.account_status,a.auth_version,a.school_id,a.role,a.must_change_password,u.account_status AS user_status,
+       to_regclass('public.account_terms_policy') IS NOT NULL AS terms_ready
        FROM accounts a LEFT JOIN users u ON u.user_id=a.user_id WHERE a.account_id=?`, [identity.accountId],
   ).then(async ([rows]) => {
     const account = (rows as Array<Record<string, unknown>>)[0]
@@ -110,6 +119,27 @@ export function createActiveJwtAccountGuard(database: Pick<typeof db, 'execute'>
     if (account.must_change_password === true && !passwordChangeRoute(request)) {
       response.status(403).json({ success: false, code: 'PASSWORD_CHANGE_REQUIRED', message: 'Change your temporary password to continue.' })
       return
+    }
+    if(account.terms_ready===true && ['Student','Faculty'].includes(identity.role)) {
+      const route=`${request.method} ${request.originalUrl.split('?')[0].replace(/\/$/,'')}`
+      const bypass=termsRecoveryRoute(request)
+      if(!bypass || route==='GET /api/v1/auth/me') {
+        const state=await terms.status(identity.accountId).catch(error=>{
+          if(!bypass)throw error
+          return null
+        })
+        if(!state) {
+          response.locals.accountTerms={unavailable:true}
+          return next()
+        }
+        response.locals.accountTerms=state
+        if(!bypass && !state.implementationReady)throw new HttpError(503,'TERMS_NOT_READY','Library terms are not ready. Contact the library.')
+        if(!bypass && state.acknowledgmentRequired) {
+          response.status(403).json({success:false,code:'TERMS_ACKNOWLEDGMENT_REQUIRED',message:'Read and acknowledge the library terms to continue.',
+            details:{acknowledgmentPath:'/api/v1/auth/terms',termsVersion:state.terms?.version}})
+          return
+        }
+      }
     }
     next()
   }).catch(next)
