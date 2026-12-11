@@ -55,6 +55,7 @@ Academic options will reuse maintained definitions. School email must satisfy th
 
 - 2026-12-11: Published initial contract, actual base, ownership, owner decisions, verification gates and proposed migration reservation.
 - 2026-12-11: Added effective roster SQL, Admin-only summary counts, registration filters, academic options, required email and Faculty normalization. Focused PostgreSQL and unit suite: 58 passed. Full-suite default concurrency exhausted local resources; interrupted and will rerun with bounded concurrency.
+- 2026-12-11: Published activation confirmation with authenticated retry, exact-ID-first Faculty recovery, identity-conflict detection and regression tests. Final focused suite: 146 passed. Combined security/correctness review has no outstanding findings. Preserved original source line endings in the aggregate branch diff.
 
 ## Integration contract — milestone 1
 
@@ -118,3 +119,50 @@ All three existing completion paths (`/account-activation/complete`, `/roster-re
 - Frontend must not treat a fallback policy notice or local checkbox as recorded official acknowledgment, and must not infer that an activation confirmation email verifies terms acceptance.
 - Frontend's currently proposed unauthenticated retry with `{school_id}` is not authorized by this contract. Retry requires sign-in to avoid exposing or spamming another account's address.
 - Integration lead must withhold Revision 8 terms sign-off until approved content is provided, then coordinate the server-side acknowledgment gate and matching frontend flow. Unrelated revisions can integrate independently.
+
+## Implementation tracking and revision status
+
+- [x] Publish agreed base and API contracts: `c2519a9`.
+- [x] Implement effective roster counts, filters, summary and academic/email/Faculty validation: `29cbb60`.
+- [x] Implement activation confirmation, secure retries, exact-ID precedence and conflict regression coverage: `fe5af2f`.
+- [x] Verify owned modules with 146 passing tests, including real PostgreSQL SQL execution and HTTP authorization/filter tests.
+- [x] Run combined security/correctness review and fix the identified identity-conflict case.
+- [x] Verify API/web typechecks and builds; run full API suite and baseline comparison.
+- [ ] Finish full API coverage rerun at final source state and record exact totals below.
+- [ ] Obtain approved terms content/version, then implement persistent acknowledgment and protected-access enforcement. This is the only account policy blocker.
+- [ ] Integration lead verifies the merged frontend/account/operations flow. No hosted acceptance claim yet.
+
+Revision status (backend evidence, separate from merged frontend acceptance):
+
+- **2 — VERIFIED:** effective counts, combined filtering, page totals and options. Frontend integration pending.
+- **3 — IMPLEMENTED — INTEGRATION PENDING:** current summary and filtered roster APIs verified. The visible automatically refreshed Admin alert belongs to the frontend branch. Canonical combined Admin role is Librarian; existing legacy Admin remains authorized. Staff, Student and Faculty are excluded by existing application mounts.
+- **4 — VERIFIED:** Student academic choices/compatibility and options API; Faculty department options derive from existing maintained assignments, with existing required-text rules because there is no approved closed department vocabulary.
+- **5 — VERIFIED:** required valid Ormoc school email in parser, manual form, corrections and final import; synthetic rejection tests confirm no roster writes on failure.
+- **6 — VERIFIED:** backend already does not collect Sex; added regression checks with and without the historical column. No historical fields or constraints changed.
+- **7 — VERIFIED:** one idempotent Faculty normalizer, import/form normalization, activation candidate resolution, exact-ID-first login and reset-link recovery. Full legacy alphanumeric IDs are retained; existing IDs are never rewritten.
+- **8 — BLOCKED — POLICY DECISION:** informational email and safe retry are verified; official terms acknowledgment and the portal gate are not implemented until approved text/version exists.
+
+## Verification record
+
+No tests used production student identities, real activation recipients, live migrations or hosted writes.
+
+- `npm run typecheck -w @sti-library/api`: passed.
+- `npm run build -w @sti-library/api`: passed.
+- `npm run typecheck -w @sti-library/web`: passed on unchanged baseline frontend source.
+- `npm run build -w @sti-library/web`: passed; existing Vite ineffective-dynamic-import warning remains.
+- Focused auth/enrollment/users suite with `node --test --test-concurrency=2`: **146 passed, 0 failed**.
+- Earlier focused coverage run: **140 passed, 0 failed**; roster query and confirmation retry service had 100% line coverage, parser 94.58%. The report also includes transitively imported unrelated modules, so its 38.98% overall line figure is not whole-application coverage.
+- First completed full API run, same globs as `npm test -w @sti-library/api`, bounded to two workers: **1,302 total; 1,288 passed; 14 failed**.
+- The exact same 14 failure names reproduce in an isolated `git archive` export of base `b566513` with the same installed dependencies: **50 selected baseline tests; 36 passed; 14 failed; introduced failure set empty**. Files: `src/core/phase2-3-circulation-timezone-pool.test.ts`, `src/modules/catalog/isbn-lookup.service.test.ts`, `src/modules/circulation/circulation.service.test.ts`, `src/modules/payments/receipt-delivery.service.pg.test.ts`, `src/modules/printing/printing-cash.rules.test.ts`, `src/modules/printing/printing.queue-scope.test.ts`. These files and their owned implementation areas were not changed.
+- `npm test -w @sti-library/web`: **960 total; 935 passed; 25 failed across 17 files**. `git diff b566513 -- apps/web` is empty. The revised frontend branch is separate and must be checked by its owner/integration lead; this is not a claim that its merged UI passed.
+- Combined read-only security/correctness review: no outstanding findings after fixes. No live database or frontend integration was tested by the reviewer.
+- Whitespace check uses `git -c core.whitespace=cr-at-eol diff --check b566513` because existing source files contain CRLF. Applied migration bytes, frontend and operations-owned source remain unchanged.
+
+## Integration instructions
+
+1. Codex 2 assembles `revision/integration` from the agreed base and merges the three assigned branches. This account branch does not assemble integration or modify main.
+2. Account endpoints are ready for frontend wiring as documented above. Merge independent revisions 2–7; retain the explicit Revision 8 policy blocker. Confirmation email does not imply terms acceptance.
+3. Apply no account migration: none was created. Do not replay schema files. Operations 098 is independently owned and requires the owner's separate live-migration authorization.
+4. Verify roster totals over multiple pages; combine search/program/year/registration/account filters; verify Admin alert refresh after roster changes and completed signup; verify preview corrections and rejected final imports; exercise numeric/full Faculty IDs without changing Student identity.
+5. Use test email infrastructure or injected senders for activation failure/retry checks. Retry currently requires the newly activated person to sign in first and uses their saved email. The backend reports provider acceptance, never guaranteed inbox delivery.
+6. Do not release the requested terms gate until approved text/version, persisted server timestamps, acknowledgment route and protected-access checks have been implemented and tested together with frontend. The missing `revisionss-2.pdf` and missing approved terms remain explicitly recorded, not replaced with invented policy text.
