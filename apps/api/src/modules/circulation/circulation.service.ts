@@ -843,7 +843,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
         }
         let lateFine = 0
         let fineId: number | null = null
-        let fineAmount = fineBreakdown?.finalAmount ?? 0
+        let fineAmount = fineBreakdown?.finalAmount ?? null
         if (calculation && calculation.charge.amount > 0) {
             const { charge, breakdown } = calculation
             const [finalized] = await connection.execute<ResultSetHeader>(
@@ -860,7 +860,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
               if (!['Paid', 'Waived', 'Voided'].includes(String(saved[0].payment_status))) lateFine = fineAmount
             }
             if (finalized.affectedRows === 0) fineBreakdown = null
-        } else {
+        } else if (calculation) {
           await connection.execute(`UPDATE fines SET fine_amount=0,payment_status='Waived',finalized_at=(?::timestamptz AT TIME ZONE 'Asia/Manila'),notes='No overdue fine was due at return',updated_at=NOW()
             WHERE transaction_id=? AND fine_type='Overdue' AND payment_status='Accruing' AND finalized_at IS NULL`, [returnedAt, transactionId])
         }
