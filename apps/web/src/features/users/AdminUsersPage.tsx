@@ -21,7 +21,7 @@ import {
 import { RefreshButton } from '../../components/RefreshButton'
 import { AcademicSelect } from './AcademicSelect'
 import { useAcademicOptions } from './academic-options'
-import { registrationStatusLabel, resolveRegistrationStatus } from './registration-status'
+import { isLibraryAdminRole, registrationStatusLabel, resolveRegistrationStatus } from './registration-status'
 
 const field = 'h-10 w-full rounded-xl border border-[#0b5ea2]/20 bg-white px-3 text-sm text-[#0b5ea2] outline-none focus:border-[#0b5ea2]'
 const initial: UserFilters = {
@@ -39,7 +39,7 @@ const initial: UserFilters = {
 
 export function AdminUsersPage() {
   const role = getCurrentIdentity()?.role
-  const canManage = role === 'Admin' || role === 'Librarian'
+  const canManage = isLibraryAdminRole(role)
   const area = role === 'Admin' ? 'admin' : 'librarian'
   const [filters, setFilters] = useState<UserFilters>(() => ({ ...initial, status: 'Active' }))
   const [refresh, setRefresh] = useState(0)
@@ -65,18 +65,29 @@ export function AdminUsersPage() {
 
   useEffect(() => {
     let active = true
-    void usersApi
-      .summary()
-      .then(value => {
-        if (active) setSummary(value)
-      })
-      .catch(cause => {
-        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load Library Users.')
-      })
+    const loadSummary = () => {
+      void usersApi
+        .summary()
+        .then(value => {
+          if (active) setSummary(value)
+        })
+        .catch(cause => {
+          if (active) setError(cause instanceof Error ? cause.message : 'Unable to load Library Users.')
+        })
+    }
+    loadSummary()
+    if (!canManage) return () => { active = false }
+    const handleFocus = () => {
+      if (!document.hidden) loadSummary()
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
     return () => {
       active = false
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
     }
-  }, [refresh])
+  }, [refresh, canManage])
 
   useEffect(() => {
     let active = true
@@ -219,7 +230,7 @@ export function AdminUsersPage() {
                 View unregistered students
               </Button>
               <a
-                href={`/${area}/users/enrollment`}
+                href={`/${area}/users/enrollment?registration_status=not_registered`}
                 className="inline-flex min-h-8 items-center rounded-[6px] border border-current/25 px-2.5 text-xs font-semibold hover:bg-black/5"
               >
                 Open roster

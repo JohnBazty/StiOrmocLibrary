@@ -71,6 +71,7 @@ export function FacultyDepartment({ accountId }: { accountId: number }) {
           <label className="block text-sm font-semibold">
             Department
             <AcademicSelect
+              allowCustom
               ariaLabel="Department"
               value={draft}
               options={departments}

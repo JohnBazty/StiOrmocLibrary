@@ -64,9 +64,104 @@ describe('authentication pages', () => {
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'ExamplePass123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText(/Account activated for 0001234/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('checkbox', { name: /I have read and acknowledge/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Acknowledge and continue to sign in' }))
+    expect(screen.queryByRole('checkbox', { name: /I have read and acknowledge/ })).toBeNull()
+    expect(screen.getByText(/Official Terms and Conditions pending institutional approval/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to sign in' }))
     expect(await screen.findByText('Sign in 0001234 ?catalogTitleId=42')).toBeTruthy()
+    expect(request.mock.calls.some(([path]) => String(path).includes('/terms/accept'))).toBe(false)
+  })
+
+  it('directs failed activation confirmation to authenticated sign-in retry without submitting unauthenticated school IDs', async () => {
+    const request = vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({
+        data: path.endsWith('/begin') ? { challengeId: 'ch-retry' }
+          : path.endsWith('/verify') ? { grant: 'gr-retry' }
+          : path.endsWith('/complete') ? {
+              status: 'Active',
+              schoolId: 'OMC00123',
+              role: 'Faculty',
+              confirmationEmail: {
+                status: 'failed',
+                message: 'Your account is active, but the confirmation email failed to send.',
+                retryable: true,
+              },
+            }
+          : { enabled: true, open: true, terms: null, termsApprovalRequired: true },
+      }),
+    }))
+    vi.stubGlobal('fetch', request)
+    function SignInDestination() {
+      const location = useLocation()
+      return <p>Retry {String(location.state?.retryConfirmation)} {location.state?.registrationSchoolId}</p>
+    }
+    render(<MemoryRouter initialEntries={['/register']}><Routes>
+      <Route path="/register" element={<RegistrationPage popup />} />
+      <Route path="/login" element={<SignInDestination />} />
+    </Routes></MemoryRouter>)
+    fireEvent.change(await screen.findByLabelText('User ID'), { target: { value: 'OMC00123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send email code' }))
+    fireEvent.change(await screen.findByLabelText('Email verification code'), { target: { value: '123456' } })
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'ExamplePass123' } })
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'ExamplePass123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByText(/Confirmation email could not be sent/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Retry confirmation email/i })).toBeNull()
+    expect(request.mock.calls.some(([path]) => String(path).includes('resend-confirmation'))).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to retry confirmation' }))
+    expect(await screen.findByText('Retry true OMC00123')).toBeTruthy()
+  })
+
+  it('requires official terms acknowledgment only when approved terms content and version are published', async () => {
+    const request = vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => ({
+        data: path.endsWith('/begin') ? { challengeId: 'ch-terms' }
+          : path.endsWith('/verify') ? { grant: 'gr-terms' }
+          : path.endsWith('/complete') ? {
+              status: 'Active',
+              schoolId: '0001234',
+              role: 'Student',
+              confirmationEmail: {
+                status: 'accepted',
+                message: 'Your account is active. The email provider accepted the confirmation message; inbox delivery is not confirmed.',
+                retryable: false,
+              },
+            }
+          : path.endsWith('/terms/accept') ? { accepted: true }
+          : {
+              enabled: true,
+              open: true,
+              termsApprovalRequired: false,
+              terms: { version: '2026-12', title: 'Official Library Terms', content: 'Approved official rules text.' },
+            },
+      }),
+    }))
+    vi.stubGlobal('fetch', request)
+    function SignInDestination() {
+      return <p>Signed-in ready</p>
+    }
+    render(<MemoryRouter initialEntries={['/register']}><Routes>
+      <Route path="/register" element={<RegistrationPage popup />} />
+      <Route path="/login" element={<SignInDestination />} />
+    </Routes></MemoryRouter>)
+    fireEvent.change(await screen.findByLabelText('User ID'), { target: { value: '0001234' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send email code' }))
+    fireEvent.change(await screen.findByLabelText('Email verification code'), { target: { value: '123456' } })
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'ExamplePass123' } })
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'ExamplePass123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(await screen.findByText('Approved official rules text.')).toBeTruthy()
+    expect(screen.getByText(/inbox delivery is not confirmed/i)).toBeTruthy()
+    const ackBtn = screen.getByRole('button', { name: 'Acknowledge and continue to sign in' }) as HTMLButtonElement
+    expect(ackBtn.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have read and acknowledge/ }))
+    expect(ackBtn.disabled).toBe(false)
+    fireEvent.click(ackBtn)
+    expect(await screen.findByText('Signed-in ready')).toBeTruthy()
   })
 
   it('provides a shared personnel login without a selectable role', () => {

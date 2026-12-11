@@ -7,14 +7,32 @@ vi.mock('./enrollment-api', () => ({
   enrollmentApi: { lateReview: vi.fn(), lateSave: vi.fn() },
   facultyEnrollmentApi: { lateReview: vi.fn(), lateSave: vi.fn() },
 }))
+const optionsState = vi.hoisted(() => ({
+  programs: [
+    'Bachelor of Science in Information Technology',
+    'Bachelor of Science in Tourism Management',
+    'STEM',
+    'ABM',
+  ],
+  collegePrograms: [
+    'Bachelor of Science in Information Technology',
+    'Bachelor of Science in Tourism Management',
+  ],
+  strands: ['STEM', 'ABM'],
+  departments: [] as string[],
+}))
 vi.mock('./academic-options', async () => {
   const actual = await vi.importActual<typeof import('./academic-options')>('./academic-options')
   return {
     ...actual,
     useAcademicOptions: () => ({
-      programs: ['BSIT', 'BSCS', 'STEM'],
-      departments: ['IT', 'GE'],
+      programs: optionsState.programs,
+      collegePrograms: optionsState.collegePrograms,
+      strands: optionsState.strands,
+      departments: optionsState.departments,
       yearLevels: [...actual.YEAR_GRADE_LEVEL_OPTIONS],
+      facultyIdPrefix: 'OMC',
+      authoritative: true,
       loading: false,
     }),
   }
@@ -31,7 +49,7 @@ it('requires registrar confirmation after review and refreshes after a successfu
   const saved = vi.fn()
   render(<LateEnrollment term={term} onSaved={saved} onClose={vi.fn()}/>)
   for (const [label, value] of [['Student ID', '0200012345'], ['First name', 'Test'], ['Last name', 'Student'],
-    ['Program or strand', 'BSIT'], ['Year or grade level', '1st Year'], ['Ormoc school email', 'test@ormoc.sti.edu.ph'], ['Registrar confirmation date', '2026-11-18']]) {
+    ['Program or strand', 'Bachelor of Science in Information Technology'], ['Year or grade level', '1st Year'], ['Ormoc school email', 'test@ormoc.sti.edu.ph'], ['Registrar confirmation date', '2026-11-18']]) {
     fireEvent.change(screen.getByLabelText(label), {target: {value}})
   }
   fireEvent.submit(screen.getByRole('button', {name: 'Review additions'}).closest('form')!)
@@ -60,4 +78,25 @@ it('keeps the selected file after a review failure and invalidates review after 
   expect(body.get('roster')).toBe(file)
   fireEvent.change(screen.getByLabelText('Registrar confirmation date'), {target: {value: '2026-11-17'}})
   expect(screen.queryByRole('button', {name: 'Confirm and add students'})).toBeNull()
+})
+
+it('filters student year levels by college program vs SHS strand and allows Faculty department entry when departments list is empty', () => {
+  const studentView = render(<LateEnrollment term={term} onSaved={vi.fn()} onClose={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Program or strand'), { target: { value: 'STEM' } })
+  const yearSelect = screen.getByLabelText('Year or grade level') as HTMLSelectElement
+  const shsOptions = Array.from(yearSelect.options).map(o => o.value).filter(Boolean)
+  expect(shsOptions).toEqual(['Grade 11', 'Grade 12'])
+
+  fireEvent.change(screen.getByLabelText('Program or strand'), {
+    target: { value: 'Bachelor of Science in Information Technology' },
+  })
+  const collegeOptions = Array.from(yearSelect.options).map(o => o.value).filter(Boolean)
+  expect(collegeOptions).toEqual(['1st Year', '2nd Year', '3rd Year', '4th Year'])
+  studentView.unmount()
+
+  render(<LateEnrollment term={term} role="Faculty" onSaved={vi.fn()} onClose={vi.fn()} />)
+  const deptInput = screen.getByLabelText('Department') as HTMLInputElement
+  expect(deptInput.tagName).toBe('INPUT')
+  fireEvent.change(deptInput, { target: { value: 'Information Technology' } })
+  expect(deptInput.value).toBe('Information Technology')
 })

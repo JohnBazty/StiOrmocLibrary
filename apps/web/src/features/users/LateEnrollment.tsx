@@ -10,7 +10,7 @@ import {
   STUDENT_ID_NUMERIC_HINT,
 } from '../../lib/campus-validation'
 import { AcademicSelect } from './AcademicSelect'
-import { useAcademicOptions } from './academic-options'
+import { filterYearLevelsForProgram, useAcademicOptions } from './academic-options'
 import {
   enrollmentApi as studentEnrollmentApi,
   facultyEnrollmentApi,
@@ -49,7 +49,8 @@ export function LateEnrollment({
   const [idNotice, setIdNotice] = useState('')
   const feedback = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const { programs, departments, yearLevels } = useAcademicOptions(role)
+  const { programs, collegePrograms = [], strands = [], departments, yearLevels } = useAcademicOptions(role)
+  const validYearLevels = filterYearLevelsForProgram(entry.program, collegePrograms, strands, yearLevels)
 
   useEffect(() => {
     if (error || review || result) feedback.current?.focus()
@@ -253,13 +254,18 @@ export function LateEnrollment({
                       {isFaculty ? 'Department' : 'Program or strand'}<RequiredMark />
                       <AcademicSelect
                         required
+                        allowCustom={isFaculty}
                         ariaLabel={isFaculty ? 'Department' : 'Program or strand'}
                         value={entry.program}
                         options={isFaculty ? departments : programs}
-                        placeholder={isFaculty ? 'Select department' : 'Select program or strand'}
+                        placeholder={isFaculty ? 'Select or enter department' : 'Select program or strand'}
                         className={field}
                         onChange={value => {
-                          setEntry({ ...entry, program: value })
+                          const nextYears = isFaculty
+                            ? yearLevels
+                            : filterYearLevelsForProgram(value, collegePrograms, strands, yearLevels)
+                          const keepYear = !entry.yearLevel || nextYears.includes(entry.yearLevel)
+                          setEntry({ ...entry, program: value, yearLevel: keepYear ? entry.yearLevel : '' })
                           changed()
                         }}
                       />
@@ -272,7 +278,7 @@ export function LateEnrollment({
                           required
                           ariaLabel="Year or grade level"
                           value={entry.yearLevel}
-                          options={yearLevels}
+                          options={validYearLevels}
                           placeholder="Select year or grade level"
                           className={field}
                           onChange={value => {

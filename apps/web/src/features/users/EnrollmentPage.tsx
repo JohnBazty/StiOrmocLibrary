@@ -22,6 +22,8 @@ import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { RefreshButton } from '../../components/RefreshButton'
 import { getCurrentIdentity } from '../auth/auth-storage'
 import {
+  isLibraryAdminRole,
+  normalizeRegistrationStatus,
   REGISTRATION_STATUS_OPTIONS,
   registrationStatusLabel,
   resolveRegistrationStatus,
@@ -686,14 +688,18 @@ function RosterRecords({
 }) {
   const { role, api: enrollmentApi } = useContext(EnrollmentContext)
   const identityRole = getCurrentIdentity()?.role
-  const isAdminAlertViewer = identityRole === 'Admin' || identityRole === 'Librarian'
+  const isAdminAlertViewer = isLibraryAdminRole(identityRole)
 
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [programFilter, setProgramFilter] = useState('')
   const [yearFilter, setYearFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState(() => {
+    if (typeof window === 'undefined') return ''
+    const param = new URLSearchParams(window.location.search).get('registration_status')
+    return normalizeRegistrationStatus(param) ?? ''
+  })
   const [sortBy, setSortBy] = useState('id_asc')
   const [data, setData] = useState<RosterQueryResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -751,6 +757,19 @@ function RosterRecords({
       })
     return () => controller.abort()
   }, [term.semester_id, page, query, programFilter, yearFilter, statusFilter, sortBy, revision, retryKey, role, enrollmentApi, onEffectiveTotal])
+
+  useEffect(() => {
+    if (!isAdminAlertViewer) return
+    const handleFocus = () => {
+      if (!document.hidden) setRetryKey(k => k + 1)
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
+    }
+  }, [isAdminAlertViewer])
 
   async function records(id: number) {
     setError('')
@@ -822,10 +841,10 @@ function RosterRecords({
 
       {confirmEmailDialog}
 
-      {isAdminAlertViewer && term.status !== 'Ended' && typeof unregisteredCount === 'number' && unregisteredCount > 0 ? (
+      {isAdminAlertViewer && role === 'Student' && term.status !== 'Ended' && typeof unregisteredCount === 'number' && unregisteredCount > 0 ? (
         <NoticeBanner
           tone="warning"
-          title={`${unregisteredCount.toLocaleString('en-PH')} imported ${role === 'Faculty' ? 'faculty' : 'students'} have not registered an account`}
+          title={`${unregisteredCount.toLocaleString('en-PH')} imported ${unregisteredCount === 1 ? 'student has' : 'students have'} not registered an account`}
           action={
             <Button
               size="sm"

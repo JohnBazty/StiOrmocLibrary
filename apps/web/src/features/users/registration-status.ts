@@ -38,6 +38,14 @@ export function resolveRegistrationStatus(row: {
   return 'activated'
 }
 
+/**
+ * Canonical combined Admin role is Librarian; legacy Admin remains authorized.
+ * Staff, Student, and Faculty are strictly excluded from admin registration alerts.
+ */
+export function isLibraryAdminRole(role?: string | null): boolean {
+  return role === 'Librarian' || role === 'Admin'
+}
+
 export function registrationStatusLabel(status: RegistrationStatus): string {
   return REGISTRATION_STATUS_LABELS[status]
 }
