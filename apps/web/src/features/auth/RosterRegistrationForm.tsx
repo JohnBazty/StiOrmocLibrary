@@ -6,7 +6,6 @@ import { AuthMessage } from './AuthMessage'
 import { OtpCodeInput } from './OtpCodeInput'
 import { TermsAcknowledgmentCard } from './TermsAcknowledgmentCard'
 import {
-  acceptTerms,
   accountActivationRequest,
   rosterRegistrationRequest,
   type AccountActivationCompleteResponse,
@@ -44,7 +43,6 @@ export function RosterRegistrationForm({
   const [error, setError] = useState('')
   const [activated, setActivated] = useState<AccountActivationCompleteResponse | null>(null)
   const [emailStatus, setEmailStatus] = useState<ConfirmationEmailResult | null>(null)
-  const [termsError, setTermsError] = useState('')
   const inFlight = useRef(false)
   const lastAutoCode = useRef('')
 
@@ -123,30 +121,6 @@ export function RosterRegistrationForm({
     })
   }
 
-  async function handleAcknowledgeTerms() {
-    const activeTerms = activated?.terms ?? initialTerms
-    if (!activated || busy || inFlight.current || !activeTerms?.version) return
-    inFlight.current = true
-    onBusy(true)
-    setTermsError('')
-    try {
-      const response = await acceptTerms({
-        termsVersion: activeTerms.version,
-        challengeId,
-      })
-      if (response.accepted) {
-        onComplete(activated.schoolId, {
-          retryConfirmation: emailStatus?.status === 'failed' && emailStatus.retryable !== false,
-        })
-      }
-    } catch (err) {
-      setTermsError(err instanceof Error ? err.message : 'Unable to record terms acknowledgment. Try again.')
-    } finally {
-      inFlight.current = false
-      onBusy(false)
-    }
-  }
-
   function restart() {
     lastAutoCode.current = ''
     setChallengeId('')
@@ -156,7 +130,6 @@ export function RosterRegistrationForm({
     setConfirmation('')
     setActivated(null)
     setEmailStatus(null)
-    setTermsError('')
     setError('')
   }
 
@@ -166,6 +139,11 @@ export function RosterRegistrationForm({
       activated.termsApprovalRequired ?? (initialTermsApprovalRequired || !activeTerms?.content || !activeTerms?.version)
     const emailFailed = emailStatus?.status === 'failed'
     const canRetryAfterSignIn = emailFailed && emailStatus?.retryable !== false
+    const continueToSignIn = (
+      <Button type="button" disabled={busy} onClick={() => onComplete(activated.schoolId, { retryConfirmation: canRetryAfterSignIn })}>
+        {canRetryAfterSignIn ? 'Sign in to retry confirmation' : 'Continue to sign in'}
+      </Button>
+    )
     return (
       <div className="mt-5 space-y-4">
         <NoticeBanner tone="success" title={`Account activated for ${activated.schoolId}`}>
@@ -200,23 +178,14 @@ export function RosterRegistrationForm({
           </NoticeBanner>
         ) : null}
 
-        <TermsAcknowledgmentCard
-          terms={activeTerms}
-          termsApprovalRequired={isTermsPendingApproval}
-          busy={busy}
-          error={termsError}
-          submitLabel={canRetryAfterSignIn ? 'Acknowledge and sign in to retry confirmation' : 'Acknowledge and continue to sign in'}
-          onAcknowledge={() => void handleAcknowledgeTerms()}
-          continueAction={
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => onComplete(activated.schoolId, { retryConfirmation: canRetryAfterSignIn })}
-            >
-              {canRetryAfterSignIn ? 'Sign in to retry confirmation' : 'Continue to sign in'}
-            </Button>
-          }
-        />
+        {isTermsPendingApproval ? (
+          <TermsAcknowledgmentCard termsApprovalRequired continueAction={continueToSignIn} />
+        ) : (
+          <>
+            <NoticeBanner tone="info">After you sign in, review and acknowledge the library terms if your account requires it.</NoticeBanner>
+            {continueToSignIn}
+          </>
+        )}
       </div>
     )
   }

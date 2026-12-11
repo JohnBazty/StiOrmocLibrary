@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { getCsrfToken, getStoredClaims, parseAuthSession, passwordChangeRequired, saveAuthSession, clearAuthSession, setSessionIdentity } from './auth-storage'
+import { getCsrfToken, getStoredClaims, parseAuthSession, passwordChangeRequired, termsAcceptanceRequired, saveAuthSession, clearAuthSession, setSessionIdentity } from './auth-storage'
 import { resumeDeviceSession } from './auth-api'
 
 const IDLE = 600_000
@@ -62,7 +62,7 @@ export function SessionActivity() {
         const payload = await response.json()
         if (ended || !token() || (sessionId && getStoredClaims(true)?.sessionId !== sessionId)) return
         const renewed = parseAuthSession(payload.data)
-        if (renewed) saveAuthSession({ ...renewed, mustChangePassword: passwordChangeRequired() })
+        if (renewed) saveAuthSession({ ...renewed, mustChangePassword: passwordChangeRequired(), mustAcceptTerms: termsAcceptanceRequired() })
         lastSent = Date.now(); setUnavailable(false)
       } catch { if (!ended) { hasGesture = true; setUnavailable(true) } } finally { pending = false }
     }

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LoginPage } from './LoginPage'
 import { RegistrationPage } from './RegistrationPage'
 import { AdminLoginPage } from './AdminLoginPage'
+import { TermsAcknowledgmentPage } from './TermsAcknowledgmentPage'
+import { clearAuthSession, saveAuthSession, termsAcceptanceRequired } from './auth-storage'
 import { ThemeProvider } from '../theme/ThemeProvider'
 
 describe('authentication pages', () => {
@@ -114,7 +116,7 @@ describe('authentication pages', () => {
     expect(await screen.findByText('Retry true OMC00123')).toBeTruthy()
   })
 
-  it('requires official terms acknowledgment only when approved terms content and version are published', async () => {
+  it('directs an activated borrower to sign in before acknowledging published terms', async () => {
     const request = vi.fn(async (path: string) => ({
       ok: true,
       json: async () => ({
@@ -154,14 +156,12 @@ describe('authentication pages', () => {
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'ExamplePass123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
 
-    expect(await screen.findByText('Approved official rules text.')).toBeTruthy()
+    expect(await screen.findByText(/After you sign in, review and acknowledge/)).toBeTruthy()
     expect(screen.getByText(/inbox delivery is not confirmed/i)).toBeTruthy()
-    const ackBtn = screen.getByRole('button', { name: 'Acknowledge and continue to sign in' }) as HTMLButtonElement
-    expect(ackBtn.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('checkbox', { name: /I have read and acknowledge/ }))
-    expect(ackBtn.disabled).toBe(false)
-    fireEvent.click(ackBtn)
+    expect(screen.queryByRole('checkbox', { name: /I have read and acknowledge/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to sign in' }))
     expect(await screen.findByText('Signed-in ready')).toBeTruthy()
+    expect(request.mock.calls.some(([path]) => String(path).includes('/terms/accept'))).toBe(false)
   })
 
   it('provides a shared personnel login without a selectable role', () => {
@@ -170,6 +170,38 @@ describe('authentication pages', () => {
     expect(screen.getByLabelText('Personnel ID')).toBeTruthy()
     expect(screen.queryByLabelText('Login as')).toBeNull()
     expect(screen.getByRole('button', { name: 'Log In' })).toBeTruthy()
+  })
+
+  it('keeps a signed-in borrower on the terms page until the authenticated acknowledgment succeeds', async () => {
+    const csrfToken = 'a'.repeat(64)
+    const contentHash = 'f'.repeat(64)
+    saveAuthSession({ session: { userId: 6, schoolId: 'QA-006', role: 'Student', exp: Date.now() / 1000 + 3600 }, csrfToken, mustAcceptTerms: true })
+    const request = vi.fn(async (path: string, _options?: RequestInit) => ({ ok: true, json: async () => ({
+      data: path.endsWith('/accept') ? { accepted: true } : {
+        terms: { version: 'synthetic-v1', title: 'Sample terms', content: 'Sample terms for testing.', contentHash },
+        termsApprovalRequired: false,
+      },
+    }) }))
+    vi.stubGlobal('fetch', request)
+    try {
+      render(<MemoryRouter initialEntries={['/terms-acknowledgment']}><Routes>
+        <Route path="/terms-acknowledgment" element={<TermsAcknowledgmentPage />} />
+        <Route path="/student/dashboard" element={<p>Borrower portal</p>} />
+      </Routes></MemoryRouter>)
+      expect(await screen.findByText('Sample terms for testing.')).toBeTruthy()
+      expect(request.mock.calls[0]?.[0]).toBe('/api/v1/auth/terms')
+      expect(termsAcceptanceRequired()).toBe(true)
+      const button = screen.getByRole('button', { name: 'Acknowledge and enter portal' }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      fireEvent.click(screen.getByRole('checkbox', { name: /I have read and acknowledge/ }))
+      fireEvent.click(button)
+      expect(await screen.findByText('Borrower portal')).toBeTruthy()
+      expect(request).toHaveBeenCalledWith('/api/v1/auth/terms/accept', expect.objectContaining({
+        headers: expect.objectContaining({ 'X-CSRF-Token': csrfToken }),
+        body: JSON.stringify({ accepted: true, terms_version: 'synthetic-v1', terms_content_hash: contentHash }),
+      }))
+      expect(termsAcceptanceRequired()).toBe(false)
+    } finally { clearAuthSession() }
   })
 
   it('validates Personnel ID format and displays the personnel invalid credentials message', async () => {

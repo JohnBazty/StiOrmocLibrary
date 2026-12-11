@@ -55,7 +55,7 @@ export function TermsAcknowledgmentPage() {
     setBusy(true)
     setError('')
     try {
-      const response = await acceptTerms({ termsVersion: terms.version })
+      const response = await acceptTerms({ termsVersion: terms.version, contentHash: terms.contentHash })
       if (response.accepted) {
         markTermsAccepted()
         navigate(dashboardForRole(identity.role), { replace: true })

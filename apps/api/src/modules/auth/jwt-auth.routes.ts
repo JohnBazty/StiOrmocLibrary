@@ -55,11 +55,23 @@ export function sessionBody(token: string) {
   return { session, csrfToken: csrfTokenFor(String(session.sessionId)) }
 }
 
-export function sendLogin(request: Request, response: Response, result: object | undefined) {
+export async function sendLogin(
+  request: Request,
+  response: Response,
+  result: object | undefined,
+  readTerms: (accountId: number) => Promise<{ acknowledgmentRequired: boolean }> = accountTermsService.status,
+) {
   const { deviceCookie, token, tokenType: _tokenType, ...rest } = (result ?? {}) as {
     deviceCookie?: { token: string; sessionId: string; deadline?: number }; token?: string; tokenType?: string; expiresIn?: number
   }
-  const data = typeof token === 'string' ? { ...rest, ...sessionBody(token) } : rest
+  const claims = typeof token === 'string' ? sessionBody(token) : null
+  const requiresTerms = claims && ['Student', 'Faculty'].includes(claims.session.role)
+    ? (await readTerms(Number(claims.session.accountId)).catch((error) => {
+      if (error instanceof HttpError && error.status === 503) return { acknowledgmentRequired: true }
+      throw error
+    })).acknowledgmentRequired
+    : false
+  const data = claims ? { ...rest, ...claims, mustAcceptTerms: requiresTerms } : rest
   if (typeof token === 'string') setAccessCookie(response, token, Number(rest.expiresIn ?? env.jwt.expiresInSeconds))
   if (deviceCookie) {
     const { token, sessionId, deadline } = deviceCookie
@@ -84,10 +96,10 @@ for (const action of ['resume', 'switch', 'logout'] as const) jwtAuthRouter.post
     if (!loginDevicesEnabled()) throw new HttpError(404, 'DEVICE_DISABLED', 'Device sign-in is unavailable.')
     // A cross-origin form cannot send this header. Cross-origin fetch is rejected even after preflight.
     if (request.get('x-library-device') !== '1' || !sameOrigin(request)) throw new HttpError(403, 'DEVICE_ORIGIN', 'Open the library website and try again.')
-    if (action === 'switch') { sendLogin(request, response, await loginSecurityService.switchDevice(request.body?.switch_token)); return }
+    if (action === 'switch') { await sendLogin(request, response, await loginSecurityService.switchDevice(request.body?.switch_token)); return }
     if (action === 'resume') {
       const sessionId = request.body?.session_id
-      sendLogin(request, response, await loginSecurityService.resumeDevice(browserToken(request, sessionId), sessionId))
+      await sendLogin(request, response, await loginSecurityService.resumeDevice(browserToken(request, sessionId), sessionId))
       return
     }
     const token = requestAccessToken(request)?.token
@@ -179,7 +191,7 @@ jwtAuthRouter.post('/login', rateLimit({ windowMs: 10 * 60_000, limit: 60, stand
   try {
     // The reply sets the sign-in cookie, so a cross-site form must not reach it (login CSRF).
     if (!sameOrigin(request)) throw new HttpError(403, 'DEVICE_ORIGIN', 'Open the library website and try again.')
-    sendLogin(request, response, await loginSecurityService.login(request.body, browserToken(request, request.body?.device_session_id)))
+    await sendLogin(request, response, await loginSecurityService.login(request.body, browserToken(request, request.body?.device_session_id)))
   } catch (error) { next(error) }
 })
 const otpLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false })
@@ -187,7 +199,7 @@ for (const action of ['verify', 'resend'] as const) jwtAuthRouter.post(`/login/$
   response.set('Cache-Control', 'no-store')
   try {
     if (!sameOrigin(request)) throw new HttpError(403, 'DEVICE_ORIGIN', 'Open the library website and try again.')
-    sendLogin(request, response, action === 'verify' ? await loginSecurityService.verify(request.body, browserToken(request, request.body?.device_session_id)) : await loginSecurityService.resend(request.body))
+    await sendLogin(request, response, action === 'verify' ? await loginSecurityService.verify(request.body, browserToken(request, request.body?.device_session_id)) : await loginSecurityService.resend(request.body))
   } catch (error) { next(error) }
 })
 jwtAuthRouter.post('/activity', authenticateJwt, ensureActiveJwtAccount, requireJwtCsrf, async (_request, response, next) => {
@@ -225,7 +237,7 @@ jwtAuthRouter.get('/me', authenticateJwt, ensureActiveJwtAccount, (request, resp
   response.set('Cache-Control', 'no-store').json({ success: true, data: {
     ...response.locals.authenticatedUser, ...sessionBody(requestAccessToken(request)!.token), mustChangePassword: response.locals.mustChangePassword === true,
     termsAcknowledgment:response.locals.accountTerms??null,
-    mustAcceptTerms:response.locals.accountTerms?.unavailable===true?null:response.locals.accountTerms?.acknowledgmentRequired===true,
+    mustAcceptTerms:response.locals.accountTerms?.unavailable===true||response.locals.accountTerms?.acknowledgmentRequired===true,
   } })
 })
 

@@ -15,7 +15,7 @@ const sessionId = '11111111-2222-4333-8444-555555555555'
 test('sign-in puts the JWT in an httpOnly cookie and returns only public claims and the CSRF token', async () => {
   const token = signSessionToken({ accountId: 6, schoolId: 'FAC-0006', role: 'Faculty', authVersion: 2, sessionId }, 600)
   const app = express()
-  app.post('/login', (req, res) => sendLogin(req, res, { token, tokenType: 'Bearer', expiresIn: 600, redirect: '/faculty/dashboard', user: { id: 6 }, mustChangePassword: true }))
+  app.post('/login', (req, res) => sendLogin(req, res, { token, tokenType: 'Bearer', expiresIn: 600, redirect: '/faculty/dashboard', user: { id: 6 }, mustChangePassword: true }, async () => ({ acknowledgmentRequired: false })))
   const response = await request(app).post('/login')
   const cookie = String(response.headers['set-cookie'])
   assert.match(cookie, new RegExp(`^${ACCESS_COOKIE}=${token.replace(/\./g, '\\.')};`))
@@ -30,6 +30,7 @@ test('sign-in puts the JWT in an httpOnly cookie and returns only public claims 
   assert.equal(response.body.data.session.role, 'Faculty')
   assert.equal(response.body.data.csrfToken, csrfTokenFor(sessionId))
   assert.equal(response.body.data.mustChangePassword, true)
+  assert.equal(response.body.data.mustAcceptTerms, false)
 })
 
 test('a code or device-switch reply without a token sets no cookie', async () => {
@@ -38,6 +39,19 @@ test('a code or device-switch reply without a token sets no cookie', async () =>
   const response = await request(app).post('/login')
   assert.equal(response.headers['set-cookie'], undefined)
   assert.equal(response.body.data.otpRequired, true)
+})
+
+test('borrower sign-in reports pending terms on the authenticated account', async () => {
+  const token = signSessionToken({ accountId: 6, schoolId: 'FAC-0006', role: 'Faculty', authVersion: 2, sessionId }, 600)
+  const accounts: number[] = []
+  const app = express()
+  app.post('/login', (req, res) => sendLogin(req, res, { token }, async (accountId) => {
+    accounts.push(accountId)
+    return { acknowledgmentRequired: true }
+  }))
+  const response = await request(app).post('/login')
+  assert.equal(response.body.data.mustAcceptTerms, true)
+  assert.deepEqual(accounts, [6])
 })
 
 test('sign-in refuses a cross-site form post, whose reply would set the cookie (login CSRF)', async () => {

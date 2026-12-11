@@ -16,6 +16,7 @@ export type LoginResult = AuthSession & {
 }
 
 export type ActivationTerms = {
+  contentHash?: string
   version?: string
   title?: string
   content?: string
@@ -212,7 +213,7 @@ export async function resendActivationConfirmation(): Promise<{ confirmationEmai
 }
 
 export async function getTermsStatus(signal?: AbortSignal): Promise<{ terms?: ActivationTerms | null; termsApprovalRequired?: boolean; accepted?: boolean }> {
-  const response = await fetch('/api/v1/auth/account-activation', {
+  const response = await fetch('/api/v1/auth/terms', {
     credentials: 'include',
     headers: { Accept: 'application/json' },
     signal,
@@ -228,7 +229,7 @@ export async function getTermsStatus(signal?: AbortSignal): Promise<{ terms?: Ac
   }
 }
 
-export async function acceptTerms(input: { termsVersion: string; challengeId?: string }): Promise<{ accepted: boolean }> {
+export async function acceptTerms(input: { termsVersion: string; contentHash?: string }): Promise<{ accepted: boolean }> {
   const token = getCsrfToken()
   const response = await fetch('/api/v1/auth/terms/accept', {
     method: 'POST',
@@ -240,9 +241,8 @@ export async function acceptTerms(input: { termsVersion: string; challengeId?: s
     },
     body: JSON.stringify({
       accepted: true,
-      terms_accepted: true,
       terms_version: input.termsVersion,
-      ...(input.challengeId ? { challenge_id: input.challengeId } : {}),
+      ...(input.contentHash ? { terms_content_hash: input.contentHash } : {}),
     }),
   })
   const payload = await response.json().catch(() => null) as { data?: { accepted?: boolean }; message?: string; code?: string } | null
