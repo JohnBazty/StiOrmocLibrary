@@ -3,9 +3,24 @@ import { manilaDate, manilaInstant, nextDate } from '../attendance/attendance-in
 import { HttpError } from '../../core/http-error.ts'
 
 type Day = {day_of_week:number;is_open:boolean;opens_at:string;closes_at:string}
-const validDate=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0,10)===date
+const PICKUP_WINDOW_DAYS = 7
+
+export function isPickupDate(date: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date
+}
+
+export function pickupDateRange(now: Date) {
+  const windowStart = manilaDate(now)
+  return {
+    windowDays: PICKUP_WINDOW_DAYS,
+    windowStart,
+    windowEnd: nextDate(windowStart, PICKUP_WINDOW_DAYS - 1),
+    includesToday: true,
+  }
+}
+
 function openDay(date:string,week:Day[],closed:Set<string>) {
-  if(!validDate(date) || closed.has(date)) return undefined
+  if(!isPickupDate(date) || closed.has(date)) return undefined
   const weekday=((new Date(`${date}T00:00:00Z`).getUTCDay()+6)%7)+1
   return week.find(d=>d.day_of_week===weekday && d.is_open && d.opens_at && d.closes_at && d.opens_at<d.closes_at)
 }
@@ -18,16 +33,14 @@ export function pickupWindow(date:string,week:Day[],closed:Set<string>) {
   }
   return null
 }
-/** A semester is at most about six months; this only bounds the loop. */
-const MAX_SCHEDULE_DAYS=200
-/** Open library days from Manila tomorrow through the last day of the current semester. No semester, no dates. */
-export function scheduleDates(now:Date,week:Day[],closed:Set<string>,lastDate:string|null) {
-  if(!lastDate||!validDate(lastDate))return []
-  const dates:string[]=[]
-  for(let i=1;i<=MAX_SCHEDULE_DAYS;i++){
-    const date=nextDate(manilaDate(now),i)
-    if(date>lastDate)break
-    if(pickupWindow(date,week,closed)!==null)dates.push(date)
+/** Open pickup dates within seven Manila calendar days and the current semester. */
+export function scheduleDates(now: Date, week: Day[], closed: Set<string>, lastDate: string | null) {
+  if (!lastDate || !isPickupDate(lastDate)) return []
+  const { windowStart, windowEnd } = pickupDateRange(now)
+  const dates: string[] = []
+  for (let date = windowStart; date <= windowEnd && date <= lastDate; date = nextDate(date, 1)) {
+    const window = pickupWindow(date, week, closed)
+    if (window && now < window.closeAt) dates.push(date)
   }
   return dates
 }

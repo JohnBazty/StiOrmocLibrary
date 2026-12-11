@@ -12,6 +12,7 @@ import { assignDeweyCopies, deweyService, type ReviewedDewey } from './dewey.ser
 import { deweyCode } from './dewey-lookup.service.ts'
 import { normalizeIsbn } from './catalog.validation.ts'
 import { requireLibraryActor } from '../../core/library-permissions.ts'
+import { borrowableBookCopySql } from '../inventory/book-copy-eligibility.ts'
 import { refreshCollectionReview } from './collection-review.service.ts'
 import { clean, holdingsFields, holdingsIdentity, holdingsMappingIdentity, identityList, key, mappedRows, positiveId, readHoldings, validateHoldingsData, type HoldingsData, type SheetMapping } from './holdings-parser.ts'
 import { parseImportDate, retainImportCorrections, type ImportReferences } from './holdings-cleanup.ts'
@@ -100,7 +101,14 @@ export async function publicCatalog(query:Record<string,unknown>){const where=pu
  return {items,pagination:{page,limit,total:Number(count[0].total)}}
 }
 export async function publicDetail(value:unknown){const titleId=id(value),where=publicWhere({}),book=(await rows(db,`${publicSelect} WHERE ${where.sql} AND t.title_id=?`,[titleId]))[0];if(!book)throw fail('This catalog entry is unavailable.',404)
- const copies=book.kind==='Book'?await rows(db,`SELECT (SELECT code FROM dewey_classifications d WHERE d.classification_id=physical_copies.dewey_classification_id) AS "deweyCode",(SELECT description FROM dewey_classifications d WHERE d.classification_id=physical_copies.dewey_classification_id) AS "deweyDescription",physical_copy_id AS id,accession_number AS accession,barcode,shelf_location AS shelf,shelf_column AS "shelfColumn",shelf_row AS "shelfRow",row_version AS version,condition_status AS condition,availability_status AS availability FROM physical_copies WHERE title_id=? AND lifecycle_status='Active' ORDER BY physical_copy_id`,[titleId]):await rows(db,`SELECT research_inventory_id AS id,accession_number AS accession,barcode,shelf_location AS shelf,shelf_column AS "shelfColumn",shelf_row AS "shelfRow",row_version AS version,condition_state AS condition,availability_status AS availability FROM research_inventory WHERE title_id=? AND lifecycle_status='Active' ORDER BY research_inventory_id`,[titleId])
+ const copies=book.kind==='Book'?await rows(db,`SELECT d.code AS "deweyCode",d.description AS "deweyDescription",
+   pc.physical_copy_id AS id,pc.accession_number AS accession,pc.barcode,pc.shelf_location AS shelf,
+   pc.shelf_column AS "shelfColumn",pc.shelf_row AS "shelfRow",pc.row_version AS version,
+   pc.condition_status AS condition,COALESCE(cd.name,pc.condition_status) AS "conditionLabel",
+   pc.availability_status AS availability,(${borrowableBookCopySql}) AS "canBorrow"
+   FROM physical_copies pc LEFT JOIN copy_conditions cd ON cd.condition_id=pc.condition_detail_id
+   LEFT JOIN dewey_classifications d ON d.classification_id=pc.dewey_classification_id
+   WHERE pc.title_id=? AND pc.lifecycle_status='Active' ORDER BY pc.physical_copy_id`,[titleId]):await rows(db,`SELECT research_inventory_id AS id,accession_number AS accession,barcode,shelf_location AS shelf,shelf_column AS "shelfColumn",shelf_row AS "shelfRow",row_version AS version,condition_state AS condition,availability_status AS availability FROM research_inventory WHERE title_id=? AND lifecycle_status='Active' ORDER BY research_inventory_id`,[titleId])
  const files=await rows(db,"SELECT file_id AS id,original_name AS name,byte_size AS size,created_at AS uploaded FROM catalog_digital_files WHERE title_id=? AND lifecycle_status='Active' ORDER BY file_id",[titleId])
  return {...book,version:Number(book.version??0),copies,files}
 }

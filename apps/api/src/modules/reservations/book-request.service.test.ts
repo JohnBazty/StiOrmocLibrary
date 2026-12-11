@@ -47,6 +47,24 @@ function cartHandler(sql: string) {
   }
 }
 const cartPool = () => fakePool(cartHandler)
+
+test('cart retries retain the original selected copy and reject a different copy under the same confirmation ID', async () => {
+  const requestId = 'cart-request-key-0001'
+  const saved = { ...heldRow, request_kind: 'CartHandover' }
+  const { database, calls } = fakePool((sql) => {
+    if (sql.includes('LEFT(client_request_id')) return [{ book_title_id: 9 }]
+    if (sql.includes('SELECT reservation_id,book_title_id,request_kind FROM reservations')) return [saved]
+    if (sql.includes('SELECT r.*,t.title')) return [saved]
+    return cartHandler(sql)
+  })
+  const service = createBookRequestService(database, () => at('2026-11-16T10:00'))
+  const replay = await service.submitCart(1, [9], requestId, { 9: 31 })
+  assert.equal(replay.items[0].physicalCopyId, 31)
+  assert.equal(replay.items[0].replayed, true)
+  await assert.rejects(service.submitCart(1, [9], requestId, { 9: 32 }), { status: 409, code: 'REQUEST_KEY_REUSED' })
+  assert.ok(!calls.some(({ sql }) => sql.includes('INSERT INTO reservations')))
+})
+
 async function cartDeadline(now: string, closedDay?: string) {
   const { database, calls } = cartPool()
   const wrapped = closedDay ? { ...database, getConnection: async () => {

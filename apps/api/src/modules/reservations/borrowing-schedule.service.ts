@@ -5,7 +5,7 @@ import { manilaDate, manilaInstant, localTimestamp } from '../attendance/attenda
 import { borrowerEligibility, requireEligible } from '../circulation/desk-circulation.policy.ts'
 import { accountHold, allocateWaitingRequests, availableCopies, borrowLimitMessage, linkedUser, lock, releaseBookRequest } from './book-request.service.ts'
 import { recordRequestEvent } from './book-request-events.ts'
-import { loadScheduleCalendar, pickupWindow, scheduleDates } from './borrowing-schedule-calendar.ts'
+import { isPickupDate, loadScheduleCalendar, pickupDateRange, pickupWindow, scheduleDates } from './borrowing-schedule-calendar.ts'
 import { positiveId } from './reservation.validation.ts'
 import { notifyStaffRolesSafe } from '../notifications/transaction-notifications.ts'
 
@@ -69,9 +69,12 @@ export function createBorrowingScheduleService(database:Pool=db,clock=()=>new Da
   const select=`SELECT s.*,to_char(s.pickup_date,'YYYY-MM-DD') AS pickup_date_text,t.title,r.reservation_status AS linked_reservation_status FROM borrowing_schedules s JOIN titles t ON t.title_id=s.title_id LEFT JOIN reservations r ON r.reservation_id=s.reservation_id`
   return {
     async dates() {
-      if(!await enabled(database)) return {available:false,dates:[] as string[],semesterEnd:null as string|null}
-      const c=await loadScheduleCalendar(database,clock())
-      return {available:true,dates:scheduleDates(clock(),c.week,c.closed,c.lastDate),semesterEnd:c.lastDate}
+      const available = await enabled(database)
+      const now = clock()
+      const range = pickupDateRange(now)
+      if (!available) return { available, dates: [] as string[], semesterEnd: null, ...range }
+      const calendar = await loadScheduleCalendar(database, now)
+      return { available, dates: scheduleDates(now, calendar.week, calendar.closed, calendar.lastDate), semesterEnd: calendar.lastDate, ...range }
     },
     async list(accountId:unknown) {
       return transaction(async q=>{
@@ -83,7 +86,7 @@ export function createBorrowingScheduleService(database:Pool=db,clock=()=>new Da
     },
     async create(accountId:unknown,body:unknown) {
       const input=body && typeof body==='object'?body as Record<string,unknown>:{}
-      const titleId=positiveId(input.titleId,'titleId'), date=String(input.pickupDate??''),key=input.clientRequestId
+      const titleId=positiveId(input.titleId,'titleId'), date=typeof input.pickupDate === 'string' ? input.pickupDate : '',key=input.clientRequestId
       if(typeof key!=='string'||!/^[A-Za-z0-9_-]{16,64}$/.test(key))throw fail('REQUEST_KEY_INVALID','The request confirmation ID is invalid.')
       return transaction(async q=>{
         await requireEnabled(q)
@@ -93,8 +96,16 @@ export function createBorrowingScheduleService(database:Pool=db,clock=()=>new Da
           if(Number(prior[0].title_id)!==titleId||prior[0].pickup_date_text!==date)throw new HttpError(409,'REQUEST_KEY_REUSED','This confirmation belongs to another schedule.')
           return view(prior[0])
         }
-        const c=await loadScheduleCalendar(q,clock())
-        if(!scheduleDates(clock(),c.week,c.closed,c.lastDate).includes(date))throw fail('SCHEDULE_DATE_INVALID',c.lastDate?'Choose an open library date within the current semester.':'Scheduling opens once the library sets up the current semester.')
+        if (!isPickupDate(date)) throw fail('SCHEDULE_DATE_INVALID', 'Choose a valid pickup date.')
+        const now = clock()
+        const { windowStart, windowEnd } = pickupDateRange(now)
+        if (date < windowStart || date > windowEnd) throw fail('SCHEDULE_OUTSIDE_WINDOW', 'Choose a pickup date within seven calendar days, including today.')
+        const calendar = await loadScheduleCalendar(q, now)
+        if (!calendar.lastDate) throw fail('SCHEDULE_DATE_INVALID', 'Scheduling opens once the library sets up the current semester.')
+        if (date > calendar.lastDate) throw fail('SCHEDULE_DATE_INVALID', 'Choose a pickup date within the current semester.')
+        if (!scheduleDates(now, calendar.week, calendar.closed, calendar.lastDate).includes(date)) {
+          throw fail('SCHEDULE_PICKUP_CLOSED', 'Pickup is unavailable on that date. Choose another open library day.')
+        }
         const [counts]=await q.execute<RowDataPacket[]>("SELECT COUNT(*) AS total FROM borrowing_schedules WHERE user_id=? AND status='scheduled'",[userId])
         if(Number(counts[0]?.total)>=2)throw fail('SCHEDULE_LIMIT_REACHED','You already have two pending schedules. Cancel one before scheduling another book.')
         const [same]=await q.execute<RowDataPacket[]>("SELECT schedule_id FROM borrowing_schedules WHERE user_id=? AND title_id=? AND status='scheduled'",[userId,titleId])
