@@ -3,6 +3,7 @@
 - Owner: Codex 1, `revision/accounts-backend`
 - Created / updated: 2026-12-11
 - Status: inprogress
+- Continuation 2026-12-11: owner authorized Revision 8 infrastructure without waiting for legal content. The proposal below supersedes the earlier infrastructure blocker; approved-content readiness remains separate.
 - Actual common base: `b56651336b5f1e03837ceee49870722decae9b97` (`git cat-file -t`: commit; agrees with frontend handoff).
 - Scope: backend revisions 2–8. No frontend, operations, production database, deployment, or main-branch changes.
 
@@ -12,6 +13,20 @@
 - Revision 7: `OMC` prefix without separator, numeric identifier, preserve leading zeroes; accept numeric text and complete identifiers, reject repeated prefixes and malformed values. Legacy alphanumeric Faculty IDs require compatibility for existing accounts.
 - Revision 8: activate first; require approved terms acknowledgment before protected portal access. Confirmation email is informational. Reuse approved library terms; do not invent terms if unavailable.
 - Revisions 9 / 12 belong to operations: seven calendar days including today in Manila; supplied fine example must yield PHP 36 before cap.
+
+## Revision 8 infrastructure continuation — early integration contract
+
+- Migration **097_account_terms_acknowledgment.sql**, unapplied. Operations retains 098. Three server-only tables: immutable approved content versions, singleton rollout policy, immutable versioned account acknowledgments with a server timestamp/content hash.
+- Policy starts disabled with no terms content. No invented terms and no production enablement. Configuration is reviewed SQL using genuinely approved content/version; no new dependency or environment variable.
+- First enablement snapshots all existing accounts as grandfathered. Only later Student/Faculty accounts require acknowledgment. Disabling/re-enabling preserves that original cohort; existing accounts are never assigned fabricated acceptance records.
+- `GET /api/v1/auth/terms`: authenticated current terms and own acknowledgment/rollout status. Additive `terms`, `implementationReady`, `approvedContentReady`, `enforcementEnabled`, `acknowledgmentRequired`, `acknowledgedAt`, `exemptReason`.
+- `POST /api/v1/auth/terms/acknowledge`: authenticated Student/Faculty; cookie CSRF required. Body `{ "accepted": true, "terms_version": "<approved version>", "terms_content_hash": "<hash from GET>" }`. No caller-selected account. Retry is idempotent and preserves the first server timestamp. Changed version/hash returns `409 TERMS_VERSION_CHANGED`; unchecked acceptance `422 TERMS_ACCEPTANCE_REQUIRED`; unavailable approved content/schema `503 TERMS_NOT_CONFIGURED` / `TERMS_NOT_READY`.
+- Protected access returns `403 TERMS_ACKNOWLEDGMENT_REQUIRED` with the acknowledgment path when required. Authentication, exact terms endpoints, password change, session activity, logout and the authorized own-account confirmation-email retry remain accessible; existing authentication/CSRF/role checks still apply.
+- `GET /api/v1/auth/me` supplies own terms readiness/status so Antigravity can route to acknowledgment. Public activation metadata exposes approved terms and readiness without claiming the gate is enabled.
+- Existing activated accounts and installations without 097 keep access. An installed but invalid enabled policy fails closed for affected protected access; it never silently treats missing acknowledgment as accepted.
+- Shared-file proposal for integration lead: only `modules/auth/jwt-auth.middleware.ts` adds the gate after account/session validation. No application entry point, operations module or shared permissions change.
+- Revision 3 mapping confirmed in `docs/admin-librarian-account-consolidation.md` and `core/library-permissions.ts`: `accounts.manage` allows canonical Librarian (combined Admin) plus legacy Admin; excludes ordinary Staff/Student/Faculty. No unresolved source-level mapping; hosted identities have not been re-audited.
+- Revision 4 department-source review is underway. Existing account assignments are historical values, not automatically an approved closed vocabulary; any maintained department option source will take precedence.
 
 ## Plan and finishing criteria
 
