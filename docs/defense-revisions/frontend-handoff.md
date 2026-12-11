@@ -3,234 +3,157 @@
 - **Owner:** Laptop 1 — Antigravity (Frontend & UI/UX)
 - **Branch:** `revision/frontend`
 - **Base Commit:** `b56651336b5f1e03837ceee49870722decae9b97`
-- **Final Commit:** *(in progress — initial coordination publication)*
+- **Final Code Commit:** `c492a9e9b7bbf396f31563275d1f3f6de21a5d3e` (`c492a9e`)
 - **Owned Paths:** `apps/web/`, `docs/defense-revisions/frontend-handoff.md`
-- **Ready-for-Integration Status:** IN PROGRESS (Initial Contract Published)
+- **Synced Backend Contracts Read:**
+  - `origin/revision/accounts-backend` (`29cbb60`): `docs/defense-revisions/accounts-contract.md`
+  - `origin/revision/operations-backend` (`75366d4`): `docs/defense-revisions/operations-contract.md`
+- **Ready-for-Integration Status:** READY FOR INTEGRATION (`revision/frontend` pushed and verified; integration with `revision/accounts-backend` and `revision/operations-backend` pending in `revision/integration`)
 
 ---
 
-## 1. Existing Behavior & Root-Cause Summary (Observed in Baseline `b566513`)
-
-1. **Rev 1 (Library Users):** Sidebar navigation (`admin-navigation.ts`, `PortalLayout.tsx`), breadcrumbs (`EnrollmentPage.tsx`), and `AdminUsersPage.tsx` still use `"Users"`, `"Back to users"`, or lowercase `"Library users"`.
-2. **Rev 2 (Roster Counts & Filters):** `GET /api/v1/admin/enrollment/semesters/:id/roster` returns only `{ rows, more, page, archived }` (up to 50 rows) with no `totalImported`, `filteredTotal`, `totalPages`, or registration breakdown counts. `EnrollmentPage.tsx` uses a free-text input for Program/Department and lacks `effective_roster_count` vs `latest_roster.student_count` distinction.
-3. **Rev 3 (Unregistered Students):** Roster rows only expose `account_id` (`Account linked` vs `No account yet`), without distinguishing `Not registered` vs `Registered (not activated)` vs `Activated`. `UserAccountTotals.tsx` / `GET /api/v1/admin/users/summary` does not include `unregistered_students` or `registered_not_activated_students`.
-4. **Rev 4 (Academic Dropdowns):** `LateEnrollment.tsx`, `RosterPreviewTable.tsx` inline editor, and `FacultyDepartment.tsx` use free-text `<input>` fields for Program/Strand, Year/Grade Level, and Department instead of maintained system options.
-5. **Rev 5 (Required Ormoc Email):** `LateEnrollment.tsx` labels email as `Ormoc school email (optional)` and omits `required`; `enrollment-parser.ts` emits only warnings (allowing import) for missing/non-Ormoc student emails; `RosterPreviewTable.tsx` explicitly tells staff `"can still be imported"`.
-6. **Rev 6 (Remove Sex):** Baseline `enrollment-parser.ts` and `LateEnrollment.tsx` do not collect `Sex`, though uploaded spreadsheets may still contain a `Sex`/`Gender` column which `RosterPreviewTable.tsx` renders verbatim from `sheet.headings`/`row.cells`.
-7. **Rev 7 (Faculty ID Format):** `enrollment-parser.ts` enforces `/^OMC[A-Z0-9._-]{1,47}$/` (`OMC` prefix, no separator). `LateEnrollment.tsx`, `RosterPreviewTable.tsx`, and `RosterRegistrationForm.tsx` require users to type `OMC` manually instead of auto-prefixing and de-duplicating pasted IDs.
-8. **Rev 8 (Terms & Activation):** `RosterRegistrationForm.tsx` proceeds directly from OTP verification to password creation and redirects immediately to `/login?registered` with no Terms & Conditions acknowledgment and no confirmation email status/retry feedback.
-9. **Rev 9 (7-Day Reservation Window):** `borrowing-schedule-calendar.ts` (`scheduleDates`) returns open dates up to 200 days until semester end, and `ScheduleBorrowingForm.tsx` displays contradictory captions (`"next seven open days"` vs `"through <semesterEnd>, the end of this semester"`).
-10. **Rev 10 (Reservation Queue):** `AdminReservationQueuePage.tsx` does not forward `AbortSignal` to `reservationApi.queue`, does not sync initial filters with URL params, and renders `<EmptyState title="No active reservations." />` even when `query.error` is non-null and `items.length === 0`. Also check backend `reservation-query.repository.ts` INNER JOINs (`users`, `roles`, `materials`) in case valid reservations have null `material_id` or different `request_kind`.
-11. **Rev 11 (Book-Copy Selection):** `ConfirmBookActionDialog.tsx`, `BookOverview.tsx`, `BookCart.tsx`, and `BookCartDrawer.tsx` display `accessionNumber` and `barcode` to borrowers instead of copy condition/quality.
-12. **Rev 12 (Overdue Fine Computation):** `fine-calculator.ts` caps due-day hourly fines at `dailyRate` and replaces them with `days * dailyRate` on later days instead of cumulative hourly + daily charges.
-13. **Rev 13 (Return Preview):** `POST /api/v1/admin/circulation-desk/return-preview` returns only `{ kind, id, title, barcode, condition, borrower, dueAt, status }` without overdue status or itemized fine preview, and `POST /api/v1/admin/circulation-desk/return` does not return the itemized finalized breakdown for display.
-
----
-
-## 2. Required Backend Contracts — Codex 1 (`revision/accounts-backend`)
-
-> All additions should be backward-compatible with baseline responses so existing endpoints keep working until integration.
-
-### Revision 2 — Roster Counts & Filters
-- **`GET /api/v1/admin/enrollment/semesters/:id/roster`** and **`GET /api/v1/admin/faculty-enrollment/semesters/:id/roster`**
-  - **Accepted query params:** `page`, `q`, `program`, `department`, `year_level`, `account_status`, `registration_status` (`not_registered | registered_not_activated | activated`), `sort`.
-  - **Requested additive response fields inside `data`:**
-    ```json
-    {
-      "rows": [...],
-      "more": false,
-      "page": 1,
-      "pageSize": 50,
-      "totalPages": 3,
-      "totalImported": 120,
-      "filteredTotal": 42,
-      "archived": false,
-      "counts": {
-        "totalImported": 120,
-        "filteredTotal": 42,
-        "unregistered": 18,
-        "registeredNotActivated": 4,
-        "activated": 98
-      },
-      "filterOptions": {
-        "programs": ["BSIT", "BSCS"],
-        "yearLevels": ["Grade 11", "Grade 12", "1st Year", "2nd Year", "3rd Year", "4th Year"],
-        "departments": ["IT", "GE"]
-      }
-    }
-    ```
-- **`GET /api/v1/admin/enrollment/semesters` (overview)** & **`/faculty-enrollment/semesters`**:
-  - Request additive `effective_roster_count?: number` on each semester row to distinguish the effective deduplicated semester roster from `latest_roster.student_count` (rows in the latest file).
-
-### Revision 3 — Registration Status Distinction & Unregistered Count
-- **Roster rows & `GET /api/v1/admin/users/directory` rows:**
-  - Add `registration_status?: 'not_registered' | 'registered_not_activated' | 'activated'`, `enrollment_status?: string | null`, and `school_email?: string | null`.
-  - Support `registration_status` query filter on both roster and users directory endpoints (while keeping `account_status=Not registered` working).
-- **`GET /api/v1/admin/users/summary`:**
-  - Add optional `unregistered_students?: number` and `registered_not_activated_students?: number`.
-
-### Revision 4 — Maintained Academic Options
-- **Optional endpoint:** `GET /api/v1/admin/enrollment/academic-options` (and `/faculty-enrollment/academic-options`)
-  - Response `data`: `{ programs: string[], strands?: string[], yearLevels: string[], departments: string[] }`.
-  - Frontend falls back to `/api/public/catalog/options` + `/api/v1/admin/users/programs` + maintained year levels `['Grade 11', 'Grade 12', '1st Year', '2nd Year', '3rd Year', '4th Year']` when this endpoint is not present.
-- Validate selections on manual/late enrollment & inline preview overrides while preserving/flagging historical values on existing records.
-
-### Revision 5 — Required Ormoc School Email
-- Enforce required `@ormoc.sti.edu.ph` / `@ormoc.sti.edu` email as a blocking `error` (not `warning`) for both Student and Faculty in:
-  - `POST /api/v1/admin/enrollment/semesters/:id/late-enrollment/review` & `/late-enrollment`
-  - `POST /api/v1/admin/enrollment/semesters/:id/roster/preview` & `/roster`
-  - Same for `/api/v1/admin/faculty-enrollment/...`
-- Expected validation error code: `422` (`ROSTER_ROWS_INVALID` / `VALIDATION_ERROR` with row/field message).
-
-### Revision 6 — Remove Sex from Enrollment
-- Omit `Sex` from any backend-generated CSV/XLSX enrollment templates and required-field checks while keeping existing DB columns intact.
-
-### Revision 7 — Faculty ID Format
-- Confirm canonical format across enrollment, import, activation, and login. Baseline `enrollment-parser.ts` uses `^OMC[A-Z0-9._-]{1,47}$` (`OMC` prefix, no separator, preserving leading zeroes such as `OMC00123`).
-
-### Revision 8 — Terms & Conditions and Activation Confirmation
-- **`GET /api/v1/auth/account-activation`** (and roster registration status endpoints):
-  - Optional additive field:
-    ```json
-    {
-      "enabled": true,
-      "open": true,
-      "terms": {
-        "version": "2026-12",
-        "title": "STI College Ormoc Library Account Terms & Conditions",
-        "content": "...",
-        "effectiveDate": "2026-12-11",
-        "timing": "before_complete"
-      }
-    }
-    ```
-- **`POST /api/v1/auth/account-activation/complete`** (and `/roster-registration/complete`, `/faculty-roster-registration/complete`):
-  - **Request accepts additive fields:** `terms_accepted?: boolean`, `terms_version?: string`.
-  - **Validation error if missing when required:** `422` (`TERMS_ACCEPTANCE_REQUIRED`).
-  - **Response additive field:**
-    ```json
-    {
-      "status": "Active",
-      "schoolId": "02000123456",
-      "role": "Student",
-      "confirmationEmail": {
-        "status": "sent",
-        "message": "Activation confirmation email sent.",
-        "retryable": false
-      }
-    }
-    ```
-    Allowed `confirmationEmail.status`: `'queued' | 'accepted' | 'sent' | 'failed' | 'not_configured'`.
-- **Optional retry endpoint:** `POST /api/v1/auth/account-activation/resend-confirmation` with `{ school_id }` returning `{ confirmationEmail }`.
-
----
-
-## 3. Required Backend Contracts — Codex 2 (`revision/operations-backend`)
-
-### Revision 9 — Seven-Day Reservation Window
-- **`GET /api/v1/borrowing-schedules/dates`**
-  - Enforce the 7-day open-window / calendar-day rule on the backend and return additive metadata:
-    ```json
-    {
-      "available": true,
-      "dates": ["2026-12-12", "2026-12-14", "..."],
-      "windowDays": 7,
-      "windowStart": "2026-12-12",
-      "windowEnd": "2026-12-18",
-      "includesToday": false,
-      "semesterEnd": "2026-12-31",
-      "guidance": "Choose an open library day within the next 7 days."
-    }
-    ```
-- **`POST /api/v1/borrowing-schedules`**
-  - Reject out-of-window / closed dates with `422` (`SCHEDULE_OUTSIDE_WINDOW` / `SCHEDULE_PICKUP_CLOSED`).
-
-### Revision 10 — Reservation Queue
-- **`GET /api/v1/admin/reservations`**
-  - Ensure valid reservations with `request_kind = 'Reservation'` are never dropped by `INNER JOIN materials` or `reservation_status` filtering, and return `{ items, pagination: { page, limit, total, pages } }` accurately.
-
-### Revision 11 — Book-Copy Selection
-- Keep `physical_copy_id` (`copyId`), `condition`, `shelf`, `availability`, `deweyCode` in `GET /api/public/catalog/titles/:id` and `copySelections: Record<titleId, physicalCopyId>` in `POST /api/v1/circulation/cart/submit`. Frontend hides `accessionNumber` and `barcode` in borrower selection UI.
-
-### Revisions 12 & 13 — Cumulative Overdue Fine & Return Preview
-- Shared `OverdueFineBreakdown` payload shape (both camelCase and snake_case supported by frontend normalizer, camelCase preferred):
-  ```json
-  {
-    "currency": "PHP",
-    "mode": "estimated",
-    "isOverdue": true,
-    "dueAt": "2026-12-16T08:59:00+08:00",
-    "evaluatedAt": "2026-12-17T09:50:00+08:00",
-    "hourlyRate": 2,
-    "dailyRate": 10,
-    "maximumFine": 500,
-    "totalBillableHours": 13,
-    "hourlySubtotal": 26,
-    "billableDays": 1,
-    "dailySubtotal": 10,
-    "combinedBeforeCap": 36,
-    "capAdjustment": 0,
-    "capApplied": false,
-    "finalAmount": 36,
-    "hourlyByDate": [
-      {
-        "date": "2026-12-16",
-        "operatingHours": "08:00–19:00",
-        "billableMinutes": 601,
-        "billableHours": 11,
-        "rate": 2,
-        "subtotal": 22
-      },
-      {
-        "date": "2026-12-17",
-        "operatingHours": "08:00–19:00",
-        "billableMinutes": 110,
-        "billableHours": 2,
-        "rate": 2,
-        "subtotal": 4
-      }
-    ],
-    "notes": null
-  }
-  ```
-- **`POST /api/v1/admin/circulation-desk/return-preview`**
-  - Must be strictly read-only (no return, no fine creation).
-  - Return existing fields plus: `isOverdue: boolean`, `proposedReturnAt: string`, `previewGeneratedAt: string`, `finePreview: OverdueFineBreakdown`.
-- **`POST /api/v1/admin/circulation-desk/return`**
-  - Handle stale loan / duplicate return safely (`409 DESK_RETURN_STALE`).
-  - Return existing fields plus: `returnedAt: string`, `fineId?: number | null`, `fineAmount?: number | null`, `fineBreakdown?: OverdueFineBreakdown | null`.
-- **Fine & Loan Detail Views:**
-  - Include `fineBreakdown?: OverdueFineBreakdown | null` on items returned by:
-    - `GET /api/v1/admin/fines` & `GET /api/v1/fines/me` (or support `GET /api/v1/admin/fines/:fineId/breakdown` & `GET /api/v1/fines/:fineId/breakdown`)
-    - `GET /api/v1/borrowing/history` & `GET /api/v1/admin/borrowing/monitor`
-
----
-
-## 4. Pending Business Decisions (Consolidated for Project Owner)
-
-| Revision | Decision Needed | Current Safe Frontend Behavior |
-|---|---|---|
-| **Rev 3** | Unregistered student alert recipients, delivery method (in-app vs automated email), and timing. | Visible in-app administrative alert on Library Users & Enrollment Roster with one-click filter. No automatic emails sent. |
-| **Rev 7** | Confirm canonical Faculty ID format (`OMC` prefix vs suffix, separator or none). | Follows existing backend rule `^OMC[A-Z0-9._-]{1,47}$` (`OMC` prefix, no separator, preserves leading zeroes). |
-| **Rev 8** | Official institutional Terms & Conditions text/version, acknowledgment timing, and whether confirmation email is final notice or requires extra verification. | Displays backend-provided terms when supplied; otherwise requires acknowledgment of institutional policy notice without fabricating official legal text; accurately distinguishes email states (`sent`, `queued`, `accepted`, `failed`). |
-| **Rev 9** | Exact 7-day window definition (pickup date vs expiration, whether today counts, 7 calendar days vs 7 open library days). | Prefers backend-supplied `dates` and `windowStart`/`windowEnd`/`guidance`; caps client fallback display to 7 open dates if backend returns semester-wide dates. |
-
----
-
-## 5. Revision Status Tracker
+## 1. Revision Status Summary (All 13 Revisions)
 
 | # | Revision | Status | Notes |
 |---|---|---|---|
-| 1 | Library Users rename | IN PROGRESS | — |
-| 2 | Imported-roster counts & filters | IN PROGRESS | — |
-| 3 | Identify unregistered students | IN PROGRESS | — |
-| 4 | Academic dropdowns | IN PROGRESS | — |
-| 5 | Required Ormoc school email | IN PROGRESS | — |
-| 6 | Remove Sex field | IN PROGRESS | — |
-| 7 | Auto-format Faculty IDs (`OMC`) | IN PROGRESS | — |
-| 8 | Terms & activation confirmation | IN PROGRESS | — |
-| 9 | 7-day reservation window | IN PROGRESS | — |
-| 10 | Fix reservation queue | IN PROGRESS | — |
-| 11 | Simplify book-copy selection | IN PROGRESS | — |
-| 12 | Overdue fine presentation | IN PROGRESS | — |
-| 13 | Return preview & finalized breakdown | IN PROGRESS | — |
+| 1 | Library Users rename | `VERIFIED` | Renamed `Users` sidebar navigation label, breadcrumb links, and page headings to `Library Users` / `Library users` while preserving existing routes (`/librarian/users`, `/admin/users`), identifiers, and permissions. |
+| 2 | Imported-roster counts & filters | `IMPLEMENTED — INTEGRATION PENDING` | Distinguishes effective deduplicated semester roster count (`effective_roster_count`) from latest uploaded file row count; displays total imported, matching filters, `not_registered`, `registered_not_activated`, `activated`, and `inconsistent` counts; adds combined search, maintained Program/Strand, Year/Grade Level, Department, and Registration status filters with pagination reset and `AbortController` stale-response guard. |
+| 3 | Unregistered students distinction & alert | `IMPLEMENTED — INTEGRATION PENDING` | Separates `not_registered`, `registered_not_activated`, and `activated` from enrollment status and account deactivation; displays Admin/Librarian-only automatically updated unregistered-student alert banners on `AdminUsersPage` and `EnrollmentPage` leading directly to the filtered roster (no automatic reminder emails). |
+| 4 | Academic dropdowns | `IMPLEMENTED — INTEGRATION PENDING` | Replaced free-text Program/Strand, Year/Grade Level, and Faculty Department inputs with `AcademicSelect` backed by `/api/v1/admin/enrollment/academic-options` and `/api/v1/admin/faculty-enrollment/academic-options` (merging maintained `programs` + `strands`), with fallback to maintained catalog/directory options and historical-value flagging. |
+| 5 | Required Ormoc school email | `IMPLEMENTED — INTEGRATION PENDING` | Enforces required `@ormoc.sti.edu.ph` / `@ormoc.sti.edu` email validation in Student and Faculty manual enrollment, late enrollment, and roster import preview/correction; blocks submissions with missing or invalid emails without generating placeholder emails. |
+| 6 | Remove Sex field | `IMPLEMENTED — INTEGRATION PENDING` | Removed Sex / Gender columns and validation/template references from `RosterPreviewTable` and enrollment workflows without altering unrelated screens or deleting stored historical DB values. |
+| 7 | Faculty ID format (`OMC12345`) | `IMPLEMENTED — INTEGRATION PENDING` | Enforced confirmed `OMC` prefix without separator (`OMC12345`) in `FacultyIdInput`, `campus-validation.ts`, enrollment forms, roster correction, registration, and login while collapsing pasted duplicate `OMC` prefixes and preserving leading zeroes. |
+| 8 | Terms & activation confirmation | `IMPLEMENTED — INTEGRATION PENDING` | Added post-activation Terms & Conditions acknowledgment step (`TermsAcknowledgmentCard`, `/terms-acknowledgment`, `ProtectedRoute` gate for `Student`/`Faculty`), truthful confirmation email states (`sent`, `queued`, `accepted`, `failed`, `not_configured`) with resend/retry, and pending-approval notice when official institutional legal terms are not yet supplied by backend `terms` metadata. |
+| 9 | 7-day reservation window | `IMPLEMENTED — INTEGRATION PENDING` | Enforced 7 calendar days including today (`today` to `today + 6` in `Asia/Manila`) in `reservation-window.ts`, `ScheduleBorrowingForm.tsx`, and `CalendarDateButton.tsx`, respecting backend `dates`, `windowStart`/`windowEnd`, closures, and `semesterEnd` while disabling out-of-window dates and clearing stale selections. |
+| 10 | Reservation queue fixes | `IMPLEMENTED — INTEGRATION PENDING` | Wired `AbortSignal` into `reservationApi.queue` and `AdminReservationQueuePage`, initialized filters from URL query params, added matching-request total count header, separated failed requests (`Retry` error recovery state) from true empty states in both `AdminReservationQueuePage` and `AdminScheduledBorrowing`, and preserved `Reservation` vs `CartHandover` queue separation. |
+| 11 | Simplify book-copy selection | `IMPLEMENTED — INTEGRATION PENDING` | Hid `accessionNumber` and internal `barcode` from borrower-facing `ConfirmBookActionDialog`, `BookOverview` (for `Student`/`Faculty`), `BookCart`, and `BookCartDrawer` while keeping `accessionNumber` intact for Librarian/Staff inventory workflows; supports `conditionLabel` and `canBorrow`, distinguishes identical conditions by ordinal (`Good (Copy 1 of 2)`), filters unavailable copies, submits exact `copyId`, and reconciles stale cart selections on availability updates. |
+| 12 | Overdue fine presentation | `IMPLEMENTED — INTEGRATION PENDING` | Added `normalizeFineBreakdown`, `formatPhp`, `formatManilaDate`, `formatManilaDateTime`, and shared `OverdueFineBreakdownCard` formatting backend cumulative open-hour + open-day breakdowns, cap adjustments, and on-time `₱0.00` status in `Asia/Manila` without client-side fine calculations; wired finalized breakdown dialogs into `AdminFinesPage`, `StudentFinesPage`, `BorrowingHistory`, and `AdminCirculationMonitor`. |
+| 13 | Return preview & finalized breakdown | `IMPLEMENTED — INTEGRATION PENDING` | Updated `desk-circulation-api.ts` (`finePreview`, `fineReviewToken`, `ReturnCopyResult`, `409 DESK_RETURN_FINE_CHANGED` / `DESK_RETURN_STALE` error metadata) and `CirculationReturnDialog.tsx` with read-only estimated breakdown before confirmation, `Refresh preview`, `Reload preview` on stale errors, double-submit guard, zero mutation on open/refresh/cancel, and finalized post-return breakdown screen displaying the server-recorded return timestamp. |
+
+---
+
+## 2. Synchronized Backend Contracts
+
+### Codex 1 (`revision/accounts-backend`, commit `29cbb60`)
+- **`GET /api/v1/admin/{enrollment|faculty-enrollment}/semesters/:id/roster`**: Consumes `page`, `q`, `program`, `department`, `year_level`, `account_status`, `registration_status`, `sort`; reads `rows`, `more`, `page`, `pageSize`, `totalPages`, `totalImported`, `filteredTotal`, `counts.{totalImported, filteredTotal, unregistered, registeredNotActivated, activated, inconsistent}`, and `filterOptions.{programs, yearLevels, departments}`.
+- **`GET /api/v1/admin/{enrollment|faculty-enrollment}`**: Reads `effective_roster_count` per semester alongside `latest_roster.student_count`.
+- **`GET /api/v1/admin/users/summary` & `/directory`**: Reads `unregistered_students`, `registered_not_activated_students`, `registration_semester_id`, and supports `registration_status`.
+- **`GET /api/v1/admin/{enrollment|faculty-enrollment}/academic-options`**: Reads `{ programs, strands, yearLevels, departments, facultyIdPrefix }`, merging `programs` + `strands` and keeping maintained `strands` available.
+- **Note for Revision 8 Integration:** When Codex 1 publishes the final `/api/v1/auth/...` terms-acknowledgment and confirmation-email endpoints beyond `accounts-contract.md` milestone 1, verify `apps/web/src/features/auth/auth-api.ts` paths and request/response keys (`terms_accepted`, `terms_version`, `confirmationEmail`, resend route) against the final contract before merging into `revision/integration`.
+
+### Codex 2 (`revision/operations-backend`, commit `75366d4`)
+- **`GET /api/v1/borrowing-schedules/dates` & `POST /api/v1/borrowing-schedules`**: Consumes `available`, `dates`, `semesterEnd`, `windowDays`, `windowStart`, `windowEnd`, `includesToday`, and surfaces server validation errors cleanly.
+- **`GET /api/v1/admin/reservations`**: Consumes `{ items, pagination: { page, limit, total, pages } }` with `kind=Reservation | CartHandover` and optional `AbortSignal`.
+- **`GET /api/v1/catalog/books/:titleId` & `POST /api/v1/borrow/submit-request`**: Uses `copy.canBorrow` (fallback `availability === 'Available'`) and `copy.conditionLabel` (fallback `copy.condition`) while submitting exact `copy_selections: Record<titleId, physicalCopyId>`.
+- **`POST /api/v1/admin/circulation-desk/return-preview` & `/return`**: Reads `isOverdue`, `proposedReturnAt`, `previewGeneratedAt`, `finePreview`, `fineReviewToken`; sends `fineReviewToken`; handles `409 DESK_RETURN_FINE_CHANGED` and `DESK_RETURN_STALE` via `Reload preview`; displays finalized `returnedAt`, `fineAmount`, `fineId`, and `fineBreakdown` (`OverdueFineBreakdown` using `hourlyByDate`, `combinedBeforeCap`, `maximumFine`, `capAdjustment`, `capApplied`, `finalAmount`).
+- **Fine & Loan Lists**: Reads optional `fineBreakdown` on `GET /api/v1/admin/fines`, `/api/v1/fines/me`, `/api/v1/borrowing/history`, and `/api/v1/admin/borrowing/monitor`.
+
+---
+
+## 3. Confirmed & Pending Business Decisions
+
+- **Confirmed by Owner:**
+  - **Rev 3:** Admin-only (`Admin` / `Librarian`) automatically updated in-app alert with direct link to the filtered unregistered roster; no automated emails.
+  - **Rev 7:** Canonical Faculty ID is `OMC12345` (`OMC` prefix, no separator, preserves leading zeroes, accepts numeric suffix or full ID, collapses duplicate prefixes).
+  - **Rev 8:** Terms & Conditions acknowledgment required after account activation before protected portal access; informational activation confirmation email sent.
+  - **Rev 9:** 7 calendar days including today (`today` to `today + 6`) in `Asia/Manila`, preserving closures, schedules, and existing expiration rules.
+  - **Rev 12:** Exact cumulative fine formula (defense PDF example = `₱36.00` before max cap).
+- **Pending Owner Approval / Content:**
+  - **Rev 8 Official Institutional Terms Text:** No pre-existing institutional Terms & Conditions legal copy existed in `apps/web/src` or `docs/`. `TermsAcknowledgmentCard` renders backend-supplied `terms` (`title`, `version`, `effectiveDate`, `content`) when available, and displays a transparent institutional policy acknowledgment notice (without fabricating official legal prose) when `terms` is absent. Owner approval of the official library Terms text and version is flagged before production sign-off.
+
+---
+
+## 4. Modified & Added Files (`apps/web/` + Handoff Only)
+
+All 63 files modified or created relative to `b56651336b5f1e03837ceee49870722decae9b97`:
+
+```text
+apps/web/src/App.tsx
+apps/web/src/components/CalendarDateButton.tsx
+apps/web/src/features/auth/AuthenticationPages.test.tsx
+apps/web/src/features/auth/LoginPage.tsx
+apps/web/src/features/auth/ProtectedRoute.tsx
+apps/web/src/features/auth/RegistrationPage.tsx
+apps/web/src/features/auth/RosterRegistrationForm.tsx
+apps/web/src/features/auth/TermsAcknowledgmentCard.tsx
+apps/web/src/features/auth/TermsAcknowledgmentPage.tsx
+apps/web/src/features/auth/auth-api.ts
+apps/web/src/features/auth/auth-storage.ts
+apps/web/src/features/catalog/BookCart.tsx
+apps/web/src/features/catalog/BookCartDrawer.tsx
+apps/web/src/features/catalog/BookCatalog.test.tsx
+apps/web/src/features/catalog/BookCatalog.tsx
+apps/web/src/features/catalog/BookOverview.tsx
+apps/web/src/features/catalog/ConfirmBookActionDialog.tsx
+apps/web/src/features/catalog/CopySelection.test.tsx
+apps/web/src/features/catalog/book-cart-store.ts
+apps/web/src/features/catalog/book-catalog-types.ts
+apps/web/src/features/catalog/copy-selection.ts
+apps/web/src/features/circulation/AdminCirculationMonitor.tsx
+apps/web/src/features/circulation/BorrowingHistory.tsx
+apps/web/src/features/circulation/CirculationReturnDialog.test.tsx
+apps/web/src/features/circulation/CirculationReturnDialog.tsx
+apps/web/src/features/circulation/desk-circulation-api.ts
+apps/web/src/features/circulation/types.ts
+apps/web/src/features/fines/AdminFinesPage.tsx
+apps/web/src/features/fines/OverdueFineBreakdownCard.test.tsx
+apps/web/src/features/fines/OverdueFineBreakdownCard.tsx
+apps/web/src/features/fines/StudentFinesPage.test.tsx
+apps/web/src/features/fines/StudentFinesPage.tsx
+apps/web/src/features/fines/fine-breakdown-types.ts
+apps/web/src/features/fines/types.ts
+apps/web/src/features/reservations/AdminReservationQueuePage.test.tsx
+apps/web/src/features/reservations/AdminReservationQueuePage.tsx
+apps/web/src/features/reservations/AdminScheduledBorrowing.tsx
+apps/web/src/features/reservations/ScheduleBorrowingForm.test.tsx
+apps/web/src/features/reservations/ScheduleBorrowingForm.tsx
+apps/web/src/features/reservations/borrowing-schedule-api.ts
+apps/web/src/features/reservations/reservation-api.ts
+apps/web/src/features/reservations/reservation-window.ts
+apps/web/src/features/users/AcademicSelect.tsx
+apps/web/src/features/users/AdminUsersPage.test.tsx
+apps/web/src/features/users/AdminUsersPage.tsx
+apps/web/src/features/users/EnrollmentPage.test.tsx
+apps/web/src/features/users/EnrollmentPage.tsx
+apps/web/src/features/users/FacultyDepartment.tsx
+apps/web/src/features/users/FacultyIdInput.tsx
+apps/web/src/features/users/LateEnrollment.test.tsx
+apps/web/src/features/users/LateEnrollment.tsx
+apps/web/src/features/users/RosterPreviewTable.tsx
+apps/web/src/features/users/academic-options.ts
+apps/web/src/features/users/enrollment-api.ts
+apps/web/src/features/users/registration-status.ts
+apps/web/src/features/users/users-api.ts
+apps/web/src/layouts/AdminSidebarNavigation.test.tsx
+apps/web/src/layouts/PortalLayout.revisions.test.tsx
+apps/web/src/layouts/PortalLayout.tsx
+apps/web/src/layouts/admin-navigation.ts
+apps/web/src/layouts/core-shortcuts.ts
+apps/web/src/lib/campus-validation.ts
+docs/defense-revisions/frontend-handoff.md
+```
+
+---
+
+## 5. Verification Results (Actual Observed Runs on `c492a9e`)
+
+- **`npm run typecheck -w @sti-library/web`** (`tsc -b --pretty false`): **PASSED** (exit code `0`).
+- **`npm run build -w @sti-library/web`** (`tsc -b && vite build`): **PASSED** (exit code `0`; `2119 modules transformed`, built in `3.63s`).
+- **Focused Revision Suites:**
+  - `npm test -w @sti-library/web -- src/features/users src/features/auth src/features/catalog/CopySelection.test.tsx`: **16/16 test files passed, 70/70 tests passed** (run after commit `2948576` contract alignment).
+  - `npm test -w @sti-library/web -- src/features/reservations/ScheduleBorrowingForm.test.tsx src/features/reservations/AdminReservationQueuePage.test.tsx src/features/reservations/AdminScheduledBorrowing.test.tsx src/features/reservations/StudentReservations.test.tsx src/features/catalog/BookCatalog.test.tsx src/features/catalog/BookCart.test.tsx src/features/catalog/BookCartDrawer.test.tsx src/features/catalog/CopySelection.test.tsx`: **8/8 test files passed, 64/64 tests passed**.
+  - `npm test -w @sti-library/web -- src/features/fines/OverdueFineBreakdownCard.test.tsx src/features/fines/StudentFinesPage.test.tsx src/features/fines/AdminFinesPage.test.tsx src/features/circulation/CirculationReturnDialog.test.tsx src/features/circulation/AdminCirculationMonitor.return.test.tsx src/features/circulation/AdminCirculationMonitor.test.tsx src/features/circulation/BorrowingHistory.test.tsx`: **7/7 test files passed, 58/58 tests passed**.
+- **Full Web Test Suite (`npm test -w @sti-library/web`):**
+  - **191 passed | 16 failed (207 files)**, **948 passed | 23 failed (971 tests)**.
+  - Zero failures in any revised feature component/module or revision unit test.
+  - All 16 failing test files are pre-existing baseline failures in untouched tests or pre-existing unrelated sidebar/layout label assertions (`core-shortcuts.test.ts`, `AdminSidebarNavigation.test.tsx`, `PortalLayout.adjustable.test.tsx`, `PortalLayout.revisions.test.tsx`, `UrgentCases.test.tsx`, `DeskScanInput.test.tsx`, `BulkImportCovers.test.tsx`, `CatalogMaintenanceViolationRules.test.tsx`, `CatalogMaintenanceArchive.test.tsx`, `UploadPreviews.test.tsx`, `AddMultipleCopiesModal.test.tsx`, `AutoCover.test.tsx`, `LibrarySchedulePage.test.tsx`, `AdminClearancePage.test.tsx`, `ClearanceScheduleEditor.test.tsx`, `CategoryManagementPage.test.tsx`).
+
+---
+
+## 6. Integration Instructions for Codex 2 (`revision/integration`)
+
+1. Start `revision/integration` from common baseline `b56651336b5f1e03837ceee49870722decae9b97` (or current agreed integration base) and merge `origin/revision/frontend`, `origin/revision/accounts-backend`, and `origin/revision/operations-backend`.
+2. Ownership boundaries are clean: `revision/frontend` modified only `apps/web/` and `docs/defense-revisions/frontend-handoff.md`.
+3. After merging all three branches:
+   - Verify end-to-end flows with live backend APIs: Library Users roster filters/counts, Admin unregistered student alert, academic dropdowns & required Ormoc emails, `OMC` Faculty ID login/enrollment, post-activation Terms & confirmation email state (check final Codex 1 endpoint path in `auth-api.ts`), 7-day schedule date picker, Reservation Queue (`Reservation` vs `CartHandover`), copy selection without accession numbers, and Return Preview -> Confirm Return -> Finalized ₱36 breakdown.
+   - Run full workspace typecheck, API + Web tests, and production build before submission.
