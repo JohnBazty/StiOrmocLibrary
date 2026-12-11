@@ -217,6 +217,7 @@ test('return assigns the copy to the first waiting reservation atomically', asyn
   }
   const result = await createCirculationService({ getConnection: async () => connection, execute: connection.execute.bind(connection) } as unknown as Pool).returnBook(1, 8)
   assert.equal(result.nextReservationId, 99); assert.equal(result.copyAvailability, 'Reserved')
+  assert.equal(result.fineBreakdown, null); assert.equal(result.fineAmount, null)
   assert.equal(state.readyUpdates, 1); assert.equal(state.reservedUpdates, 2); assert.equal(state.commits, 1); assert.equal(state.rollbacks, 0)
 })
 
