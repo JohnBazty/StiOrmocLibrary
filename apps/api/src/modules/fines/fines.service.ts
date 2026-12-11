@@ -9,6 +9,7 @@ import { assertGcashReferenceUnused } from '../payments/gcash-reference.ts'
 import { createPaymentsRepository } from '../payments/payments.repository.ts'
 import { localPaymentPreview } from '../payments/payments.preview.ts'
 import { previewFine, type PreviewCredit } from '../payments/preview-balances.ts'
+import type { OverdueFineBreakdown } from './loan-fine-breakdown.ts'
 import { fineId, parseFineFilters, receiptId, validateAdjustment, validateCashPayment, validateReversal, EARLIER_VIOLATIONS, FINE_TYPES, type FineFilters } from './fines.validation.ts'
 
 export type FineActor = { accountId?: number; role?: string }
@@ -90,6 +91,7 @@ type Obligation = {
   id: string; fineId: number | null; lostBookReportId: number | null; userId: number; schoolId: string; userName: string
   type: 'Overdue' | 'Infraction' | 'Lost Book' | 'Damage Replacement'; typeLabel: string; category: string | null; incidentId: number | null; title: string; reason: string; assessed: number; paid: number
   adjusted: number; balance: number; status: string; occurredAt: unknown; updatedAt: unknown; paymentAllowed: boolean
+  fineBreakdown: OverdueFineBreakdown | null
   receipts: Array<{ receiptId: number; receiptNumber: string; verificationCode: string; status: string }>
 }
 
@@ -113,6 +115,7 @@ async function queryObligations(database: Pool, filters: FineFilters, onlyUserId
     `SELECT f.fine_id,f.user_id,f.fine_type,f.fine_amount,f.payment_status,f.calculation_basis,
             f.overdue_units,f.rate_applied,f.maximum_cap_applied,f.applied_date,f.finalized_at,f.notes,f.updated_at,
             u.school_id,u.full_name,bt.transaction_status,bt.lost_confirmed_at,
+            to_jsonb(bt)->'return_fine_breakdown' AS return_fine_breakdown,
             COALESCE(t.title,m.title,fi.category,'Library fine') AS source_title,
             fi.category,fi.incident_at,fi.incident_location,fi.details,ci.incident_id,
             COALESCE(payments.paid_amount,0) AS paid_amount,
@@ -155,9 +158,10 @@ async function queryObligations(database: Pool, filters: FineFilters, onlyUserId
     const balance = Math.max(0, assessed - paid - adjusted)
     const accruing = row.fine_type === 'Overdue' && ['Borrowed', 'Overdue'].includes(String(row.transaction_status)) && !row.lost_confirmed_at
     const status = accruing ? 'Accruing' : row.payment_status === 'Accruing' ? 'Unpaid' : String(row.payment_status)
+    const fineBreakdown: OverdueFineBreakdown | null = row.fine_type === 'Overdue' ? row.return_fine_breakdown ?? null : null
     const reason = row.fine_type === 'Infraction'
       ? String(row.details)
-      : `${row.overdue_units} ${String(row.calculation_basis).toLowerCase()} unit(s) at PHP ${number(row.rate_applied).toFixed(2)}`
+      : fineBreakdown || accruing ? 'Overdue charge based on library hours and overdue days' : `${row.overdue_units} ${String(row.calculation_basis).toLowerCase()} unit(s) at PHP ${number(row.rate_applied).toFixed(2)}`
     return {
       id: `F-${row.fine_id}`, fineId: Number(row.fine_id), lostBookReportId: null, userId: Number(row.user_id), schoolId: String(row.school_id), userName: String(row.full_name),
       type: String(row.fine_type) as 'Overdue' | 'Infraction',
@@ -165,7 +169,7 @@ async function queryObligations(database: Pool, filters: FineFilters, onlyUserId
       category: row.fine_type === 'Infraction' ? String(row.category ?? '') : null, incidentId: row.incident_id ? Number(row.incident_id) : null, title: String(row.source_title), reason, assessed, paid, adjusted, balance,
       status, occurredAt: row.incident_at ?? row.applied_date, updatedAt: row.updated_at ?? row.applied_date,
       paymentAllowed: !accruing && balance > 0 && !['Waived', 'Voided'].includes(status),
-      receipts: [],
+      receipts: [], fineBreakdown,
     }
   })
   obligations.push(...lostRows.map((row) => {
@@ -175,7 +179,7 @@ async function queryObligations(database: Pool, filters: FineFilters, onlyUserId
       type: (row.charge_resolution==='Damage Replacement'?'Damage Replacement':'Lost Book') as Obligation['type'], typeLabel: row.charge_resolution==='Damage Replacement'?'Damage replacement':'Lost book', category: null, incidentId: null, title: String(row.source_title), reason: row.charge_resolution==='Damage Replacement'?'Reviewed charge for returned damage beyond repair':'Confirmed lost-book replacement charge', assessed, paid, adjusted: 0, balance,
       status: String(row.payment_status), occurredAt: row.verified_at ?? row.reported_at, updatedAt: row.updated_at ?? row.verified_at ?? row.reported_at,
       paymentAllowed: row.payment_status !== 'Paid' && balance > 0,
-      receipts: [],
+      receipts: [], fineBreakdown: null,
     }
   }))
   const fineIds = obligations.flatMap((item) => item.fineId ? [item.fineId] : [])

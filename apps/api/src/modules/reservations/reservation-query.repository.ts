@@ -7,7 +7,14 @@ export function buildReservationQueueQuery(filters: QueueFilters) {
   const where = ['r.request_kind = ?']
   const parameters: Array<string | number> = [filters.kind]
   if (filters.status === 'active') where.push("r.reservation_status IN ('pending','approved','ready_for_pickup')")
-  else if (filters.status) { where.push('r.reservation_status = ?'); parameters.push(filters.status) }
+  else if (filters.kind === 'Reservation' && filters.status === 'pending') {
+    // Legacy approved reservations without a copy are still waiting.
+    where.push("(r.reservation_status = 'pending' OR (r.reservation_status = 'approved' AND r.assigned_physical_copy_id IS NULL))")
+  } else if (filters.status) {
+    where.push('r.reservation_status = ?')
+    parameters.push(filters.status)
+    if (filters.kind === 'Reservation' && filters.status === 'approved') where.push('r.assigned_physical_copy_id IS NOT NULL')
+  }
   if (filters.dateFrom) { where.push('r.reserved_at >= ?'); parameters.push(`${filters.dateFrom} 00:00:00`) }
   if (filters.dateTo) { where.push(`r.reserved_at < ${dateAddDays('?', 1)}`); parameters.push(`${filters.dateTo} 00:00:00`) }
   if (filters.role) { where.push('ro.role_name = ?'); parameters.push(filters.role) }
@@ -41,7 +48,10 @@ export function buildReservationQueueQuery(filters: QueueFilters) {
          (SELECT d.status FROM book_request_email_deliveries d JOIN book_request_events e ON e.event_id=d.event_id
           WHERE e.reservation_id=r.reservation_id ORDER BY e.event_id DESC LIMIT 1) AS email_status`}
       ${from} ${whereSql}
-      ORDER BY CASE r.reservation_status WHEN 'ready_for_pickup' THEN 1 WHEN 'approved' THEN 2 WHEN 'pending' THEN 3 WHEN 'claimed' THEN 4 WHEN 'expired' THEN 5 WHEN 'cancelled' THEN 6 ELSE 7 END,
+      ORDER BY CASE r.reservation_status
+        WHEN 'ready_for_pickup' THEN 1
+        WHEN 'approved' THEN CASE WHEN r.request_kind = 'Reservation' AND r.assigned_physical_copy_id IS NULL THEN 3 ELSE 2 END
+        WHEN 'pending' THEN 3 WHEN 'claimed' THEN 4 WHEN 'expired' THEN 5 WHEN 'cancelled' THEN 6 ELSE 7 END,
         CASE WHEN r.request_kind='CartHandover' THEN r.pickup_deadline END ASC NULLS LAST, r.reserved_at ASC, r.reservation_id ASC LIMIT ${safeLimit} OFFSET ${safeOffset}`,
     countSql: `SELECT COUNT(*) AS total ${from} ${whereSql}`,
     dataParameters: parameters,

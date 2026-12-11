@@ -1,7 +1,6 @@
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from '../../config/db.js'
 import { db } from '../../config/db.js'
 import { HttpError } from '../../core/http-error.ts'
-import { formatClockTime } from '../../core/clock-time.ts'
 import { manilaDate } from './fine-calculator.ts'
 import { validateFinePolicy } from './fine-policy.validation.ts'
 
@@ -84,7 +83,7 @@ export function createFinePolicyService(database: Pool = db, clock: () => Date =
         )
         await connection.execute(
           "INSERT INTO admin_notifications (event_type, actor_user_id, message_title, message_body) VALUES ('fine_policy_published', ?, 'Fine rules changed', ?)",
-          [createdByUserId, `From ${input.effectiveOn}: PHP ${input.hourlyRate.toFixed(2)} per hour${input.hourlyStartsAt && input.hourlyEndsAt ? ` from ${formatClockTime(input.hourlyStartsAt)} to ${formatClockTime(input.hourlyEndsAt)}` : ''}, PHP ${input.dailyRate.toFixed(2)} per library day, at most PHP ${input.maximumPenalty.toFixed(2)}. Reason: ${input.changeReason}`.slice(0, 500)], // message_body is VARCHAR(500)
+          [createdByUserId, `From ${input.effectiveOn}: PHP ${input.hourlyRate.toFixed(2)} per hour the library is open, plus PHP ${input.dailyRate.toFixed(2)} per open day after the due date, up to PHP ${input.maximumPenalty.toFixed(2)} total. Reason: ${input.changeReason}`.slice(0, 500)], // message_body is VARCHAR(500)
         )
         await connection.commit()
         return toDto({

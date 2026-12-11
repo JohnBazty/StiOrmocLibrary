@@ -4,16 +4,24 @@ import { pickupWindow, scheduleDates, requireScheduledPickup } from './borrowing
 import type { PoolConnection } from '../../config/db.js'
 
 const week = [1,2,3,4,5,6].map(day_of_week => ({day_of_week,is_open:true,opens_at:'07:00:00',closes_at:'17:00:00'}))
-test('open dates from Manila tomorrow through the last day of the current semester', () => {
-  assert.deepEqual(scheduleDates(new Date('2026-11-18T16:30:00Z'),week,new Set(['2026-11-23']),'2026-11-26'), ['2026-11-20','2026-11-21','2026-11-24','2026-11-25','2026-11-26'])
-  const long=scheduleDates(new Date('2026-11-18T16:30:00Z'),week,new Set(),'2026-12-31')
-  assert.equal(long.at(-1),'2026-12-31')
-  assert.ok(long.length>7)
-  assert.ok(long.every(date=>new Date(`${date}T00:00:00Z`).getUTCDay()!==0))
+test('selectable pickup dates start today in Manila and cover seven calendar days including closures', () => {
+  const now = new Date('2026-11-18T16:30:00Z')
+  assert.deepEqual(scheduleDates(now, week, new Set(['2026-11-23']), '2026-12-31'),
+    ['2026-11-19', '2026-11-20', '2026-11-21', '2026-11-24', '2026-11-25'])
+  assert.deepEqual(scheduleDates(now, week, new Set(), '2026-11-20'), ['2026-11-19', '2026-11-20'])
+})
+test('the seven calendar days roll into the next year at Manila midnight', () => {
+  const now = new Date('2026-12-30T16:00:00Z')
+  assert.deepEqual(scheduleDates(now, week, new Set(['2027-01-04']), '2027-01-31'),
+    ['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-05', '2027-01-06'])
+})
+test('today is selectable until the pickup closing time', () => {
+  assert.equal(scheduleDates(new Date('2026-11-19T08:59:59Z'), week, new Set(), '2026-12-31')[0], '2026-11-19')
+  assert.equal(scheduleDates(new Date('2026-11-19T09:00:00Z'), week, new Set(), '2026-12-31')[0], '2026-11-20')
 })
 test('no current semester means no schedule dates, and a past semester end gives none', () => {
   assert.deepEqual(scheduleDates(new Date('2026-11-18T16:30:00Z'),week,new Set(),null),[])
-  assert.deepEqual(scheduleDates(new Date('2026-11-18T16:30:00Z'),week,new Set(),'2026-11-19'),[])
+  assert.deepEqual(scheduleDates(new Date('2026-11-18T16:30:00Z'),week,new Set(),'2026-11-18'),[])
 })
 test('preparation skips Sunday and holidays; collection lasts through pickup closing', () => {
   const window=pickupWindow('2026-11-24',week,new Set(['2026-11-23']))!

@@ -5,6 +5,7 @@ import { HttpError } from '../../core/http-error.ts'
 import { borrowerEligibility, requireEligible } from '../circulation/desk-circulation.policy.ts'
 import { roleReservationLimit } from '../circulation/borrowing-policy.types.ts'
 import { createBorrowingPolicyService } from '../circulation/borrowing-policy.service.ts'
+import { borrowableBookCopySql } from '../inventory/book-copy-eligibility.ts'
 import { cancelPendingCounterClaim } from './reservation-claim.repository.ts'
 import { positiveId } from './reservation.validation.ts'
 import { recordRequestEvent, requestEventStatus, requestLabels, requestInstructions } from './book-request-events.ts'
@@ -98,10 +99,7 @@ export async function linkedUser(q: PoolConnection, accountId:number, staff=fals
 export async function availableCopies(q: PoolConnection, titleId: number, lockRows = true) {
   const [rows] = await q.execute<RowDataPacket[]>(`SELECT pc.* FROM physical_copies pc JOIN titles t ON t.title_id=pc.title_id
     WHERE pc.title_id=? AND pc.lifecycle_status='Active' AND t.lifecycle_status='Active' AND t.record_type='Book'
-      AND pc.material_id IS NOT NULL AND pc.availability_status='Available' AND pc.condition_status NOT IN ('Lost','Damaged','For Repair')
-      AND NOT EXISTS(SELECT 1 FROM borrow_transactions bt WHERE (bt.physical_copy_id=pc.physical_copy_id OR bt.material_id=pc.material_id) AND bt.transaction_status IN ('Pending','Borrowed','Overdue') AND to_jsonb(bt)->>'lost_confirmed_at' IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM in_library_uses iu WHERE iu.physical_copy_id=pc.physical_copy_id AND iu.ended_at IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.assigned_physical_copy_id=pc.physical_copy_id AND r.reservation_status IN ${active})
+      AND ${borrowableBookCopySql}
     ORDER BY pc.physical_copy_id ${lockRows ? 'FOR UPDATE OF pc,t' : ''}`, [titleId])
   return rows
 }
@@ -114,10 +112,7 @@ const skipRequest = (q: PoolConnection, r: RowDataPacket, reason: string, now: D
 export async function allocateWaitingRequests(q: PoolConnection,titleId:number,now=new Date()) {
   const [copies] = await q.execute<RowDataPacket[]>(`SELECT pc.*,t.title FROM physical_copies pc JOIN titles t ON t.title_id=pc.title_id
     WHERE pc.title_id=? AND pc.lifecycle_status='Active' AND t.lifecycle_status='Active' AND t.record_type='Book'
-      AND pc.material_id IS NOT NULL AND pc.availability_status='Available' AND pc.condition_status NOT IN ('Lost','Damaged','For Repair')
-      AND NOT EXISTS(SELECT 1 FROM borrow_transactions bt WHERE (bt.physical_copy_id=pc.physical_copy_id OR bt.material_id=pc.material_id) AND bt.transaction_status IN ('Pending','Borrowed','Overdue') AND to_jsonb(bt)->>'lost_confirmed_at' IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM in_library_uses iu WHERE iu.physical_copy_id=pc.physical_copy_id AND iu.ended_at IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.assigned_physical_copy_id=pc.physical_copy_id AND r.reservation_status IN ${active})
+      AND ${borrowableBookCopySql}
     ORDER BY pc.physical_copy_id FOR UPDATE OF pc,t`,[titleId])
   if(!copies.length) return []
   const [waiting] = await q.execute<RowDataPacket[]>(`SELECT * FROM reservations WHERE book_title_id=?
@@ -233,7 +228,11 @@ export function createBookRequestService(database:Pool=db,clock=()=>new Date()) 
       const [existing]=await q.execute<RowDataPacket[]>('SELECT reservation_id,book_title_id,request_kind FROM reservations WHERE user_id=? AND client_request_id=?',[userId,key])
       if(existing[0]) {
         if(Number(existing[0].book_title_id)!==titleId || existing[0].request_kind!==kind) throw new HttpError(409,'REQUEST_KEY_REUSED','This confirmation ID belongs to a different book or action.')
-        return {...await requestRow(q,Number(existing[0].reservation_id)),replayed:true}
+        const prior = await requestRow(q, Number(existing[0].reservation_id))
+        if (preferredCopyId !== null && preferredCopyId !== Number(prior.assigned_physical_copy_id)) {
+          throw new HttpError(409, 'REQUEST_KEY_REUSED', 'This confirmation ID belongs to a different physical copy.')
+        }
+        return { ...prior, replayed: true }
       }
     }
     const eligible=await borrowerEligibility(q,userId,now,'Online');requireEligible(eligible)

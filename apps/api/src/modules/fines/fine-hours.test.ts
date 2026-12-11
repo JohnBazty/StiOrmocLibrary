@@ -5,18 +5,15 @@ import { PGlite } from '@electric-sql/pglite'
 import { calculateOperatingFine } from './fine-calculator.ts'
 import { validateFinePolicy } from './fine-policy.validation.ts'
 
-const calendar = { openDays: new Set([1, 2, 3, 4, 5, 6]), closedDates: new Set<string>() }
+const calendar = { openDays: new Set([1, 2, 3, 4, 5, 6]), closedDates: new Set<string>(), opensAt: new Map([[3, '09:00']]) }
 const at = (time: string) => new Date(`2026-11-18T${time}:00+08:00`)
 const base = { hourlyRate: 2, dailyRate: 10, maximumPenalty: 500 }
 
-test('hourly fines count only inside the fine hours the librarian set', () => {
+test('opening hours govern overdue fines even when an older fine policy has a separate window', () => {
   const policy = { ...base, hourlyStartsAt: '08:00', hourlyEndsAt: '12:00' }
-  assert.equal(calculateOperatingFine(at('10:00'), at('15:00'), policy, calendar).units, 2)
-  // Due before the fine hours begin: counting starts at 08:00.
-  assert.equal(calculateOperatingFine(at('07:00'), at('09:30'), policy, calendar).units, 2)
-  // Due after the fine hours end: no hourly fine that day.
-  assert.equal(calculateOperatingFine(at('13:00'), at('16:00'), policy, calendar).amount, 0)
-  // Without fine hours the count runs to the closing time (5:00 PM by default), as before.
+  assert.equal(calculateOperatingFine(at('10:00'), at('15:00'), policy, calendar).units, 5)
+  assert.equal(calculateOperatingFine(at('07:00'), at('09:30'), policy, calendar).units, 1)
+  assert.equal(calculateOperatingFine(at('13:00'), at('16:00'), policy, calendar).amount, 6)
   assert.equal(calculateOperatingFine(at('16:00'), at('19:00'), base, calendar).units, 1)
   assert.equal(calculateOperatingFine(at('10:00'), at('13:00'), base, calendar).units, 3)
 })

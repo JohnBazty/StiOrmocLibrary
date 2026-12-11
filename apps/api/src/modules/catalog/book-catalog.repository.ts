@@ -1,5 +1,6 @@
 import type { Pool, RowDataPacket } from '../../config/db.js'
 import { authorsAgg, sumEquals } from '../../config/sql-dialect.js'
+import { borrowableBookCopySql } from '../inventory/book-copy-eligibility.ts'
 import type { BookCatalogFilters } from './book-catalog.validation.ts'
 
 const availableCopyCount = `COUNT(*) FILTER (WHERE pc.availability_status = 'Available' AND pc.material_id IS NOT NULL AND pc.condition_status NOT IN ('Lost','Damaged','For Repair'))`
@@ -213,13 +214,19 @@ export async function queryBookOverview(database: Pool, titleId: number) {
 
 export async function queryBookCopyDetails(database: Pool, titleId: number) {
   const [rows] = await database.execute<RowDataPacket[]>(
-    `SELECT physical_copy_id, accession_number, barcode, availability_status, condition_status, shelf_location,
-       (SELECT code FROM dewey_classifications d WHERE d.classification_id=physical_copies.dewey_classification_id) AS dewey_code,
-       (SELECT description FROM dewey_classifications d WHERE d.classification_id=physical_copies.dewey_classification_id) AS dewey_description
-       FROM physical_copies WHERE title_id=? AND lifecycle_status='Active'
-       ORDER BY physical_copy_id ASC`, [titleId])
+    `SELECT pc.physical_copy_id, pc.accession_number, pc.barcode, pc.availability_status, pc.condition_status, pc.shelf_location,
+       COALESCE(cd.name, pc.condition_status) AS condition_label,
+       (${borrowableBookCopySql}) AS can_borrow,
+       d.code AS dewey_code, d.description AS dewey_description
+       FROM physical_copies pc
+       LEFT JOIN copy_conditions cd ON cd.condition_id = pc.condition_detail_id
+       LEFT JOIN dewey_classifications d ON d.classification_id = pc.dewey_classification_id
+       WHERE pc.title_id = ? AND pc.lifecycle_status = 'Active'
+       ORDER BY pc.physical_copy_id ASC`, [titleId])
   return rows.map(row => ({ copyId: Number(row.physical_copy_id), accessionNumber: String(row.accession_number),
-    barcode: String(row.barcode), availability: String(row.availability_status), condition: String(row.condition_status), deweyCode:row.dewey_code??null,deweyDescription:row.dewey_description??null,
+    barcode: String(row.barcode), availability: String(row.availability_status), condition: String(row.condition_status),
+    conditionLabel: String(row.condition_label), canBorrow: row.can_borrow === true,
+    deweyCode:row.dewey_code??null,deweyDescription:row.dewey_description??null,
     shelf: String(row.shelf_location) }))
 }
 

@@ -1,4 +1,3 @@
-import { isFineExemptUser } from '../fines/fine-exemption.ts'
 import { localPaymentPreview } from '../payments/payments.preview.ts'
 import { borrowerBalances, borrowerPaymentCredits } from '../payments/borrower-balances.ts'
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from '../../config/db.js'
@@ -8,12 +7,10 @@ import { notifyReservationStatus } from '../reservations/reservation-notificatio
 import { allocateWaitingRequests, createBookRequestService } from '../reservations/book-request.service.ts'
 import {
   authorsAgg,
-  caseIf,
   currentDate,
-  excluded,
 } from '../../config/sql-dialect.js'
 import { HttpError } from '../../core/http-error.ts'
-import { calculateOperatingFine, loadFineContext } from '../fines/fine-calculator.ts'
+import { evaluateLoanFine, loanFineReviewToken, type OverdueFineBreakdown } from '../fines/loan-fine-breakdown.ts'
 import { assertTokenMatchesEvaluation, evaluateCheckoutRules, signPreflightToken, sortedWarningCodes, throwFirstBlocker, type CheckoutEvaluationContext, type CheckoutFlow } from './circulation-preflight.ts'
 import { createBorrowingPolicyService } from './borrowing-policy.service.ts'
 import { isMaterialBorrowable, roleBookLimit } from './borrowing-policy.types.ts'
@@ -263,7 +260,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       if (!identities[0]?.user_id) throw new HttpError(422, 'CIRCULATION_PROFILE_NOT_LINKED', 'This login account is not linked to a circulation profile.')
       // Rank the entire owned history before selecting one row per title, independent of history pagination.
       const [rows] = await database.execute<RowDataPacket[]>(`SELECT * FROM (
-        SELECT bt.transaction_id,${loanTimestamp('bt.borrowed_at')},${loanTimestamp('bt.due_at')},${loanTimestamp('bt.returned_at')},
+        SELECT bt.transaction_id,${loanTimestamp('bt.borrowed_at')},${loanTimestamp('bt.due_at')},${loanTimestamp('bt.returned_at')},to_jsonb(bt)->'return_fine_breakdown' AS return_fine_breakdown,
           CASE WHEN bt.transaction_status='Borrowed' AND bt.due_at < ${"(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')"} THEN 'Overdue' ELSE bt.transaction_status END AS transaction_status,
           t.title_id,COALESCE(t.title,m.title) AS title,COALESCE(credits.author,m.author,'Unknown author') AS author,
           t.cover_image_path,pc.accession_number,COALESCE(pc.barcode,m.barcode) AS barcode,
@@ -277,7 +274,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       return { items: rows.map(row => ({ transactionId:Number(row.transaction_id),titleId:row.title_id?Number(row.title_id):null,
         title:String(row.title),author:String(row.author),coverImagePath:row.cover_image_path??null,
         accessionNumber:row.accession_number??null,barcode:row.barcode??null,borrowDate:row.borrowed_at,
-        dueDate:row.due_at,returnDate:row.returned_at,status:String(row.transaction_status),lostReportStatus:null })) }
+        dueDate:row.due_at,returnDate:row.returned_at,status:String(row.transaction_status),lostReportStatus:null,fineBreakdown:row.return_fine_breakdown??null })) }
     },
     async history(accountIdValue: unknown, query: Record<string, unknown>) {
       const accountId = positiveCirculationId(accountIdValue, 'accountId')
@@ -289,7 +286,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       const offset = (filters.page - 1) * filters.limit
       const [[rows], [countRows], [activityRows]] = await Promise.all([
         database.execute<RowDataPacket[]>(
-          `SELECT bt.transaction_id, ${loanTimestamp('bt.borrowed_at')}, ${loanTimestamp('bt.due_at')}, ${loanTimestamp('bt.initial_due_at')}, ${loanTimestamp('bt.returned_at')},
+          `SELECT bt.transaction_id, ${loanTimestamp('bt.borrowed_at')}, ${loanTimestamp('bt.due_at')}, ${loanTimestamp('bt.initial_due_at')}, ${loanTimestamp('bt.returned_at')}, to_jsonb(bt)->'return_fine_breakdown' AS return_fine_breakdown,
               (bt.due_at AT TIME ZONE 'Asia/Manila') AS due_at_utc, bt.renewal_count,
               CASE WHEN bt.transaction_status = 'Borrowed' AND bt.due_at < ${"(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')"} THEN 'Overdue' ELSE bt.transaction_status END AS transaction_status,
               t.title_id, COALESCE(t.title, m.title) AS title, COALESCE(credits.author, m.author, 'Unknown author') AS author,
@@ -359,6 +356,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
             accessionNumber: row.accession_number ?? null, barcode: row.barcode ?? null,
             borrowDate: row.borrowed_at, initialDueAt: row.initial_due_at ?? row.due_at, dueDate: row.due_at,
             returnDate: row.returned_at, status, lostReportStatus: row.lost_report_status ? String(row.lost_report_status) : null,
+            fineBreakdown: row.return_fine_breakdown ?? null,
             renewalCount, maxRenewals: policy.maxRenewals,
             remainingRenewals: Math.max(0, policy.maxRenewals - renewalCount),
             lastRenewalStatus: row.last_renewal_status ? String(row.last_renewal_status) : null,
@@ -488,7 +486,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
           `SELECT bt.transaction_id, bt.reservation_id, bt.user_id, acc.account_id, u.full_name, u.school_id, ro.role_name, u.account_status AS user_account_status,
              acc.account_status AS normalized_account_status, COALESCE(t.title, m.title) AS title,
              pc.accession_number, COALESCE(pc.barcode, m.barcode) AS barcode, bt.created_at AS requested_at,
-             ${loanTimestamp('bt.borrowed_at')}, ${loanTimestamp('bt.due_at')}, ${loanTimestamp('bt.initial_due_at')}, ${loanTimestamp('bt.returned_at')},
+             ${loanTimestamp('bt.borrowed_at')}, ${loanTimestamp('bt.due_at')}, ${loanTimestamp('bt.initial_due_at')}, ${loanTimestamp('bt.returned_at')}, to_jsonb(bt)->'return_fine_breakdown' AS return_fine_breakdown,
              (bt.due_at AT TIME ZONE 'Asia/Manila') AS due_at_utc, bt.renewal_count,
              m.material_type, pc.condition_status, pc.lifecycle_status AS copy_lifecycle_status,
              t.lifecycle_status AS title_lifecycle_status,
@@ -545,7 +543,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
             userName: row.full_name, schoolId: row.school_id, role: row.role_name, title: row.title, accessionNumber: row.accession_number ?? null,
             barcode: row.barcode, requestedAt: row.requested_at, borrowDate: row.borrowed_at,
             initialDueAt: row.initial_due_at ?? row.due_at, dueDate: row.due_at,
-            returnDate: row.returned_at, status, renewalCount, maxRenewals: policy.maxRenewals,
+            returnDate: row.returned_at, status, renewalCount, maxRenewals: policy.maxRenewals, fineBreakdown: row.return_fine_breakdown ?? null,
             remainingRenewals: Math.max(0, policy.maxRenewals - renewalCount),
             lastRenewalStatus: row.last_renewal_status ? String(row.last_renewal_status) : null,
             lastRenewalDecisionSummary: row.last_renewal_decision_summary ? String(row.last_renewal_decision_summary) : null,
@@ -819,7 +817,7 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       return renewalService.submit(transactionIdValue, actor, body)
     },
 
-    async returnBook(actorAccountIdValue: unknown, transactionIdValue: unknown, options: { condition?: string | null } = {}) {
+    async returnBook(actorAccountIdValue: unknown, transactionIdValue: unknown, options: { condition?: string | null; reviewedFineToken?: string | null } = {}) {
       const actorAccountId = positiveCirculationId(actorAccountIdValue, 'actorAccountId'); const transactionId = positiveCirculationId(transactionIdValue, 'transactionId')
       const connection = await database.getConnection()
       try {
@@ -837,25 +835,39 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
         if (loan.lost_confirmed_at) throw new HttpError(422, 'CIRCULATION_RETURN_LOST_CONFIRMED', 'This loan was already confirmed lost. Resolve it through Clearance or Inventory.')
         if (!['Borrowed', 'Overdue'].includes(String(loan.transaction_status))) throw new HttpError(422, 'CIRCULATION_RETURN_INVALID', 'Only active or overdue transactions can be returned.')
         const returnedAt = clock()
-        await connection.execute(`UPDATE borrow_transactions SET transaction_status = 'Returned', returned_at = ${"(?::timestamptz AT TIME ZONE 'Asia/Manila')"}, updated_at = NOW() WHERE transaction_id = ?`, [returnedAt, transactionId])
-        await resolveLongOverdueCaseAtReturn(connection, transactionId, returningStaffUserId, returnedAt)
-        let lateFine = 0
-        if(loan.due_at&&(loan.transaction_status==='Overdue'||localTimestamp(loan.due_at)<returnedAt.getTime())){
-          const due=new Date(localTimestamp(loan.due_at));const context=await loadFineContext(connection,due,returnedAt);const policy=context.policyFor(due);const charge=calculateOperatingFine(due,returnedAt,policy,context.calendar)
-          if (charge.amount > 0 && !(await isFineExemptUser(connection, loan.user_id))) { // faculty are never fined
-            await connection.execute(
-              `INSERT INTO fines(transaction_id,user_id,fine_type,fine_amount,payment_status,calculation_basis,overdue_units,rate_applied,maximum_cap_applied,applied_date,finalized_at,notes,updated_at)
-               VALUES (?,?,'Overdue',?,'Unpaid',?,?,?,?,NOW(),?,'Finalized when the book was returned',NOW())
-               ON CONFLICT (transaction_id) DO UPDATE SET fine_amount=${excluded('fine_amount')},payment_status=${caseIf("fines.payment_status IN ('Paid','Waived','Voided','Partially Paid')", 'fines.payment_status', "'Unpaid'")},calculation_basis=${excluded('calculation_basis')},overdue_units=${excluded('overdue_units')},rate_applied=${excluded('rate_applied')},maximum_cap_applied=${excluded('maximum_cap_applied')},finalized_at=${excluded('finalized_at')},notes=${excluded('notes')},updated_at=NOW()`,
-              [transactionId,loan.user_id,charge.amount,charge.basis,charge.units,charge.rate,charge.capApplied?policy.maximumPenalty:null,returnedAt],
-            )
-            // The notice states what was saved, not the recalculated charge; a settled fine is not owed.
-            const [saved] = await connection.execute<RowDataPacket[]>('SELECT fine_amount,payment_status FROM fines WHERE transaction_id=? LIMIT 1', [transactionId])
-            if (saved[0] && !['Paid', 'Waived', 'Voided'].includes(String(saved[0].payment_status))) lateFine = Number(saved[0].fine_amount)
-          }
+        const calculation = await evaluateLoanFine(connection, loan.due_at, loan.user_role, returnedAt, 'finalized')
+        let fineBreakdown: OverdueFineBreakdown | null = calculation?.breakdown ?? null
+        if (options.reviewedFineToken !== undefined && (options.reviewedFineToken || fineBreakdown?.finalAmount)
+          && options.reviewedFineToken !== loanFineReviewToken(transactionId, fineBreakdown)) {
+          throw new HttpError(409, 'DESK_RETURN_FINE_CHANGED', 'Review the current overdue fine before confirming this return.')
         }
+        let lateFine = 0
+        let fineId: number | null = null
+        let fineAmount = fineBreakdown?.finalAmount ?? 0
+        if (calculation && calculation.charge.amount > 0) {
+            const { charge, breakdown } = calculation
+            const [finalized] = await connection.execute<ResultSetHeader>(
+              `INSERT INTO fines(transaction_id,user_id,fine_type,fine_amount,payment_status,calculation_basis,overdue_units,rate_applied,maximum_cap_applied,applied_date,finalized_at,notes,updated_at)
+               VALUES (?,?,'Overdue',?,'Unpaid',?,?,?,?,NOW(),(?::timestamptz AT TIME ZONE 'Asia/Manila'),'Finalized when the book was returned',NOW())
+               ON CONFLICT (transaction_id) DO UPDATE SET fine_amount=EXCLUDED.fine_amount,payment_status='Unpaid',calculation_basis=EXCLUDED.calculation_basis,overdue_units=EXCLUDED.overdue_units,rate_applied=EXCLUDED.rate_applied,maximum_cap_applied=EXCLUDED.maximum_cap_applied,finalized_at=EXCLUDED.finalized_at,notes=EXCLUDED.notes,updated_at=NOW()
+               WHERE fines.fine_type='Overdue' AND fines.finalized_at IS NULL AND fines.payment_status IN ('Accruing','Unpaid')`,
+              [transactionId,loan.user_id,charge.amount,charge.basis,charge.units,charge.rate,charge.capApplied?breakdown.maximumFine:null,returnedAt],
+            )
+            const [saved] = await connection.execute<RowDataPacket[]>('SELECT fine_id,fine_amount,payment_status FROM fines WHERE transaction_id=? LIMIT 1', [transactionId])
+            if (saved[0]) {
+              fineId = saved[0].fine_id == null ? null : Number(saved[0].fine_id)
+              fineAmount = Number(saved[0].fine_amount)
+              if (!['Paid', 'Waived', 'Voided'].includes(String(saved[0].payment_status))) lateFine = fineAmount
+            }
+            if (finalized.affectedRows === 0) fineBreakdown = null
+        } else {
+          await connection.execute(`UPDATE fines SET fine_amount=0,payment_status='Waived',finalized_at=(?::timestamptz AT TIME ZONE 'Asia/Manila'),notes='No overdue fine was due at return',updated_at=NOW()
+            WHERE transaction_id=? AND fine_type='Overdue' AND payment_status='Accruing' AND finalized_at IS NULL`, [returnedAt, transactionId])
+        }
+        await connection.execute(`UPDATE borrow_transactions SET transaction_status='Returned',returned_at=(?::timestamptz AT TIME ZONE 'Asia/Manila'),return_fine_breakdown=?::jsonb,updated_at=NOW() WHERE transaction_id=?`, [returnedAt, fineBreakdown ? JSON.stringify(fineBreakdown) : null, transactionId])
+        await resolveLongOverdueCaseAtReturn(connection, transactionId, returningStaffUserId, returnedAt)
         await insertUserNotice(connection, { userId: Number(loan.user_id), title: 'Book returned', body: returnedNoticeBody(String(loan.title), returnedAt, lateFine, options.condition), triggerType: 'Return', sourceType: 'Borrow Transaction', sourceId: transactionId, actionPath: rolePath(loan.user_role, 'borrowing'), priority: 'Normal', dedupeKey: `loan:${transactionId}:returned` })
-        {const release=await prepareReturnedCopy(connection,loan as any,clock());await connection.execute("INSERT INTO admin_notifications(event_type,actor_user_id,borrow_transaction_id,book_title_id,message_title,message_body) VALUES ('return_completed',?,?,?,'Return completed',?)",[loan.user_id,transactionId,loan.title_id,`${loan.title} was returned${release.nextReservationId?' and assigned for preparation':''}.`]);await notifyStaffRolesSafe(connection,{key:`loan:${transactionId}:returned`,title:'Book returned',body:`${loan.title} (${loan.accession_number}) was returned${lateFine>0?` with PHP ${lateFine.toFixed(2)} late fine`:''}.`,type:'Return',sourceType:'Borrow Transaction',sourceId:transactionId,personUserId:Number(loan.user_id),librarianPath:'/librarian/circulation',staffPath:'/staff/circulation',priority:lateFine>0?'Important':'Normal'});await connection.commit();return {transactionId,status:'Returned',returnedAt,...release}}
+        {const release=await prepareReturnedCopy(connection,loan as any,returnedAt);await connection.execute("INSERT INTO admin_notifications(event_type,actor_user_id,borrow_transaction_id,book_title_id,message_title,message_body) VALUES ('return_completed',?,?,?,'Return completed',?)",[loan.user_id,transactionId,loan.title_id,`${loan.title} was returned${release.nextReservationId?' and assigned for preparation':''}.`]);await notifyStaffRolesSafe(connection,{key:`loan:${transactionId}:returned`,title:'Book returned',body:`${loan.title} (${loan.accession_number}) was returned${lateFine>0?` with PHP ${lateFine.toFixed(2)} late fine`:''}.`,type:'Return',sourceType:'Borrow Transaction',sourceId:transactionId,personUserId:Number(loan.user_id),librarianPath:'/librarian/circulation',staffPath:'/staff/circulation',priority:lateFine>0?'Important':'Normal'});await connection.commit();return {transactionId,status:'Returned',returnedAt,fineId,fineAmount,fineBreakdown,...release}}
       } catch (error) { await connection.rollback(); throw error } finally { connection.release() }
     },
 
@@ -863,20 +875,34 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
       const transactionId = positiveCirculationId(transactionIdValue, 'transactionId'); const connection = await database.getConnection()
       try {
         await connection.beginTransaction()
-        const [rows] = await connection.execute<RowDataPacket[]>(`SELECT transaction_id, user_id, transaction_status, lost_confirmed_at, ${loanTimestamp('due_at')}, ${loanTimestamp('returned_at')} FROM borrow_transactions WHERE transaction_id = ? LIMIT 1 FOR UPDATE`, [transactionId])
+        const [rows] = await connection.execute<RowDataPacket[]>(`SELECT transaction_id, user_id, transaction_status, lost_confirmed_at, ${loanTimestamp('due_at')}, ${loanTimestamp('returned_at')},
+          to_jsonb(borrow_transactions)->'return_fine_breakdown' AS return_fine_breakdown, (SELECT user_role FROM users WHERE user_id=borrow_transactions.user_id) AS user_role
+          FROM borrow_transactions WHERE transaction_id = ? LIMIT 1 FOR UPDATE`, [transactionId])
         const loan = rows[0]
         if (!loan) throw new HttpError(404, 'CIRCULATION_TRANSACTION_NOT_FOUND', 'The borrowing transaction was not found.')
         if (!loan.due_at || loan.lost_confirmed_at || (loan.transaction_status && !['Borrowed', 'Overdue', 'Returned'].includes(String(loan.transaction_status)))) {
           throw new HttpError(422, 'CIRCULATION_PENALTY_INVALID', 'Penalty can only be calculated for active, overdue, or returned loans with a due date.')
         }
-        const due = new Date(loan.due_at); const ended = loan.returned_at ? new Date(loan.returned_at) : clock(); const context=await loadFineContext(connection,due,ended);const policy=context.policyFor(due);const charge=calculateOperatingFine(due,ended,policy,context.calendar);const status=loan.returned_at?'Unpaid':'Accruing'
-        if (charge.amount > 0 && !(await isFineExemptUser(connection, loan.user_id))) { // faculty are never fined
+        if (loan.returned_at || loan.transaction_status === 'Returned') {
+          const [fines] = await connection.execute<RowDataPacket[]>(`SELECT fine_amount,calculation_basis,overdue_units,rate_applied,maximum_cap_applied FROM fines WHERE transaction_id=? AND fine_type='Overdue' LIMIT 1`, [transactionId])
+          const saved = fines[0]
+          const fineBreakdown: OverdueFineBreakdown | null = loan.return_fine_breakdown ?? null
+          await connection.commit()
+          return { transactionId, amount:Number(saved?.fine_amount??fineBreakdown?.finalAmount??0), currency:'PHP', basis:saved?.calculation_basis??'Hourly', units:Number(saved?.overdue_units??0), rate:Number(saved?.rate_applied??fineBreakdown?.hourlyRate??0), maximumPenalty:fineBreakdown?.maximumFine??null, capApplied:saved?.maximum_cap_applied!=null, fineBreakdown }
+        }
+        const calculation = await evaluateLoanFine(connection,loan.due_at,loan.user_role,clock(),'estimated')
+        if (!calculation) throw new HttpError(422,'CIRCULATION_PENALTY_INVALID','This loan has no valid due date.')
+        const { breakdown, charge } = calculation
+        if (charge.amount > 0) {
           await connection.execute(
-            `INSERT INTO fines (transaction_id,user_id,fine_type,fine_amount,payment_status,calculation_basis,overdue_units,rate_applied,maximum_cap_applied,applied_date,finalized_at,notes,updated_at) VALUES (?,?,'Overdue',?,?,?,?,?,?,NOW(),?,'Calculated from the operating calendar and 8:59 AM cutoff',NOW()) ON CONFLICT (transaction_id) DO UPDATE SET fine_amount=${excluded('fine_amount')},payment_status=${caseIf("fines.payment_status IN ('Paid','Waived','Voided','Partially Paid')", 'fines.payment_status', excluded('payment_status'))},calculation_basis=${excluded('calculation_basis')},overdue_units=${excluded('overdue_units')},rate_applied=${excluded('rate_applied')},maximum_cap_applied=${excluded('maximum_cap_applied')},finalized_at=${excluded('finalized_at')},notes=${excluded('notes')},updated_at=NOW()`,
-            [transactionId,loan.user_id,charge.amount,status,charge.basis,charge.units,charge.rate,charge.capApplied?policy.maximumPenalty:null,loan.returned_at??null],
+            `INSERT INTO fines (transaction_id,user_id,fine_type,fine_amount,payment_status,calculation_basis,overdue_units,rate_applied,maximum_cap_applied,applied_date,notes,updated_at)
+             VALUES (?,?,'Overdue',?,'Accruing',?,?,?,?,NOW(),'Calculated from library hours and overdue days',NOW())
+             ON CONFLICT (transaction_id) DO UPDATE SET fine_amount=EXCLUDED.fine_amount,payment_status='Accruing',calculation_basis=EXCLUDED.calculation_basis,overdue_units=EXCLUDED.overdue_units,rate_applied=EXCLUDED.rate_applied,maximum_cap_applied=EXCLUDED.maximum_cap_applied,notes=EXCLUDED.notes,updated_at=NOW()
+             WHERE fines.fine_type='Overdue' AND fines.finalized_at IS NULL AND fines.payment_status IN ('Accruing','Unpaid')`,
+            [transactionId,loan.user_id,charge.amount,charge.basis,charge.units,charge.rate,charge.capApplied?breakdown.maximumFine:null],
           )
         }
-        await connection.commit(); return { transactionId, amount:charge.amount, currency: 'PHP', basis:charge.basis, units:charge.units, rate:charge.rate,maximumPenalty:policy.maximumPenalty,capApplied:charge.capApplied }
+        await connection.commit(); return { transactionId, amount:charge.amount, currency: 'PHP', basis:charge.basis, units:charge.units, rate:charge.rate,maximumPenalty:breakdown.maximumFine,capApplied:charge.capApplied,fineBreakdown:breakdown }
       } catch (error) { await connection.rollback(); throw error } finally { connection.release() }
     },
 

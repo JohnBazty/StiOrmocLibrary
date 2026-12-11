@@ -17,11 +17,12 @@ type Options = {
 /** A fake connection that answers only the SQL a return runs; anything else throws, so new SQL is noticed. */
 function returnFake(options: Options = {}) {
   const o = { role: 'Student', status: 'Borrowed', dueAt: '2026-11-20 15:00:00', storedFine: null, copyCondition: 'Good', staffName: 'Libby Desk-Librarian', borrowerName: 'Zed Q. Borrower', ...options }
-  const state = { commits: 0, rollbacks: 0, notices: [] as unknown[][], commitsAtNotice: [] as number[], fineReads: 0, fineWrites: 0, adminNotices: 0, receipts: [] as unknown[][], allSql: [] as string[] }
+  const state = { commits: 0, rollbacks: 0, notices: [] as unknown[][], commitsAtNotice: [] as number[], fineReads: 0, fineWrites: 0, adminNotices: 0, receipts: [] as unknown[][], allSql: [] as string[], loanUpdates: [] as unknown[][] }
   const connection = {
     async beginTransaction() {}, async commit() { state.commits += 1 }, async rollback() { state.rollbacks += 1 }, release() {},
     async execute(sql: string, values: unknown[] = []) {
       state.allSql.push(sql)
+      if (sql.startsWith('SET TRANSACTION')) return [[]]
       if (sql.includes('SELECT cc.* FROM circulation_cases cc')) return [[]]
       // Model an existing damage review; the live return flow appends its assessment to that case.
       if (sql.includes('INSERT INTO circulation_cases (case_type')) return [{ insertId: 0, affectedRows: 0 }]
@@ -37,13 +38,14 @@ function returnFake(options: Options = {}) {
       if (sql.includes('INSERT INTO circulation_scan_receipts')) { state.receipts.push(values); return [{ affectedRows: 1 }] }
       if (sql.includes('WHERE pc.barcode=?')) return [[{ physical_copy_id: 20, material_id: 30, title_id: 10, title: TITLE, barcode: 'BOOK-20', condition_status: o.copyCondition, lifecycle_status: 'Active', availability_status: 'Borrowed', record_type: 'Book' }]]
       if (sql.includes('FROM in_library_uses')) return [[]]
-      if (sql.includes('due_iso')) return [[{ transaction_id: 8, user_id: 7, full_name: o.borrowerName, school_id: 'STI-7', due_iso: '2026-11-20T15:00:00+08:00' }]]
+      if (sql.includes('due_iso')) return [[{ transaction_id: 8, user_id: 7, full_name: o.borrowerName, school_id: 'STI-7', user_role: o.role, transaction_status: o.status, due_iso: o.dueAt?.replace(' ', 'T') + '+08:00' }]]
       if (sql.includes('FROM borrow_transactions bt')) {
         return [[{ transaction_id: 8, user_id: 7, material_id: 30, physical_copy_id: 20, due_at: o.dueAt, transaction_status: o.status, title_id: 10, accession_number: 'ACC-20', condition_status: o.copyCondition, lifecycle_status: 'Active', title: TITLE, user_role: o.role, full_name: o.borrowerName }]]
       }
-      if (sql.startsWith('UPDATE borrow_transactions')) return [{ affectedRows: 1 }]
+      if (sql.startsWith('UPDATE borrow_transactions')) { state.loanUpdates.push(values); return [{ affectedRows: 1 }] }
       if (sql.includes('FROM fine_policy_versions') || sql.includes('FROM library_operating_schedule') || sql.includes('FROM library_closed_days')) return [[]]
       if (sql.includes('INSERT INTO fines')) { state.fineWrites += 1; return [{ affectedRows: 1 }] }
+      if (sql.startsWith('UPDATE fines')) return [{ affectedRows: 0 }]
       if (sql.includes('FROM fines WHERE transaction_id')) { state.fineReads += 1; return [o.storedFine ? [o.storedFine] : []] }
       if (sql.startsWith('UPDATE physical_copies') || sql.startsWith('UPDATE materials')) return [{ affectedRows: 1 }]
       if (sql.includes('SELECT pc.*,t.title')) return [[]]
@@ -65,6 +67,41 @@ function returnFake(options: Options = {}) {
 
 const bodyOf = (state: { notices: unknown[][] }) => String(state.notices[0][2])
 
+test('take-home preview uses the server clock and returns the estimated breakdown without writes', async () => {
+  const { state, database } = returnFake({ dueAt: '2026-11-19 14:00:00' })
+  const desk = createDeskCirculationService(database, () => CLOCK)
+  const preview = await desk.returnPreview(librarian, { barcode: 'BOOK-20', returnedAt: '2099-12-31' })
+  assert.equal(preview.isOverdue, true)
+  assert.equal(preview.proposedReturnAt, CLOCK.toISOString())
+  assert.equal(preview.finePreview?.finalAmount, 4)
+  assert.equal(preview.finePreview?.mode, 'estimated')
+  assert.match(preview.fineReviewToken ?? '', /^[a-f0-9]{64}$/)
+  assert.equal(state.fineWrites, 0)
+  assert.equal(state.loanUpdates.length, 0)
+  assert.equal(state.receipts.length, 0)
+  assert.ok(state.allSql.every((sql) => !/^(INSERT|UPDATE|DELETE)\b/i.test(sql) && !sql.includes('FOR UPDATE')))
+  await assert.rejects(desk.returnPreview({ accountId: 2, role: 'Student' }, { barcode: 'BOOK-20' }), { code: 'DESK_FORBIDDEN' })
+})
+
+test('confirmation recalculates the charge and rejects a changed preview before returning the loan', async () => {
+  const { state, database } = returnFake({ dueAt: '2026-11-19 14:00:00' })
+  let now = CLOCK
+  const desk = createDeskCirculationService(database, () => now)
+  const preview = await desk.returnPreview(librarian, { barcode: 'BOOK-20' })
+  now = new Date('2026-11-19T08:10:00Z')
+  await assert.rejects(desk.returnCopy(librarian, deskBody({ fineReviewToken: preview.fineReviewToken })), { code: 'DESK_RETURN_FINE_CHANGED' })
+  assert.equal(state.loanUpdates.length, 0)
+  assert.equal(state.fineWrites, 0)
+  assert.equal(state.receipts.length, 0)
+  const refreshed = await desk.returnPreview(librarian, { barcode: 'BOOK-20' })
+  const result = await desk.returnCopy(librarian, deskBody({ fineReviewToken: refreshed.fineReviewToken }))
+  assert.equal(result.fineBreakdown?.mode, 'finalized')
+  assert.equal(result.fineBreakdown?.evaluatedAt, now.toISOString())
+  assert.equal(result.fineBreakdown?.finalAmount, 6)
+  assert.equal(state.loanUpdates.length, 1)
+  assert.deepEqual(JSON.parse(String(state.loanUpdates[0][1])), result.fineBreakdown)
+})
+
 test('an on-time return writes one Book returned notice for the borrower before commit', async () => {
   const { state, database } = returnFake()
   await createCirculationService(database, () => CLOCK).returnBook(1, 8)
@@ -79,7 +116,7 @@ test('a faculty borrower gets a faculty link', async () => {
   assert.equal(state.notices[0][6], '/faculty/borrowing')
 })
 
-test('a return at the due time has no fine text and runs no fine SQL', async () => {
+test('a return at the due time has no fine text and creates no fine', async () => {
   const { state, database } = returnFake({ dueAt: '2026-11-19 15:10:00' })
   await createCirculationService(database, () => CLOCK).returnBook(1, 8)
   assert.equal(bodyOf(state), RETURNED); assert.equal(state.fineReads, 0); assert.equal(state.fineWrites, 0)

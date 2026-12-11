@@ -1,5 +1,9 @@
 # Database Schema Context
 
+## Finalized return fine breakdown — 2026-12-11
+
+Additive Postgres migration `098_return_fine_breakdown.sql` adds nullable JSONB `borrow_transactions.return_fine_breakdown`. New returns store the final calculation and the recorded return timestamp in the same transaction as the loan, fine, inventory, and audit updates. The snapshot records the due and return instants, the fine policy version and rates, the per-date charge, the cap, and the final amount. Old records have no snapshot. Reading their history leaves the original financial amounts and payment history intact. Migration `098` is pending release and approval.
+
 ## Shared violation warning rules — 2026-11-25
 
 Additive Postgres migration `087_shared_violation_warning_rules.sql` (written on `feat/shared-violation-warning-rules`, pending live apply; next unused **088**) adds `warnings_before_fine` and `level_warnings` (`jsonb`) to `violation_settings` and `allowed_levels` (`text[]`) to `violation_categories`. Violation progression counts non-voided `conduct_incidents` (plus legacy `conduct_students.prior_warnings`) across all categories for a person, using the library-wide default or per-level override (`Grade 11`, `Grade 12`, `1st Year`, `2nd Year`, `3rd Year`, `4th Year`). Historical incidents and issued fines remain unchanged. See [plan](plans/2026-11-25-shared-violation-warning-rules.md).

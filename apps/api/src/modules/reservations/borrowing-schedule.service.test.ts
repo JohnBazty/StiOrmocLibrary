@@ -51,21 +51,43 @@ async function fixture(role='Student') {
  const pool={execute,query:execute,getConnection:async()=>q} as unknown as Pool
  return {pg,state,service:createBorrowingScheduleService(pool,()=>state.now)}
 }
-test('schedule dates run to the end of the current semester and nothing later is accepted',async()=>{
- const {pg,service}=await fixture()
+test('schedule dates expose the Manila window and respect the end of the current semester',async()=>{
+ const {pg,state,service}=await fixture()
  try {
-  const {dates,semesterEnd}=await service.dates()
-  assert.equal(semesterEnd,'2026-12-19')
-  assert.equal(dates.at(-1),'2026-12-19')
-  assert.ok(dates.includes('2026-12-01'))
+  assert.deepEqual(await service.dates(), {
+   available: true, dates: ['2026-11-19', '2026-11-20', '2026-11-21', '2026-11-23', '2026-11-24', '2026-11-25'],
+   semesterEnd: '2026-12-19', windowDays: 7, windowStart: '2026-11-19', windowEnd: '2026-11-25', includesToday: true,
+  })
+  state.now = new Date('2026-12-10T02:00:00Z')
   await pg.exec("UPDATE academic_terms SET ends_on='2026-12-31'; INSERT INTO enrollment_semesters VALUES(5,'2026-2027','First semester','2026-12-12','2026-08-01',NULL)")
   assert.equal((await service.dates()).semesterEnd,'2026-12-12')
+  assert.equal((await service.dates()).dates.at(-1),'2026-12-12')
   await assert.rejects(service.create(7,{titleId:2,pickupDate:'2026-12-15',clientRequestId:'schedule-request-late1'}),{code:'SCHEDULE_DATE_INVALID'})
   await pg.exec("DELETE FROM enrollment_semesters; UPDATE academic_terms SET is_active=0")
   assert.deepEqual((await service.dates()).dates,[])
  } finally { await pg.close() }
 })
 const body=(titleId=2,key='schedule-request-0001')=>({titleId,pickupDate:'2026-11-24',clientRequestId:key})
+test('submit rechecks dates against Manila time, closures and pickup closing without invalidating saved requests', async () => {
+ const {pg,state,service}=await fixture()
+ try {
+  const today = {...body(), pickupDate: '2026-11-19'}
+  const lastDay = {...body(3,'schedule-request-0002'), pickupDate: '2026-11-25'}
+  await assert.rejects(service.create(7,{...today,pickupDate:'2026-11-18'}),{code:'SCHEDULE_OUTSIDE_WINDOW'})
+  await assert.rejects(service.create(7,{...today,pickupDate:'2026-11-26'}),{code:'SCHEDULE_OUTSIDE_WINDOW'})
+  assert.ok((await service.dates()).dates.includes(lastDay.pickupDate))
+  await pg.exec("INSERT INTO library_closed_days VALUES('2026-11-25')")
+  await assert.rejects(service.create(7,lastDay),{code:'SCHEDULE_PICKUP_CLOSED'})
+  await pg.exec("DELETE FROM library_closed_days WHERE closed_date='2026-11-25'")
+  const saved = await service.create(7,today)
+  state.now = new Date('2026-11-19T09:00:00Z')
+  await assert.rejects(service.create(7,{...lastDay,pickupDate:today.pickupDate}),{code:'SCHEDULE_PICKUP_CLOSED'})
+  state.now = new Date('2026-11-19T16:00:00Z')
+  assert.equal((await service.create(7,today)).scheduleId,saved.scheduleId)
+  await service.cancel(7,saved.scheduleId)
+  assert.equal((await service.create(7,lastDay)).pickupDate,lastDay.pickupDate)
+ } finally {await pg.close()}
+})
 for(const role of ['Student','Faculty'])test(role+' can schedule with an active loan; two pending schedules, idempotency and ownership are enforced',async()=>{
  const {pg,service}=await fixture(role)
  try {
@@ -129,7 +151,8 @@ test('missed dates become unfulfilled without entering the ordinary waitlist',as
 test('malformed dates, duplicate titles, conflicting keys, same-title loans and staff scheduling are rejected',async()=>{
  const {pg,service}=await fixture()
  try {
-  for(const pickupDate of ['2026-11-19','2026-11-22','2026-12-21','2026-02-30','invalid'])await assert.rejects(service.create(7,{...body(),pickupDate}),{code:'SCHEDULE_DATE_INVALID'})
+  for(const pickupDate of ['2026-02-30','invalid'])await assert.rejects(service.create(7,{...body(),pickupDate}),{code:'SCHEDULE_DATE_INVALID'})
+  await assert.rejects(service.create(7,{...body(),pickupDate:'2026-11-22'}),{code:'SCHEDULE_PICKUP_CLOSED'})
   await service.create(7,body())
   await assert.rejects(service.create(7,body(2,'schedule-request-0002')),{code:'SCHEDULE_ALREADY_EXISTS'})
   await assert.rejects(service.create(7,{...body(),pickupDate:'2026-11-25'}),{code:'REQUEST_KEY_REUSED'})

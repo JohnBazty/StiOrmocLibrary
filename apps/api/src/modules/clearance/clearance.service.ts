@@ -157,6 +157,7 @@ export function createClearanceService(database: Pool = db, options: { previewCr
       () => executor.execute<RowDataPacket[]>(
         `SELECT calculated.* FROM (
            SELECT f.fine_id,f.transaction_id,f.calculation_basis,f.overdue_units,f.rate_applied,f.applied_date,f.notes,
+                  to_jsonb(bt)->'return_fine_breakdown' AS return_fine_breakdown,
                   COALESCE(t.title,m.title,fi.category,'Library fine') AS title,
                   GREATEST(f.fine_amount-COALESCE(fp.paid,0)-COALESCE(fa.adjusted,0),0) AS fine_amount
              FROM fines f
@@ -260,7 +261,7 @@ export function createClearanceService(database: Pool = db, options: { previewCr
       status, computedStatus, reason, checkedAt: new Date(),
       summary: { activeLoans, unpaidOverdueFines: unpaidFines, unpaidReplacementCharges: unpaidReplacement, totalOutstanding: unpaidFines + unpaidReplacement, blockCount: activeLoans + fineRows.length + lostRows.filter((row) => row.report_status === 'Confirmed' && CHARGED_RESOLUTIONS.includes(String(row.charge_resolution)) && row.payment_status === 'Unpaid').length },
       loans: loanRows.map((row) => ({ transactionId: Number(row.transaction_id), title: String(row.title), accessionNumber: row.accession_number, status: String(row.transaction_status), borrowedAt: row.borrowed_at, dueAt: row.due_at, overdueHours: Number(row.overdue_hours ?? 0), currentFine: Number(row.current_fine ?? 0) })),
-      fines: fineRows.map((row) => ({ fineId: Number(row.fine_id), transactionId: row.transaction_id ? Number(row.transaction_id) : null, title: String(row.title), amount: Number(row.fine_amount), basis: String(row.calculation_basis), overdueUnits: Number(row.overdue_units), rate: Number(row.rate_applied), appliedAt: row.applied_date, notes: row.notes })),
+      fines: fineRows.map((row) => ({ fineId: Number(row.fine_id), transactionId: row.transaction_id ? Number(row.transaction_id) : null, title: String(row.title), amount: Number(row.fine_amount), basis: String(row.calculation_basis), overdueUnits: Number(row.overdue_units), rate: Number(row.rate_applied), appliedAt: row.applied_date, notes: row.notes, fineBreakdown: row.return_fine_breakdown ?? null })),
       lostBooks: lostRows.map((row) => {
         const deadlineDays = lostSettings?.replacementDeadlineDays ?? null
         const awaitingCopy = row.report_status === 'Confirmed' && row.charge_resolution === 'Awaiting Replacement'

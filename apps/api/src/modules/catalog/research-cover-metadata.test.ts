@@ -5,7 +5,7 @@ import { db } from '../../config/db.js'
 import { toPgPlaceholders } from '../../config/sql.js'
 import { publicCatalog, publicDetail } from './catalog-enhancements.service.ts'
 
-test('public research entries receive full research metadata and search matches in unified catalog and details',async()=>{
+test('public catalog shows research metadata and maintained book copy conditions in details',async()=>{
  const pg=new PGlite()
  try{
   await pg.exec(`
@@ -18,7 +18,12 @@ test('public research entries receive full research metadata and search matches 
    CREATE TABLE catalog_programs(program_id BIGINT,name TEXT,code TEXT);
    CREATE TABLE catalog_title_courses(title_id BIGINT,course_id BIGINT);
    CREATE TABLE catalog_courses(course_id BIGINT,name TEXT,program_id BIGINT,code TEXT);
-   CREATE TABLE physical_copies(physical_copy_id BIGINT,title_id BIGINT,material_id BIGINT,lifecycle_status TEXT,availability_status TEXT,condition_status TEXT,accession_number TEXT,barcode TEXT,shelf_location TEXT,shelf_column INT DEFAULT 1,shelf_row INT DEFAULT 1,row_version INT DEFAULT 1);
+   CREATE TABLE physical_copies(physical_copy_id BIGINT,title_id BIGINT,material_id BIGINT,lifecycle_status TEXT,availability_status TEXT,condition_status TEXT,accession_number TEXT,barcode TEXT,shelf_location TEXT,shelf_column INT DEFAULT 1,shelf_row INT DEFAULT 1,row_version INT DEFAULT 1,condition_detail_id BIGINT,dewey_classification_id BIGINT);
+   CREATE TABLE copy_conditions (condition_id BIGINT, name TEXT);
+   CREATE TABLE dewey_classifications (classification_id BIGINT, code TEXT, description TEXT);
+   CREATE TABLE borrow_transactions (physical_copy_id BIGINT, material_id BIGINT, transaction_status TEXT);
+   CREATE TABLE in_library_uses (physical_copy_id BIGINT, ended_at TIMESTAMPTZ);
+   CREATE TABLE reservations (assigned_physical_copy_id BIGINT, reservation_status TEXT);
    CREATE TABLE materials(material_id BIGINT,availability_status TEXT);
    CREATE TABLE research_academic_groups(research_group_id BIGINT,department TEXT,program TEXT,year_level INT);
    CREATE TABLE research_records(research_record_id BIGINT,title_id BIGINT,research_group_id BIGINT,research_code TEXT,adviser_name TEXT,department_or_program TEXT,abstract_text TEXT,keywords_text TEXT,viewing_status TEXT);
@@ -34,6 +39,9 @@ test('public research entries receive full research metadata and search matches 
     (3,3,NULL,'R-2024','Dr. Old','BSIT','Archived abstract',NULL,'Archived');
    INSERT INTO research_inventory(research_inventory_id,title_id,accession_number,barcode,shelf_location,condition_state,availability_status,lifecycle_status)
     VALUES(100,1,'TH-001','BC-TH-001','Reference Section','Good','available','Active');
+   INSERT INTO copy_conditions VALUES (1, 'Light wear');
+   INSERT INTO physical_copies (physical_copy_id,title_id,material_id,lifecycle_status,availability_status,condition_status,accession_number,barcode,shelf_location,condition_detail_id)
+    VALUES (101,2,11,'Active','Available','Fair','Book-001','BC-Book-001','Book Shelf',1);
   `)
   mock.method(db,'execute',(async(sql:string,values:unknown[]=[])=>{
    const result=await pg.query(toPgPlaceholders(sql),values)
@@ -66,5 +74,10 @@ test('public research entries receive full research metadata and search matches 
   assert.equal(books.items[0].kind,'Book')
   assert.equal(books.items[0].department,null)
   assert.equal(books.items[0].adviser,null)
+  const bookDetail=await publicDetail(2)
+  assert.equal(Number(bookDetail.copies[0].id),101)
+  assert.equal(bookDetail.copies[0].condition,'Fair')
+  assert.equal(bookDetail.copies[0].conditionLabel,'Light wear')
+  assert.equal(bookDetail.copies[0].canBorrow,true)
  }finally{mock.restoreAll();await pg.close()}
 })

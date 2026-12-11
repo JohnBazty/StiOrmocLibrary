@@ -27,7 +27,7 @@ test('allocation and release never touch a copy held by another request', async 
   const q = await database.getConnection()
   assert.deepEqual(await allocateWaitingRequests(q, 9, at('2026-11-16T10:00')), [601])
   assert.match(candidateSql, /FOR UPDATE OF pc/)
-  assert.match(candidateSql, /NOT EXISTS\(SELECT 1 FROM reservations r WHERE r\.assigned_physical_copy_id=pc\.physical_copy_id AND r\.reservation_status IN/)
+  assert.match(candidateSql, /NOT EXISTS\s*\(\s*SELECT 1 FROM reservations r WHERE r\.assigned_physical_copy_id\s*=\s*pc\.physical_copy_id\s+AND r\.reservation_status IN/)
   const assign = calls.find((c) => c.sql.includes("reservation_status='approved'"))!
   assert.equal(assign.params[1], 32)
   await releaseLostCopyHolds(q, 32, 1, at('2026-11-16T10:00'), 'unusable')

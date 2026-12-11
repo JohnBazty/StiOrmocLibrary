@@ -3,9 +3,10 @@ import test from 'node:test'
 import type { Pool } from '../../config/db.js'
 import { escalateOverdueTransactions, overdueCharge } from './circulation-overdue.service.ts'
 
-test('overdue fee uses PHP 2 per hour on cutoff day and PHP 10 per day afterward', () => {
-  assert.deepEqual(overdueCharge(new Date(2026, 7, 24, 8, 59), new Date(2026, 7, 24, 10, 1)), { amount: 4, units: 2, rate: 2, basis: 'Hourly' })
-  assert.deepEqual(overdueCharge(new Date(2026, 7, 24, 8, 59), new Date(2026, 7, 25, 9, 0)), { amount: 10, units: 1, rate: 10, basis: 'Daily' })
+test('overdue fee adds opening-hour charges on both dates to the daily charge', () => {
+  const due = new Date('2026-08-24T08:59:00+08:00')
+  assert.deepEqual(overdueCharge(due, new Date('2026-08-24T10:01:00+08:00')), { amount: 4, units: 2, rate: 2, basis: 'Hourly' })
+  assert.deepEqual(overdueCharge(due, new Date('2026-08-25T09:00:00+08:00')), { amount: 30, units: 1, rate: 10, basis: 'Daily' })
 })
 
 test('overdue escalation atomically updates loan, fine, notification, and clearance', async () => {
@@ -81,12 +82,12 @@ test('each overdue loan keeps the fine rule in force on its due date', async () 
     async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
     async execute(sql: string, values: unknown[] = []) {
       if (sql.includes('FROM borrow_transactions bt') && sql.includes('FOR UPDATE')) return [[
-        { transaction_id: 1, user_id: 4, due_at: new Date(2026, 7, 24, 8, 59), due_at_key: 'a', title: 'Before the change' },
-        { transaction_id: 2, user_id: 4, due_at: new Date(2026, 7, 25, 8, 59), due_at_key: 'b', title: 'After the change' },
+        { transaction_id: 1, user_id: 4, due_at: new Date('2026-08-24T08:59:00+08:00'), due_at_key: 'a', title: 'Before the change' },
+        { transaction_id: 2, user_id: 4, due_at: new Date('2026-08-25T08:59:00+08:00'), due_at_key: 'b', title: 'After the change' },
       ]]
       if (sql.includes('FROM fine_policy_versions')) return [[
-        { hourly_rate: 5, daily_rate: 20, maximum_penalty: 500, effective_from: new Date(2026, 7, 24, 12, 0) },
-        { hourly_rate: 2, daily_rate: 10, maximum_penalty: 500, effective_from: new Date(2026, 0, 1) },
+        { hourly_rate: 5, daily_rate: 20, maximum_penalty: 500, effective_from: new Date('2026-08-24T12:00:00+08:00') },
+        { hourly_rate: 2, daily_rate: 10, maximum_penalty: 500, effective_from: new Date('2026-01-01T00:00:00+08:00') },
       ]]
       if (sql.includes('FROM library_operating_schedule')) return [[1, 2, 3, 4, 5, 6].map((day_of_week) => ({ day_of_week, is_open: 1 }))]
       if (sql.includes('FROM library_closed_days')) return [[]]
@@ -94,8 +95,8 @@ test('each overdue loan keeps the fine rule in force on its due date', async () 
       return [{ affectedRows: 0 }]
     },
   }
-  await escalateOverdueTransactions({ getConnection: async () => connection } as unknown as Pool, new Date(2026, 7, 26, 10, 0))
-  assert.deepEqual(fines.map((values) => [values[0], values[2], values[5]]), [[1, 20, 10], [2, 20, 20]], 'loan 1: 2 days at the old PHP 10; loan 2: 1 day at the new PHP 20')
+  await escalateOverdueTransactions({ getConnection: async () => connection } as unknown as Pool, new Date('2026-08-26T10:00:00+08:00'))
+  assert.deepEqual(fines.map((values) => [values[0], values[2], values[5]]), [[1, 60, 10], [2, 75, 20]])
 })
 
 test('a faculty loan still turns Overdue but never gets an overdue fine', async () => {
