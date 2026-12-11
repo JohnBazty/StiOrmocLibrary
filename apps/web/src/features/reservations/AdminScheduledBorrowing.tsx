@@ -10,6 +10,7 @@ const when = (date: string) =>
 export function AdminScheduledBorrowing({ refreshKey }: { refreshKey: number }) {
   const [filters, setFilters] = useState(initial)
   const [page, setPage] = useState(1)
+  const [retryCount, setRetryCount] = useState(0)
   const [data, setData] = useState<ScheduleQueue>({ available: true, items: [], pagination: { page: 1, limit: 25, total: 0, pages: 0 } })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -45,7 +46,7 @@ export function AdminScheduledBorrowing({ refreshKey }: { refreshKey: number }) 
       clearTimeout(first)
       clearInterval(timer)
     }
-  }, [filters, page, refreshKey, invalidDateRange])
+  }, [filters, page, refreshKey, retryCount, invalidDateRange])
 
   function filter(value: Partial<ScheduleQueueFilters>) {
     setFilters(previous => ({ ...previous, ...value }))
@@ -179,6 +180,17 @@ export function AdminScheduledBorrowing({ refreshKey }: { refreshKey: number }) 
               </tbody>
             </table>
           </ResponsiveTable>
+        </SectionCard>
+      ) : !loading && error ? (
+        <SectionCard className="p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-[var(--sl-text-secondary)]">
+              Scheduled pickup requests could not be loaded. Please try again.
+            </p>
+            <Button variant="secondary" size="sm" onClick={() => setRetryCount(c => c + 1)}>
+              Retry
+            </Button>
+          </div>
         </SectionCard>
       ) : !loading ? (
         <SectionCard>

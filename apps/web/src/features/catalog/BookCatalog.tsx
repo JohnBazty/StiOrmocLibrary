@@ -143,8 +143,8 @@ export function BookCatalog() {
       ...(chosenCopy
         ? {
             selectedCopyId: chosenCopy.copyId,
-            selectedAccessionNumber: chosenCopy.accessionNumber,
-            selectedBarcode: chosenCopy.barcode,
+            selectedCondition: chosenCopy.condition,
+            selectedShelf: chosenCopy.shelf,
           }
         : {}),
     })

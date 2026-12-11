@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useConfirmSave } from '../../components/ConfirmSaveDialog'
 import { Button, FormField, NoticeBanner } from '../../components/ui'
-import { CalendarDateButton, calendarDayLabel } from '../../components/CalendarDateButton'
+import { CalendarDateButton } from '../../components/CalendarDateButton'
 import { borrowingScheduleApi, pickupDateLabel, type BorrowingSchedule } from './borrowing-schedule-api'
+import { resolveAllowedScheduleDates } from './reservation-window'
 
 const MAX_PENDING_SCHEDULES = 2
 
@@ -18,7 +19,7 @@ export function ScheduleBorrowingForm({
   onClose: () => void
 }) {
   const [dates, setDates] = useState<string[]>([])
-  const [semesterEnd, setSemesterEnd] = useState<string | null>(null)
+  const [windowGuidance, setWindowGuidance] = useState('')
   const [pendingSchedules, setPendingSchedules] = useState<BorrowingSchedule[]>([])
   const [date, setDate] = useState('')
   const [loading, setLoading] = useState(true)
@@ -43,8 +44,10 @@ export function ScheduleBorrowingForm({
             : Promise.resolve([] as BorrowingSchedule[]),
         ])
         if (mounted) {
-          setDates(result.dates)
-          setSemesterEnd(result.semesterEnd ?? null)
+          const resolved = resolveAllowedScheduleDates(result)
+          setDates(resolved.allowedDates)
+          setWindowGuidance(resolved.guidance)
+          setDate(current => (current && !resolved.allowedDates.includes(current) ? '' : current))
           setPendingSchedules(mine.filter(row => row.status === 'scheduled'))
           setError(result.available ? '' : 'Scheduled borrowing is not available yet.')
         }
@@ -65,6 +68,10 @@ export function ScheduleBorrowingForm({
 
   async function save() {
     if (submitting.current) return
+    if (!date || !dates.includes(date)) {
+      setError('Choose an open date within the 7-day reservation window.')
+      return
+    }
     submitting.current = true
     setBusy(true)
     setError('')
@@ -95,7 +102,7 @@ export function ScheduleBorrowingForm({
         We’ll try to prepare a copy for this date. Wait for a ready-for-pickup notice before visiting the counter.
       </p>
       <p className="mt-1 text-xs text-[var(--sl-text-muted)]">
-        Choose within the next seven open days. Up to {MAX_PENDING_SCHEDULES} pending schedules are allowed (separate from your borrowing limit). Existing reservations keep priority.
+        Choose an open date within the next 7 calendar days (including today). Up to {MAX_PENDING_SCHEDULES} pending schedules are allowed (separate from your borrowing limit). Existing reservations keep priority.
       </p>
 
       {error ? (
@@ -152,12 +159,16 @@ export function ScheduleBorrowingForm({
           onSubmit={e => {
             e.preventDefault()
             if (date && dates.includes(date) && !busy) {
-              ask(`Schedule ${title} for ${pickupDateLabel(date)}. Availability is not guaranteed.`, () => {
-                void save()
-              }, {
-                title: 'Confirm scheduled pickup?',
-                confirmLabel: 'Save schedule',
-              })
+              ask(
+                `Schedule ${title} for ${pickupDateLabel(date)}. Availability is not guaranteed.`,
+                () => {
+                  void save()
+                },
+                {
+                  title: 'Confirm scheduled pickup?',
+                  confirmLabel: 'Save schedule',
+                },
+              )
             }
           }}
         >
@@ -170,10 +181,8 @@ export function ScheduleBorrowingForm({
               onChange={setDate}
               disabled={busy}
             />
-            {semesterEnd ? (
-              <p className="mt-1 text-xs text-[var(--sl-text-secondary)]">
-                Open library days through {calendarDayLabel(semesterEnd).replace(/^\w+, /, '')}, the end of this semester.
-              </p>
+            {windowGuidance ? (
+              <p className="mt-1 text-xs text-[var(--sl-text-secondary)]">{windowGuidance}</p>
             ) : null}
           </FormField>
           <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -187,7 +196,7 @@ export function ScheduleBorrowingForm({
         </form>
       ) : (
         <NoticeBanner tone="info" className="mb-0 mt-3">
-          No open pickup dates are available this semester.
+          No open pickup dates are available within the next 7 calendar days.
         </NoticeBanner>
       )}
 

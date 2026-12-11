@@ -7,6 +7,8 @@ const CHANGE_EVENT = 'smartlib:book-cart-change'
 
 export type BookCartItem = Pick<BookCatalogItem, 'titleId' | 'title' | 'author' | 'isbn' | 'shelfLocation' | 'callNumber' | 'previewBarcode' | 'coverImagePath'> & {
   selectedCopyId?: number | null
+  selectedCondition?: string | null
+  selectedShelf?: string | null
   selectedAccessionNumber?: string | null
   selectedBarcode?: string | null
 }

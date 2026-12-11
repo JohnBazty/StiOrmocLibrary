@@ -163,9 +163,9 @@ export function BookCartDrawer({
                     {item.isbn ? (
                       <p className="mt-0.5 text-[11px] text-[var(--sl-text-muted)]">ISBN {item.isbn}</p>
                     ) : null}
-                    {item.selectedAccessionNumber ? (
+                    {item.selectedCondition ? (
                       <p className="mt-1 inline-flex items-center rounded-full bg-[#0b5ea2]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0b5ea2] dark:bg-sky-500/15 dark:text-sky-300">
-                        Copy: {item.selectedAccessionNumber}
+                        Condition: {item.selectedCondition}
                       </p>
                     ) : null}
                   </div>

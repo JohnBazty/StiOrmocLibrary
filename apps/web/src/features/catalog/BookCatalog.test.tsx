@@ -6,6 +6,7 @@ import { LegacyCatalogRedirect } from './LegacyCatalogRedirect'
 import { clearBookCartForTests, readBookCart } from './book-cart-store'
 import { fetchBookCatalog, fetchBookOverview, reserveBookTitle } from './book-catalog-api'
 import { fetchCartState } from './book-cart-api'
+import { addManilaCalendarDays, manilaToday } from '../reservations/reservation-window'
 import { enhancedCatalog } from './enhanced-catalog-api'
 
 vi.mock('../auth/auth-storage', () => ({ getCurrentClaims: () => ({ userId: 99, role: 'Student', schoolId: 'TEST-99' }), getCurrentIdentity: () => ({ userId: 99, role: 'Student', schoolId: 'TEST-99' }) }))
@@ -13,7 +14,7 @@ vi.mock('./book-catalog-api', () => ({ fetchBookCatalog: vi.fn(), fetchBookOverv
 vi.mock('./book-cart-api', () => ({ fetchCartState: vi.fn() }))
 vi.mock('./enhanced-catalog-api', () => ({ enhancedCatalog: { options: vi.fn(), search: vi.fn(), detail: vi.fn() } }))
 vi.mock('./CatalogDetailsPanel', () => ({ catalogInput: 'field', CatalogDetailsPanel: () => <p>Digital files and catalog metadata</p> }))
-vi.mock('../reservations/borrowing-schedule-api', () => ({ borrowingScheduleApi: { dates: async () => ({ available: true, dates: ['2026-11-24'] }) }, pickupDateLabel: (date: string) => date }))
+vi.mock('../reservations/borrowing-schedule-api', () => ({ borrowingScheduleApi: { dates: async () => ({ available: true, dates: [addManilaCalendarDays(manilaToday(), 1)] }) }, pickupDateLabel: (date: string) => date }))
 
 const record = { id: 42, title: 'Example book', kind: 'Book', author: 'Alex Writer', coverImagePath: '/cover.jpg', available: 1, copyCount: 1, copies: [], programs: [], courses: [], files: [] }
 const overview = { titleId: 42, title: 'Example book', author: 'Alex Writer', isbn: '123', publisher: 'Publisher', publicationYear: 2024, categoryName: 'Computing', shelfLocation: 'A1', callNumber: '001', currentAvailabilityStatus: 'Available', availableCopiesCount: 1, totalCopiesCount: 1, reservableMaterialId: 1, previewBarcode: 'BOOK1' }
@@ -227,12 +228,13 @@ it('does not offer scheduled borrowing for digital-only titles',async()=>{
   expect(screen.queryByRole('button',{name:'Schedule borrowing for Example book'})).toBeNull()
 })
 
-it('lets the borrower choose which available copy to borrow when multiple copies are available', async () => {
+it('lets the borrower choose an available copy by condition without exposing accession numbers', async () => {
   const multiOverview = {
     ...overview,
     availableCopiesCount: 2,
-    totalCopiesCount: 2,
+    totalCopiesCount: 3,
     copies: [
+      { copyId: 425, accessionNumber: 'STI-ACC-2026-000425', barcode: 'STIORMOC2026000425', availability: 'Borrowed', condition: 'Fair', shelf: 'SHELF 2B', deweyCode: '813.4' },
       { copyId: 426, accessionNumber: 'STI-ACC-2026-000426', barcode: 'STIORMOC2026000426', availability: 'Available', condition: 'Good', shelf: 'SHELF 2B', deweyCode: '813.4' },
       { copyId: 427, accessionNumber: 'STI-ACC-2026-000427', barcode: 'STIORMOC2026000427', availability: 'Available', condition: 'Good', shelf: 'SHELF 2B', deweyCode: '813.4' },
     ],
@@ -240,20 +242,22 @@ it('lets the borrower choose which available copy to borrow when multiple copies
   vi.mocked(fetchBookOverview).mockResolvedValue(multiOverview as never)
   setup('/student/library?titleId=42')
   const dialog = await screen.findByRole('dialog')
-  expect(await within(dialog).findByText(/Selected copy: STI-ACC-2026-000426/i)).toBeTruthy()
+  expect(await within(dialog).findByText(/Selected copy: Good \(Copy 1 of 2\)/i)).toBeTruthy()
+  expect(within(dialog).queryByText(/STI-ACC-2026-000426/)).toBeNull()
+  expect(within(dialog).queryByText(/STIORMOC2026000426/)).toBeNull()
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Borrow book' }))
   const ask = await screen.findByRole('alertdialog', { name: 'Add this book to your borrow cart?' })
   expect(within(ask).getByText(/Choose a copy to borrow \(2 available\)/i)).toBeTruthy()
-  fireEvent.click(within(ask).getByLabelText(/STI-ACC-2026-000427/i))
+  expect(within(ask).queryByText(/STI-ACC-2026-000427/)).toBeNull()
+  fireEvent.click(within(ask).getByLabelText(/Good \(Copy 2 of 2\)/i))
   fireEvent.click(within(ask).getByRole('button', { name: 'Add to cart' }))
 
   expect(readBookCart()).toEqual([
     expect.objectContaining({
       titleId: 42,
       selectedCopyId: 427,
-      selectedAccessionNumber: 'STI-ACC-2026-000427',
-      selectedBarcode: 'STIORMOC2026000427',
+      selectedCondition: 'Good (Copy 2 of 2)',
     }),
   ])
 })

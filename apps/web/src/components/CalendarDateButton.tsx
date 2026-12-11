@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const atNoon = (date: string) => new Date(`${date}T12:00:00+08:00`)
@@ -30,6 +30,12 @@ export function CalendarDateButton({ id, label, value, allowed, onChange, disabl
   const last = sorted.at(-1)?.slice(0, 7) ?? ''
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(() => (value || sorted[0] || '').slice(0, 7))
+  useEffect(() => {
+    const preferred = (value || sorted[0] || '').slice(0, 7)
+    if (!month || (first && month < first) || (last && month > last)) {
+      if (preferred) setMonth(preferred)
+    }
+  }, [value, first, last, month, sorted])
   const shown = month || first
   const none = sorted.length === 0
   const allowedSet = new Set(sorted)
@@ -77,6 +83,7 @@ export function CalendarDateButton({ id, label, value, allowed, onChange, disabl
                           type="button"
                           aria-label={calendarDayLabel(date)}
                           aria-pressed={date === value}
+                          aria-disabled={!allowedSet.has(date)}
                           disabled={!allowedSet.has(date)}
                           onClick={() => { onChange(date); setOpen(false) }}
                           className={`h-9 w-full rounded-[6px] text-sm ${date === value ? 'bg-[#0b5ea2] font-semibold text-white' : allowedSet.has(date) ? 'font-semibold text-[#0b5ea2] hover:bg-[var(--sl-brand-soft)] dark:text-sky-300' : 'text-[var(--sl-text-muted)] opacity-40'}`}

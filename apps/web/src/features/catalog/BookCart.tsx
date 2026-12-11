@@ -11,6 +11,7 @@ import { BookDetailDrawer } from './BookDetailDrawer'
 import { BookCartApiError, fetchCartState, submitBorrowRequest, type BorrowRequestReceipt } from './book-cart-api'
 import { readBookCart, useBookCart } from './book-cart-store'
 import { fetchBookOverview } from './book-catalog-api'
+import { formatBorrowerCopyLabel } from './copy-selection'
 import { TitleAlreadyActiveDialog } from './TitleAlreadyActiveDialog'
 
 export function BookCart() {
@@ -127,14 +128,32 @@ export function BookCart() {
                 : prev.filter((id) => id !== item.titleId),
             )
           }
+          const availableCopies = Array.isArray(book.copies)
+            ? book.copies.filter((copy) => copy.availability === 'Available')
+            : []
+          const matchedCopy = item.selectedCopyId
+            ? availableCopies.find((copy) => copy.copyId === item.selectedCopyId)
+            : null
+          const nextCopy = matchedCopy ?? (item.selectedCopyId ? availableCopies[0] ?? null : null)
           updateItem(item.titleId, {
             title: book.title,
             author: book.author,
             isbn: book.isbn,
-            shelfLocation: book.shelfLocation,
+            shelfLocation: nextCopy?.shelf ?? book.shelfLocation,
             callNumber: book.callNumber,
             previewBarcode: book.previewBarcode,
             coverImagePath: book.coverImagePath,
+            ...(Array.isArray(book.copies)
+              ? nextCopy
+                ? {
+                    selectedCopyId: nextCopy.copyId,
+                    selectedCondition: formatBorrowerCopyLabel(nextCopy, availableCopies).primary,
+                    selectedShelf: nextCopy.shelf,
+                  }
+                : item.selectedCopyId
+                  ? { selectedCopyId: null, selectedCondition: null, selectedShelf: null }
+                  : {}
+              : {}),
           })
         })
         .catch(() => {
@@ -352,9 +371,9 @@ export function BookCart() {
                         <MapPin size={13} aria-hidden="true" />
                         {item.shelfLocation ?? item.callNumber ?? 'Shelf pending'}
                       </span>
-                      {item.selectedAccessionNumber ? (
+                      {item.selectedCondition ? (
                         <span className="inline-flex items-center rounded-full bg-[#0b5ea2]/10 px-2 py-0.5 text-[11px] font-semibold text-[#0b5ea2] dark:bg-sky-500/15 dark:text-sky-300">
-                          Copy: {item.selectedAccessionNumber}
+                          Condition: {item.selectedCondition}
                         </span>
                       ) : null}
                     </div>
