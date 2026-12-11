@@ -160,7 +160,7 @@ Revision status (backend evidence, separate from merged frontend acceptance):
 - **7 — VERIFIED:** one idempotent Faculty normalizer, import/form normalization, activation candidate resolution, exact-ID-first login and reset-link recovery. Full legacy alphanumeric IDs are retained; existing IDs are never rewritten.
 - **8 — IMPLEMENTED — INTEGRATION PENDING:** acknowledgment infrastructure, versioned immutable receipts, protected-access enforcement and safe rollout implemented. Approved-content readiness is still **BLOCKED — POLICY DECISION**; policy remains disabled and migration unapplied.
 
-## Verification record
+## Previous milestone verification record
 
 No tests used production student identities, real activation recipients, live migrations or hosted writes.
 
@@ -217,3 +217,15 @@ No new dependencies, environment variables, configuration service or background 
 
 - 2026-12-11: Fetched frontend `547bd470` and operations `caf23f4`; `origin/main` still resolves to commit `b56651336b5f1e03837ceee49870722decae9b97`. No merge performed. Frontend handoff still lists acknowledgment persistence as missing; this contract supersedes that backend blocker. Antigravity owns authenticated screen wiring and must handle unavailable session terms metadata without assuming acceptance.
 - 2026-12-11: Final focused auth/enrollment/users suite: **152 passed, 0 failed** (both TypeScript and JavaScript tests). API typecheck/build passed. Review recovery finding fixed with observed failing-then-passing regression; both reviewers report no outstanding findings. Final full API evidence is recorded after completion below.
+
+
+## Final continuation verification and Antigravity handoff
+
+- Implementation commit: **99903b832869307210d12aca394b7f0381a5135e**, pushed to `revision/accounts-backend`. Early API publication: `99aa318`. Working tree clean after publication; no merge, deployment, live migration or real email was performed.
+- Final focused auth/enrollment/users suite: **152 passed, 0 failed**. Command from repository root: `node --test --test-concurrency=2 "apps/api/src/modules/auth/*.test.ts" "apps/api/src/modules/auth/*.test.js" "apps/api/src/modules/enrollment/*.test.ts" "apps/api/src/modules/users/*.test.ts"`.
+- Final full API tests plus coverage at that source commit: **1,321 total; 1,307 passed; 14 failed**. The exact failure-name set matches the previously reproduced base `b566513` failures; introduced failure set is empty. Full suite remains not green for those baseline reasons. Command from `apps/api`: `node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-exclude="**/*.test.*" "src/**/*.test.ts" "src/**/*.test.js"`.
+- Final coverage: overall lines **81.30%**, branches **75.76%**, functions **73.44%**. New `account-terms.ts` and `account-terms.routes.ts`: **100% line coverage**. API typecheck/build passed after the recovery fix. Web source is unchanged on this branch; previous web results above were not rerun for this backend continuation.
+- Both read-only reviews report no outstanding findings. Database SQL, immutability, role restrictions, disabled rollout, version changes, CSRF, receipt retries, caller-identity tampering and recovery exceptions were exercised using synthetic isolated data. Live PostgreSQL lock scheduling and merged frontend behavior have not been tested.
+- **Antigravity:** persistence/enforcement infrastructure is available now; only approved-content readiness remains blocked. Read the early contract and configuration runbook above. Sign in before `/auth/terms/accept`; honor `mustAcceptTerms:true`, handle `null` plus `{unavailable:true}` as unknown, and never treat unknown as acceptance. Preserve all normal recovery routes. Keep the gate disabled until matching frontend and approved content are verified.
+- Migration **097 remains unapplied and disabled by default**, operations **098** unchanged. Enabling production enforcement requires separately approved official content/version and rollout authorization. No institutional terms were invented.
+- Wiki handoff saved as `save-20261211-terms-infrastructure-handoff` through the reviewed WSL transaction; project/hot/log refreshed, index included unchanged. Repository contract remains authoritative for exact test totals and API details.
