@@ -25,3 +25,24 @@ test('enabled payments require cancellation migration before the API is ready',a
     assert.ok(result.missingColumns.includes('online_payment_attempts.cancel_requested_at'))
     assert.ok(result.missingTables.includes('online_payment_settlements'))
 })
+
+const withPhonePushFlag = async (value: string | undefined, run: () => Promise<void>) => {
+  const saved = process.env.MOBILE_PUSH_ENABLED
+  if (value === undefined) delete process.env.MOBILE_PUSH_ENABLED; else process.env.MOBILE_PUSH_ENABLED = value
+  try { await run() } finally { if (saved === undefined) delete process.env.MOBILE_PUSH_ENABLED; else process.env.MOBILE_PUSH_ENABLED = saved }
+}
+
+test('phone push tables are not required while MOBILE_PUSH_ENABLED is off, so a code-first deploy stays healthy (D-25)', () => withPhonePushFlag(undefined, async () => {
+  const result = await checkSchemaReadiness({ execute: async () => [[]] } as never)
+  assert.ok(!result.missingTables.includes('phone_push_devices'))
+  assert.ok(!result.missingTables.includes('phone_push_deliveries'))
+}))
+
+test('phone push tables and key columns are required once MOBILE_PUSH_ENABLED is true', () => withPhonePushFlag('true', async () => {
+  const none = await checkSchemaReadiness({ execute: async () => [[]] } as never)
+  assert.ok(none.missingTables.includes('phone_push_devices'))
+  assert.ok(none.missingTables.includes('phone_push_deliveries'))
+  const partial = await checkSchemaReadiness({ execute: async () => [[{ TABLE_NAME: 'phone_push_devices', COLUMN_NAME: 'device_id' }, { TABLE_NAME: 'phone_push_deliveries', COLUMN_NAME: 'delivery_id' }]] } as never)
+  assert.ok(partial.missingColumns.includes('phone_push_devices.fcm_id'))
+  assert.ok(partial.missingColumns.includes('phone_push_deliveries.next_attempt_at'))
+}))
