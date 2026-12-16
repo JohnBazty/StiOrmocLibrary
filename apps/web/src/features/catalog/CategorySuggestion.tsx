@@ -45,7 +45,7 @@ export function CategorySuggestion({ subjects, categories, categoryId, onSelect 
     try {
       const saved = await categoryApi.create(payload)
       setCreating(null)
-      onSelect({ categoryId: saved.categoryId, categoryName: saved.categoryName, shelfLocation: saved.shelfLocation, shelfColumn: saved.shelfColumn, shelfRow: saved.shelfRow }, true)
+      onSelect({ categoryId: saved.categoryId, categoryName: saved.categoryName, shelfLocation: saved.shelfLocation, shelfColumn: saved.shelfColumn, shelfRow: saved.shelfRow, shelfCompartments: saved.shelfCompartments }, true)
       setNote(`Category ${saved.categoryName} created and selected.`)
     } catch (reason) {
       const apiError = reason as CategoryApiError

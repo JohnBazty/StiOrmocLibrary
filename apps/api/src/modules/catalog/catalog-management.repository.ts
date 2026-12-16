@@ -2,19 +2,25 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from '../..
 import type { BookMetadataInput, ThesisMetadataInput } from './catalog.validation.ts'
 import { forUpdate } from '../../config/sql-dialect.js'
 import { buildBookSearchText, buildThesisSearchText, insertAuthors } from './catalog.repository.ts'
+import { parseStoredCompartments } from './categories/category.validation.ts'
 
 export async function listCategories(database: Pool) {
   const [rows] = await database.execute<RowDataPacket[]>(
-    'SELECT category_id, category_name, shelf_location, shelf_column, shelf_row, record_kind FROM categories ORDER BY category_name ASC',
+    'SELECT category_id, category_name, shelf_location, shelf_column, shelf_row, shelf_compartments, record_kind FROM categories ORDER BY category_name ASC',
   )
-  return rows.map((row) => ({
-    categoryId: row.category_id,
-    categoryName: row.category_name,
-    shelfLocation: row.shelf_location,
-    shelfColumn: Number(row.shelf_column),
-    shelfRow: Number(row.shelf_row),
-    recordKind: row.record_kind ? String(row.record_kind) : null,
-  }))
+  return rows.map((row) => {
+    const shelfColumn = Number(row.shelf_column)
+    const shelfRow = Number(row.shelf_row)
+    return {
+      categoryId: row.category_id,
+      categoryName: row.category_name,
+      shelfLocation: row.shelf_location,
+      shelfColumn,
+      shelfRow,
+      shelfCompartments: parseStoredCompartments(row.shelf_compartments, shelfColumn, shelfRow),
+      recordKind: row.record_kind ? String(row.record_kind) : null,
+    }
+  })
 }
 
 export async function listPhysicalCopies(database: Pool, limit = 100) {

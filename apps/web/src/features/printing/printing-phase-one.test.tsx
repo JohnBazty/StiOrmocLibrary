@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PrintRequestForm } from './PrintRequestForm'
+import { PrintAnalysisSummary } from './PrintAnalysisSummary'
 import { PrintingServiceSetup } from './PrintingServiceSetup'
 import { PrintPriceReview } from './PrintPriceReview'
 import type { PrintRequest } from './printing-api'
@@ -32,33 +33,41 @@ it('reuses the private analysis when copies change and submits only the reviewed
  expect(body.get('request_key')).toMatch(/^[a-f0-9-]{36}$/)
  expect(saved).toHaveBeenCalledOnce()
 })
-it('takes photocopy originals without an upload and explains staff price confirmation',async()=>{
- api.quote.mockResolvedValue({...quote,analysis_id:null,needs_review:true,preview_url:null,printable_file_name:'Photocopy originals'})
+it('takes photocopy originals without an upload and submits directly without a page-review gate',async()=>{
+ api.quote.mockResolvedValue({...quote,analysis_id:null,needs_review:false,preview_url:null,printable_file_name:'Photocopy originals'})
  render(<PrintRequestForm service={service} pricing={pricing} onSubmitted={async()=>{}}/>)
  fireEvent.click(screen.getByRole('button',{name:'Photocopy'}))
  expect(screen.queryByLabelText('Print document')).toBeNull()
  fireEvent.change(screen.getByLabelText('Original pages'),{target:{value:'4'}})
  await waitFor(()=>expect(api.quote).toHaveBeenCalled())
  expect(api.quote.mock.calls.at(-1)![0].get('page_count')).toBe('4')
- expect(await screen.findByText(/Staff will verify the pages/)).toBeTruthy()
- expect(screen.getByRole('button',{name:'Submit for page review'})).toBeTruthy()
+ expect(screen.queryByText(/Staff will verify the pages/)).toBeNull()
+ expect(screen.getByRole('button',{name:'Submit print request'})).toBeTruthy()
 })
-it('image-page settings require review before saving, omit schedule controls, and leave accepted bills unchanged',async()=>{
+it('image-page settings require whole numbers of at least 1, require review before saving, and leave accepted bills unchanged',async()=>{
  const settings={version:1,imageFeeMono:0,imageFeeColor:0,scheduleEnabled:true,weekly:[{day:1,opens:'07:00',closes:'17:00'}],exceptions:[],availability:service}
- api.setup.mockResolvedValue(settings);api.saveSetup.mockResolvedValue({...settings,version:2,imageFeeMono:1.5,scheduleEnabled:false,weekly:[],exceptions:[]})
+ api.setup.mockResolvedValue(settings);api.saveSetup.mockResolvedValue({...settings,version:2,imageFeeMono:2,imageFeeColor:3,scheduleEnabled:false,weekly:[],exceptions:[]})
  render(<PrintingServiceSetup/>)
  await screen.findByRole('heading',{name:'Photocopy and online printing'})
  expect(screen.queryByRole('checkbox',{name:'Use one schedule for photocopy and online printing'})).toBeNull()
  expect(screen.queryByText('Weekly opening times')).toBeNull()
  expect(screen.queryByText('Date exceptions')).toBeNull()
+ const reviewButton=screen.getByRole('button',{name:'Review changes'}) as HTMLButtonElement
+ expect(reviewButton.disabled).toBe(true)
+ expect(screen.getByText(/Monochrome image page must be a whole number of at least 1/i)).toBeTruthy()
  fireEvent.change(screen.getByLabelText('Monochrome image page (₱)'),{target:{value:'1.50'}})
- fireEvent.click(screen.getByRole('button',{name:'Review changes'}))
+ expect(reviewButton.disabled).toBe(true)
+ fireEvent.change(screen.getByLabelText('Monochrome image page (₱)'),{target:{value:'2'}})
+ fireEvent.change(screen.getByLabelText('Colored image page (₱)'),{target:{value:'3'}})
+ expect(reviewButton.disabled).toBe(false)
+ fireEvent.click(reviewButton)
  expect(api.saveSetup).not.toHaveBeenCalled()
  expect(screen.getByText(/Existing bills stay unchanged/)).toBeTruthy()
  fireEvent.click(screen.getByRole('button',{name:'Confirm and save'}))
  await screen.findByText(/Photocopy and online printing image-page additions saved/)
  expect(api.saveSetup.mock.calls[0][0].version).toBe(1)
- expect(api.saveSetup.mock.calls[0][0].imageFeeMono).toBe(1.5)
+ expect(api.saveSetup.mock.calls[0][0].imageFeeMono).toBe(2)
+ expect(api.saveSetup.mock.calls[0][0].imageFeeColor).toBe(3)
  expect(api.saveSetup.mock.calls[0][0].scheduleEnabled).toBe(false)
 })
 it('staff must verify original pages and a review note before sending the final price',async()=>{
@@ -73,4 +82,11 @@ it('staff must verify original pages and a review note before sending the final 
  fireEvent.click(button)
  await waitFor(()=>expect(api.reviewPrice).toHaveBeenCalledOnce())
  expect(api.reviewPrice.mock.calls[0][1].color_pages).toEqual([2,3])
+})
+
+it('shows automatic peso totals in PrintAnalysisSummary without multiplication formulas',()=>{
+ render(<PrintAnalysisSummary bill={{...bill,monoPages:0,colorPages:2,baseCentavos:1000,imageCentavos:0,totalCentavos:1000,monoRate:200,colorRate:500,copies:1}} review/>)
+ expect(screen.queryByText(/×/)).toBeNull()
+ expect(screen.getAllByText('₱0.00').length).toBeGreaterThanOrEqual(2)
+ expect(screen.getAllByText('₱10.00').length).toBeGreaterThanOrEqual(2)
 })

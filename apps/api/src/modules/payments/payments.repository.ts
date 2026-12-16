@@ -53,7 +53,7 @@ export function createPaymentsRepository(query: Query) {
       if (target.kind === 'Printing') return first(`SELECT pr.calculated_cost::text AS assessed,
         (${printingPaidSql()})::text AS paid,
         '0' AS adjusted,pr.payment_status AS status,pr.job_status,false AS accruing
-        FROM print_requests pr WHERE pr.request_id=? AND pr.user_id=? AND pr.pricing_review_state='Ready' FOR UPDATE`, [target.targetId,userId])
+        FROM print_requests pr WHERE pr.request_id=? AND pr.user_id=? FOR UPDATE`, [target.targetId,userId])
       if(target.kind==='Other')return first(`SELECT c.amount_assessed::text AS assessed,(${serviceChargePaidSql()})::text AS paid,'0' AS adjusted,c.charge_status AS status,false AS accruing
         FROM library_service_charges c WHERE c.charge_id=? AND c.user_id=? AND c.charge_status='Active' FOR UPDATE`,[target.targetId,userId])
       if (target.kind === 'Fine') return first(`SELECT f.fine_amount::text AS assessed,f.payment_status AS status,

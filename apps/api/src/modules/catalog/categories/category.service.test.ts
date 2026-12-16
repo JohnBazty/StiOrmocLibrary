@@ -36,16 +36,16 @@ test('creates a unique category with prepared values', async () => {
   const result = await createCategoryService(transactional(database)).create({ categoryName: 'Programming', description: ' Software and code ', shelfLocation: 'Shelf A-1' })
   assert.equal(result.categoryId, 14)
   assert.equal(result.description, 'Software and code')
-  assert.deepEqual(calls[2].values, ['Programming', 'Software and code', 'Shelf A-1', 1, 1])
+  assert.deepEqual(calls[2].values, ['Programming', 'Software and code', 'Shelf A-1', 1, 1, '[{"column":1,"row":1}]'])
   assert.match(calls[2].sql, /INSERT INTO categories/)
 })
 
 test('editing a category saves its description on the same canonical row', async () => {
   let statement = '', values: unknown[] = []
   const connection = { async execute(sql: string, input: unknown[]) { statement = sql; values = input; return [{ affectedRows: 1 }] } } as never
-  await updateCategoryRow(connection, 14, { categoryName: 'Programming', description: 'New description', shelfLocation: 'Shelf A-1', shelfColumn: 1, shelfRow: 1 })
+  await updateCategoryRow(connection, 14, { categoryName: 'Programming', description: 'New description', shelfLocation: 'Shelf A-1', shelfColumn: 1, shelfRow: 1, shelfCompartments: [{ column: 1, row: 1 }] })
   assert.match(statement, /UPDATE categories SET category_name = \?, description = \?/)
-  assert.deepEqual(values, ['Programming', 'New description', 'Shelf A-1', 1, 1, 14])
+  assert.deepEqual(values, ['Programming', 'New description', 'Shelf A-1', 1, 1, '[{"column":1,"row":1}]', 14])
 })
 
 test('rejects a category shelf that is not managed in Category Management', async () => {
@@ -144,7 +144,7 @@ test('retained historical references prevent deletion and return a useful error'
   assert.equal(rolledBack, true)
 })
 
-test('reassigns title and legacy identifiers before deleting the old category in one transaction', async () => {
+test('reassigns title and legacy identifiers without deleting the old category', async () => {
   const state = { committed: 0, rolledBack: 0, statements: [] as string[] }
   const connection = {
     async beginTransaction() {}, async commit() { state.committed += 1 }, async rollback() { state.rolledBack += 1 }, release() {},
@@ -159,16 +159,16 @@ test('reassigns title and legacy identifiers before deleting the old category in
       if (sql.includes('UPDATE materials')) return [{ affectedRows: 2 }]
       if (sql.includes('UPDATE physical_copies')) return [{ affectedRows: 1 }]
       if (sql.includes('UPDATE research_inventory')) return [{ affectedRows: 0 }]
-      if (sql.includes('DELETE FROM categories')) return [{ affectedRows: 1 }]
       throw new Error(`Unexpected statement: ${sql}`)
     },
   }
   const result = await createCategoryService({ getConnection: async () => connection } as unknown as Pool).reassign({ oldCategoryId: 3, targetCategoryId: 9 })
   assert.equal(result.reassignedTitles, 6)
   assert.equal(result.reassignedLegacyMaterials, 2)
+  assert.equal(result.deletedOldCategory, false)
   assert.equal(state.committed, 1)
   assert.equal(state.rolledBack, 0)
-  assert.ok(state.statements.findIndex((sql) => sql.includes('UPDATE titles')) < state.statements.findIndex((sql) => sql.includes('DELETE FROM categories')))
+  assert.equal(state.statements.some((sql) => sql.includes('DELETE FROM categories')), false)
 })
 
 test('saving a category default preserves every existing copy location', async () => {

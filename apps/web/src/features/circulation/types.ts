@@ -51,7 +51,7 @@ export type CirculationMonitorData = {
     accessionNumber: string | null; barcode: string; requestedAt: string; borrowDate: string | null; dueDate: string | null
     returnDate: string | null; status: BorrowStatus
   }>
-  requests?: Array<{requestKind?:'Reservation'|'CartHandover';reservationId:number;userName:string;schoolId:string;role:string;title:string;barcode:string;accessionNumber:string|null;requestedAt:string;pickupDeadline:string|null}>
+  requests?: Array<{requestKind?:'Reservation'|'CartHandover';reservationStatus?:string;reservationId:number;userName:string;schoolId:string;role:string;title:string;barcode:string;accessionNumber:string|null;requestedAt:string;pickupDeadline:string|null}>
   pagination: { page: number; limit: number; total: number; totalPages: number }
 }
 

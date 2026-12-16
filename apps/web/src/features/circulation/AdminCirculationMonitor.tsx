@@ -1,5 +1,5 @@
 import { formatLoanDate } from './loan-time'
-import { BookOpen, CalendarPlus, Search } from 'lucide-react'
+import { BookOpen, CalendarPlus, PackageCheck, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, EmptyState, NoticeBanner, PageHeader, SectionCard, StatusBadge } from '../../components/ui'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
@@ -64,6 +64,22 @@ export function AdminCirculationMonitor() {
       window.removeEventListener('smartlib:circulation-updated', refresh)
     }
   }, [load])
+
+  async function markReady(item: NonNullable<CirculationMonitorData['requests']>[number]) {
+    if (locked) return
+    setBusyId(item.reservationId)
+    setError('')
+    setSuccess('')
+    try {
+      await reservationApi.adjustStatus(item.reservationId, 'ready_for_pickup')
+      setSuccess(`${item.title} is marked ready for pickup. You can now start checkout when ${item.userName} arrives.`)
+      await load()
+    } catch (reasonValue) {
+      setError(reasonValue instanceof Error ? reasonValue.message : 'The borrow request could not be marked ready.')
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   async function cancelCart(reason: string) {
     if (!cancelCartTarget || locked) return
@@ -405,7 +421,9 @@ export function AdminCirculationMonitor() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--sl-border)]">
-                {pickups.map(item => (
+                {pickups.map(item => {
+                  const needsMarkReady = item.requestKind === 'CartHandover' && item.reservationStatus === 'approved'
+                  return (
                   <tr key={`request-${item.reservationId}`} className="align-middle">
                     <td className="px-5 py-3">
                       <p className="font-semibold text-[var(--sl-text-header)]">{item.title}</p>
@@ -416,28 +434,54 @@ export function AdminCirculationMonitor() {
                       <p className="mt-0.5 text-xs text-[var(--sl-text-muted)]">{item.schoolId}</p>
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={item.requestKind === 'CartHandover' ? 'Awaiting handover' : 'Ready for pickup'} />
+                      <StatusBadge
+                        status={
+                          needsMarkReady
+                            ? 'Preparing'
+                            : item.requestKind === 'CartHandover'
+                              ? 'Ready for pickup'
+                              : 'Ready for pickup'
+                        }
+                      />
                     </td>
                     <td className="px-4 py-3 text-xs text-[var(--sl-text-secondary)]">
-                      <p>{item.requestKind === 'CartHandover' ? 'Cart sent to desk' : `Collect by ${formatDate(item.pickupDeadline)}`}</p>
-                      <p className="mt-0.5 text-[var(--sl-text-muted)]">No loan started yet</p>
+                      <p>
+                        {needsMarkReady
+                          ? 'Borrow request sent to desk'
+                          : item.pickupDeadline
+                            ? `Collect by ${formatDate(item.pickupDeadline)}`
+                            : 'Ready at counter'}
+                      </p>
+                      <p className="mt-0.5 text-[var(--sl-text-muted)]">
+                        {needsMarkReady ? 'Mark ready before starting checkout' : 'No loan started yet'}
+                      </p>
                     </td>
                     <td className="px-5 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-2">
-                        <Button
-                          size="sm"
-                          disabled={locked}
-                          onClick={() => {
-                            setError('')
-                            setSuccess('')
-                            setBorrowerRequest(previous => ({
-                              reservationId: item.reservationId,
-                              key: (previous?.key ?? 0) + 1,
-                            }))
-                          }}
-                        >
-                          <BookOpen size={14} aria-hidden="true" /> Start checkout
-                        </Button>
+                        {needsMarkReady ? (
+                          <Button
+                            size="sm"
+                            disabled={locked}
+                            onClick={() => void markReady(item)}
+                          >
+                            <PackageCheck size={14} aria-hidden="true" /> Mark ready
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            disabled={locked}
+                            onClick={() => {
+                              setError('')
+                              setSuccess('')
+                              setBorrowerRequest(previous => ({
+                                reservationId: item.reservationId,
+                                key: (previous?.key ?? 0) + 1,
+                              }))
+                            }}
+                          >
+                            <BookOpen size={14} aria-hidden="true" /> Start checkout
+                          </Button>
+                        )}
                         {item.requestKind === 'CartHandover' ? (
                           <Button
                             size="sm"
@@ -461,7 +505,8 @@ export function AdminCirculationMonitor() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </ResponsiveTable>

@@ -88,10 +88,10 @@ it('sends an older linked request to preparation until it is ready instead of of
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('shows available cart handovers at the desk with direct checkout and requires a cancellation reason',async()=>{
- api.monitor.mockResolvedValue({...monitor,items:[],requests:[{requestKind:'CartHandover',reservationId:45,title:'Available cart book',userName:'A Student',schoolId:'STI-4',barcode:'BOOK-45',pickupDeadline:null}]})
+it('shows ready cart handovers at the desk with direct checkout and requires a cancellation reason',async()=>{
+ api.monitor.mockResolvedValue({...monitor,items:[],requests:[{requestKind:'CartHandover',reservationStatus:'ready_for_pickup',reservationId:45,title:'Available cart book',userName:'A Student',schoolId:'STI-4',barcode:'BOOK-45',pickupDeadline:null}]})
  render(<AdminCirculationMonitor/>);await screen.findByText('Available cart book')
- expect(screen.getByText('Awaiting handover')).toBeTruthy()
+ expect(screen.getByText('Ready for pickup')).toBeTruthy()
  expect(screen.queryByRole('link',{name:'Manage reservation'})).toBeNull()
  fireEvent.click(screen.getByRole('button',{name:'Start checkout'}))
  expect(screen.getByText('Scan desk Pickup 45 loaded')).toBeTruthy()
@@ -104,6 +104,16 @@ it('shows available cart handovers at the desk with direct checkout and requires
  expect(confirmBtn.disabled).toBe(false)
  fireEvent.click(confirmBtn)
  await waitFor(()=>expect(reservations.adjustStatus).toHaveBeenCalledWith(45,'cancelled','Borrower did not show up'))
+})
+
+it('shows newly submitted cart borrow requests in Borrow & return with Mark ready before Start checkout',async()=>{
+ api.monitor.mockResolvedValue({...monitor,items:[],requests:[{requestKind:'CartHandover',reservationStatus:'approved',reservationId:46,title:'New borrow request book',userName:'A Student',schoolId:'STI-4',barcode:'BOOK-46',pickupDeadline:null}]})
+ reservations.adjustStatus.mockResolvedValue({})
+ render(<AdminCirculationMonitor/>);await screen.findByText('New borrow request book')
+ expect(screen.getByText('Preparing')).toBeTruthy()
+ expect(screen.queryByRole('button',{name:'Start checkout'})).toBeNull()
+ fireEvent.click(screen.getByRole('button',{name:'Mark ready'}))
+ await waitFor(()=>expect(reservations.adjustStatus).toHaveBeenCalledWith(46,'ready_for_pickup'))
 })
 
 it('renders open loans in a scannable table and offers Clear filters on empty search', async () => {

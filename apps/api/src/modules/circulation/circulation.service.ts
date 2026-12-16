@@ -503,8 +503,8 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
         database.execute<RowDataPacket[]>(
             `SELECT ${`COUNT(*) FILTER (WHERE transaction_status='Pending' AND lost_confirmed_at IS NULL AND NOT EXISTS (
                    SELECT 1 FROM reservations r WHERE r.reservation_id=borrow_transactions.reservation_id
-                   AND r.reservation_status='ready_for_pickup'))
-                 + (SELECT COUNT(*) FROM reservations WHERE reservation_status='ready_for_pickup')`} AS pending_claims,
+                   AND (r.reservation_status='ready_for_pickup' OR (r.request_kind='CartHandover' AND r.reservation_status='approved'))))
+                 + (SELECT COUNT(*) FROM reservations WHERE reservation_status='ready_for_pickup' OR (request_kind='CartHandover' AND reservation_status='approved'))`} AS pending_claims,
              ${`COUNT(*) FILTER (WHERE transaction_status = 'Borrowed' AND lost_confirmed_at IS NULL AND due_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila'))`} AS active_loans,
              ${`COUNT(*) FILTER (WHERE lost_confirmed_at IS NULL AND (transaction_status = 'Overdue' OR (transaction_status = 'Borrowed' AND due_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila'))))`} AS overdue_loans,
              ${`COUNT(*) FILTER (WHERE transaction_status = 'Returned' AND DATE(returned_at) = ${currentDate()})`} AS returned_today,
@@ -512,15 +512,16 @@ export function createCirculationService(database: Pool = db, clock: () => Date 
         ),
         database.execute<RowDataPacket[]>('SELECT COUNT(*) AS total FROM borrow_transactions'),
       ])
-      const [readyRequests] = await database.execute<RowDataPacket[]>(`SELECT r.reservation_id,r.request_kind,r.user_id,u.full_name,u.school_id,u.user_role,t.title,pc.barcode,pc.accession_number,(r.reserved_at AT TIME ZONE 'Asia/Manila') AS reserved_at,(r.pickup_deadline AT TIME ZONE 'Asia/Manila') AS pickup_deadline
+      const [readyRequests] = await database.execute<RowDataPacket[]>(`SELECT r.reservation_id,r.request_kind,r.reservation_status,r.user_id,u.full_name,u.school_id,u.user_role,t.title,pc.barcode,pc.accession_number,(r.reserved_at AT TIME ZONE 'Asia/Manila') AS reserved_at,(r.pickup_deadline AT TIME ZONE 'Asia/Manila') AS pickup_deadline
         FROM reservations r JOIN users u ON u.user_id=r.user_id JOIN titles t ON t.title_id=r.book_title_id
         JOIN physical_copies pc ON pc.physical_copy_id=r.assigned_physical_copy_id
-        WHERE r.reservation_status='ready_for_pickup' ORDER BY r.pickup_deadline,r.reservation_id LIMIT 100`)
+        WHERE r.reservation_status='ready_for_pickup' OR (r.request_kind='CartHandover' AND r.reservation_status='approved')
+        ORDER BY CASE WHEN r.reservation_status='ready_for_pickup' THEN 0 ELSE 1 END, r.pickup_deadline, r.reservation_id LIMIT 100`)
       await refreshRenewalBalances(rows)
       const summary = summaryRows[0] ?? {}; const total = Number(countRows[0]?.total ?? 0)
       return {
         summary: { pendingClaims: Number(summary.pending_claims ?? 0), activeLoans: Number(summary.active_loans ?? 0), overdueLoans: Number(summary.overdue_loans ?? 0), returnedToday: Number(summary.returned_today ?? 0), dueToday: Number(summary.due_today ?? 0) },
-        requests: readyRequests.map(row => ({requestKind:row.request_kind,reservationId:Number(row.reservation_id),userName:row.full_name,schoolId:row.school_id,role:row.user_role,title:row.title,barcode:row.barcode,accessionNumber:row.accession_number,requestedAt:row.reserved_at,pickupDeadline:row.pickup_deadline})),
+        requests: readyRequests.map(row => ({requestKind:row.request_kind,reservationStatus:String(row.reservation_status),reservationId:Number(row.reservation_id),userName:row.full_name,schoolId:row.school_id,role:row.user_role,title:row.title,barcode:row.barcode,accessionNumber:row.accession_number,requestedAt:row.reserved_at,pickupDeadline:row.pickup_deadline})),
         items: rows.map((row) => {
           const renewalCount = Number(row.renewal_count ?? 0)
           const status = String(row.transaction_status)

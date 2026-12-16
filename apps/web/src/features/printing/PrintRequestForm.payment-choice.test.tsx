@@ -40,7 +40,7 @@ it('lets a borrower choose Pay at the library counter (cash) or Pay with GCash f
   fireEvent.click(cashOption)
 
   await waitFor(() => expect(printingApi.quote).toHaveBeenCalled())
-  fireEvent.click(screen.getByRole('button', { name: /Submit for page review/i }))
+  fireEvent.click(screen.getByRole('button', { name: /Submit print request/i }))
   await waitFor(() => expect(printingApi.submit).toHaveBeenCalled())
   const submitted = vi.mocked(printingApi.submit).mock.calls[0][0] as FormData
   expect(submitted.get('payment_method')).toBe('Cash')

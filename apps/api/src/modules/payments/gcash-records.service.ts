@@ -179,7 +179,6 @@ async function loadBill(
     const remaining = assessed > paid ? assessed - paid : 0n
     let blockedReason: string | null = null
     if (row.job_status === 'Cancelled') blockedReason = 'This printing request was cancelled.'
-    else if (row.pricing_review_state !== 'Ready') blockedReason = 'Staff are still finalizing the printing cost for this request.'
     else if (remaining <= 0n || row.payment_status === 'Paid') blockedReason = 'This printing bill is already paid.'
     return {
       kind,

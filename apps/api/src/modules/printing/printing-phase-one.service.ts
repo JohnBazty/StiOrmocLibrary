@@ -69,10 +69,10 @@ export function createPrintingPhaseOneService(pool:Pool=db,dependencies:{inspect
     }catch(error){await storage.remove(stored.storedPath);throw error}
     return {analysis_id:id,user_id:owner,source_hash:document.sourceHash,paper_size:paper,source_name:document.printableName,printable_path:stored.storedPath,page_findings:result}
   }
-  function describe(body:Record<string,unknown>,pages:PageFinding[],settings:PrintSetup,price:Awaited<ReturnType<typeof rates>>,serviceKind:string) {
+  function describe(body:Record<string,unknown>,pages:PageFinding[],settings:PrintSetup,price:Awaited<ReturnType<typeof rates>>,_serviceKind:string) {
     const copies=whole(body.number_of_copies,'copies',100),mode=outputMode(body.print_type)
     const bill=pricePages(pages,copies,mode,price.mono,price.color,settings)
-    const needsReview=serviceKind==='Photocopy'||pages.some(row=>row.imageReview&&(mode==='Colored'||mode==='Automatic'&&row.hasColor?settings.imageFeeColor:settings.imageFeeMono)>0)
+    const needsReview=false
     return {bill,copies,mode,needsReview}
   }
   return {

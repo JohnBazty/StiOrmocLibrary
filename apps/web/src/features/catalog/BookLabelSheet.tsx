@@ -5,7 +5,7 @@ import { AssetCodeCanvas, downloadCanvasPng } from './AssetCodeCanvas'
 
 const LABELS_PER_PAGE = 6
 
-export function BookLabelSheet({ batch, onClose }: { batch: BulkBookResult; onClose?: () => void }) {
+export function BookLabelSheet({ batch, onClose, showPrintButton = true }: { batch: BulkBookResult; onClose?: () => void; showPrintButton?: boolean }) {
   const [downloading, setDownloading] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [page, setPage] = useState(1)
@@ -41,8 +41,8 @@ export function BookLabelSheet({ batch, onClose }: { batch: BulkBookResult; onCl
       #book-label-sheet .smartlib-no-print { display: none !important; }
     }`}</style>
     <div className="flex flex-col gap-3 border-b border-[#0b5ea2]/15 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0b5ea2]">Generated copy labels</p><h2 className="mt-1 font-display text-lg font-bold text-[#0b5ea2]">{batch.numberOfCopies} labels ready to print</h2></div>
-      <div className="flex gap-2"><button onClick={() => window.print()} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b5ea2] px-4 text-sm font-bold text-[#FFFFFF]"><Printer size={16} /> Print labels</button>{onClose ? <button aria-label="Close labels" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] text-[#0b5ea2]"><X size={17} /></button> : null}</div>
+      <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#0b5ea2]">Generated copy labels</p><h2 className="mt-1 font-display text-lg font-bold text-[#0b5ea2]">{showPrintButton ? `${batch.numberOfCopies} labels ready to print` : `${batch.numberOfCopies} ${batch.numberOfCopies === 1 ? 'label' : 'labels'} generated`}</h2></div>
+      <div className="flex gap-2">{showPrintButton ? <button onClick={() => window.print()} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b5ea2] px-4 text-sm font-bold text-[#FFFFFF]"><Printer size={16} /> Print labels</button> : null}{onClose ? <button aria-label="Close labels" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] text-[#0b5ea2]"><X size={17} /></button> : null}</div>
     </div>
     {error ? <div role="alert" className="mx-4 mt-4 rounded-xl bg-[#FFF200] p-3 text-sm font-semibold text-[#0b5ea2]">{error}</div> : null}
     <div id="book-label-sheet" className="grid gap-4 p-4 xl:grid-cols-2">{visibleCopies.map((copy) => <article key={copy.physicalCopyId} className="smartlib-print-label rounded-xl border border-[#0b5ea2]/20 bg-[#FFFFFF] p-3">

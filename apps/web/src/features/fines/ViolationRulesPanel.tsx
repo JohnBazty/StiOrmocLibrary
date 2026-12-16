@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ResponsiveTable } from '../../components/ResponsiveTable'
 import { Button, FormField, LumoDialog, NoticeBanner, SectionCard, StatusBadge } from '../../components/ui'
@@ -59,6 +59,7 @@ export function ViolationRulesPanel() {
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [levelsOpen, setLevelsOpen] = useState(false)
   const [settings, setSettings] = useState<ViolationSettings>({ maxFine: DEFAULT_MAX_FINE, warningsBeforeFine: 2, levelWarnings: {}, updatedAt: '' })
   const [limitOpen, setLimitOpen] = useState(false)
   const [limitDraft, setLimitDraft] = useState('')
@@ -89,8 +90,10 @@ export function ViolationRulesPanel() {
   useEffect(() => { void load() }, [load])
 
   function open(target: ViolationCategory | 'new') {
+    const nextDraft = target === 'new' ? emptyDraft : fromCategory(target)
     setEditing(target)
-    setDraft(target === 'new' ? emptyDraft : fromCategory(target))
+    setDraft(nextDraft)
+    setLevelsOpen(!nextDraft.allLevels)
     setErrors({})
     setFormError('')
     setConfirmingDelete(false)
@@ -216,9 +219,10 @@ export function ViolationRulesPanel() {
 
   function toggleCategoryLevel(level: StudentLevel) {
     setDraft(value => {
-      const exists = value.allowedLevels.includes(level)
-      const next = exists ? value.allowedLevels.filter(item => item !== level) : STUDENT_LEVELS.filter(item => item === level || value.allowedLevels.includes(item))
-      return { ...value, allowedLevels: next }
+      const current = value.allLevels ? [...STUDENT_LEVELS] : value.allowedLevels
+      const exists = current.includes(level)
+      const next = exists ? current.filter(item => item !== level) : STUDENT_LEVELS.filter(item => item === level || current.includes(item))
+      return { ...value, allLevels: next.length === STUDENT_LEVELS.length, allowedLevels: next }
     })
     if (errors.allowedLevels) setErrors(value => ({ ...value, allowedLevels: undefined }))
   }
@@ -324,19 +328,35 @@ export function ViolationRulesPanel() {
             </FormField>
             <fieldset className="space-y-2 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-3">
               <legend className="px-1 text-xs font-semibold text-[var(--sl-text-header)]">Applies to year &amp; grade levels</legend>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={draft.allLevels} onChange={event => {
-                  const all = event.target.checked
-                  setDraft(value => ({ ...value, allLevels: all, allowedLevels: all ? [...STUDENT_LEVELS] : value.allowedLevels }))
-                  if (errors.allowedLevels) setErrors(value => ({ ...value, allowedLevels: undefined }))
-                }} />
-                All year &amp; grade levels
-              </label>
-              {!draft.allLevels ? (
-                <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={draft.allLevels} onChange={event => {
+                    const all = event.target.checked
+                    setDraft(value => ({ ...value, allLevels: all, allowedLevels: all ? [...STUDENT_LEVELS] : value.allowedLevels }))
+                    if (!all) setLevelsOpen(true)
+                    if (errors.allowedLevels) setErrors(value => ({ ...value, allowedLevels: undefined }))
+                  }} />
+                  All year &amp; grade levels
+                </label>
+                <button
+                  type="button"
+                  aria-expanded={levelsOpen}
+                  onClick={() => setLevelsOpen(openState => !openState)}
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-[6px] border border-[var(--sl-border)] bg-[var(--sl-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--sl-text)] transition hover:bg-[var(--sl-surface-subtle)]"
+                >
+                  {levelsOpen ? 'Hide levels' : 'Choose levels'}
+                  {levelsOpen ? (
+                    <ChevronUp size={14} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={14} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              {levelsOpen ? (
+                <div className="grid grid-cols-2 gap-2 border-t border-[var(--sl-border)] pt-2 sm:grid-cols-3">
                   {STUDENT_LEVELS.map(level => (
                     <label key={level} className="flex items-center gap-2 text-xs text-[var(--sl-text)]">
-                      <input type="checkbox" checked={draft.allowedLevels.includes(level)} onChange={() => toggleCategoryLevel(level)} />
+                      <input type="checkbox" checked={draft.allLevels || draft.allowedLevels.includes(level)} onChange={() => toggleCategoryLevel(level)} />
                       {level}
                     </label>
                   ))}

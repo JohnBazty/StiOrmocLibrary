@@ -56,7 +56,7 @@ export type AdminBookAsset = {
   barcodeImageData: string
 }
 
-export type Category = { categoryId: number; categoryName: string; shelfLocation: string; shelfColumn?: number; shelfRow?: number; recordKind?: 'Book' | 'Research/Thesis' | null; totalBooksCount?: number; totalThesisCount?: number }
+export type Category = { categoryId: number; categoryName: string; shelfLocation: string; shelfColumn?: number; shelfRow?: number; shelfCompartments?: Array<{ column: number; row: number }>; recordKind?: 'Book' | 'Research/Thesis' | null; totalBooksCount?: number; totalThesisCount?: number }
 
 export type GeneratedBookLabel = {
   physicalCopyId: number

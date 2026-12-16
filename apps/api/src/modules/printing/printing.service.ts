@@ -124,7 +124,6 @@ export function createPrintingService(pool: Pool = db, repository: PrintingRepos
             FROM print_requests pr INNER JOIN users u ON u.user_id=pr.user_id WHERE pr.request_id=? FOR UPDATE OF pr`,[requestId])
           const row=rows[0]
           if(!row)throw new HttpError(404,'PRINT_REQUEST_NOT_FOUND','The print request was not found.')
-          if(row.pricing_review_state&&row.pricing_review_state!=='Ready')throw new HttpError(409,'PRINT_PRICE_REVIEW_REQUIRED','The requester must accept the reviewed price before payment.')
           const requestKey=paymentId(body.request_key)
           const [duplicates]=await connection.execute<RowDataPacket[]>(`SELECT r.print_receipt_id,p.amount_paid,r.receipt_status FROM print_cash_payments p
             JOIN print_payment_receipts r ON r.print_cash_payment_id=p.print_cash_payment_id WHERE p.request_id=? AND p.request_key=?::uuid`,[requestId,requestKey||null])
@@ -249,7 +248,6 @@ export function createPrintingService(pool: Pool = db, repository: PrintingRepos
           if(refundHold[0])throw new HttpError(409,'PRINT_REFUND_HOLD','Printing is blocked because this request has an active or completed refund.')
         }
       }
-      if(input.status==='Printing'&&row.pricing_review_state&&row.pricing_review_state!=='Ready')throw new HttpError(409,'PRINT_PRICE_REVIEW_REQUIRED','The requester must accept the reviewed price before printing.');
       if(input.status==='Printing'&&!paid){const [approvals]=await connection.execute<RowDataPacket[]>(`SELECT request_id FROM print_deferred_approvals WHERE request_id=? AND revoked_at IS NULL AND acknowledged_at IS NOT NULL AND assessed_amount=? AND pricing_snapshot IS NOT DISTINCT FROM ?::jsonb FOR SHARE`,[requestId,row.calculated_cost,JSON.stringify(row.pricing_snapshot??null)]);if(!approvals[0])throw new HttpError(422,'PRINT_PAYMENT_REQUIRED','Record payment or obtain librarian approval and borrower acknowledgment before printing.')}
       const timestamp=input.status==='Printing'?'started_at':input.status==='Ready for Pickup'?'ready_at':input.status==='Completed'?'completed_at':'cancelled_at'
       await connection.execute(`UPDATE print_requests SET job_status=?,printer_id=NULL,processed_by_user_id=?,${timestamp}=NOW(),cancelled_reason=?,updated_at=NOW(),row_version=row_version+1 WHERE request_id=?`,[input.status,staffId,input.status==='Cancelled'?input.reason:null,requestId])

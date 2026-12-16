@@ -108,4 +108,23 @@ describe('CategoryManagementPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create category Object-oriented programming' }))
     expect((await screen.findByLabelText(/^Category name\b/i) as HTMLInputElement).value).toBe('Object-oriented programming')
   })
+
+  it('explains that reassigning materials keeps the original category until deleted', async () => {
+    const source = { categoryId: 7, categoryName: 'Programming', description: '', shelfLocation: 'Shelf A', shelfColumn: 1, shelfRow: 1, totalBooksCount: 2, totalThesisCount: 0, createdAt: '2026-09-25T00:00:00Z', updatedAt: null }
+    const target = { categoryId: 9, categoryName: 'Computing', description: '', shelfLocation: 'Shelf B', shelfColumn: 1, shelfRow: 1, totalBooksCount: 1, totalThesisCount: 0, createdAt: '2026-09-25T00:00:00Z', updatedAt: null }
+    api.list.mockResolvedValueOnce([source, target]).mockResolvedValue([{ ...source, totalBooksCount: 0 }, { ...target, totalBooksCount: 3 }])
+    api.listShelves.mockResolvedValue([{ id: 1, label: 'Shelf A', columnCount: 3, rowCount: 5 }, { id: 2, label: 'Shelf B', columnCount: 3, rowCount: 5 }])
+    api.reassign.mockResolvedValue({ oldCategoryId: 7, targetCategoryId: 9, deletedOldCategory: false, reassignedTitles: 2, reassignedLegacyMaterials: 0 })
+    renderPage()
+    await screen.findByText('Programming')
+    fireEvent.click(screen.getByLabelText('Actions for Programming'))
+    fireEvent.click(screen.getByRole('button', { name: 'Reassign Programming' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/stay in the directory with 0 assigned materials unless you delete it/i)).toBeTruthy()
+    fireEvent.change(dialog.getByLabelText(/Target category/i), { target: { value: '9' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Reassign materials' }))
+    await waitFor(() => expect(api.reassign).toHaveBeenCalledWith(7, 9))
+    expect((await screen.findByRole('status')).textContent).toContain('The original category stays in the directory until you delete it')
+    expect(screen.getByText('Programming')).toBeTruthy()
+  })
 })

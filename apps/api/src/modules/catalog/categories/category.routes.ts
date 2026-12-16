@@ -10,7 +10,10 @@ export function createCategoryRouter(controller: CategoryController = categoryCo
   const router = Router()
   router.get('/', controller.list)
   router.get('/shelves', requireCategoryManager, async (request, response, next) => {
-    try { response.json({ success: true, data: await listManagedShelves(undefined, request.query.includeArchived === 'true') }) } catch (error) { next(error) }
+    try {
+      response.set('Cache-Control', 'private, no-store')
+      response.json({ success: true, data: await listManagedShelves(undefined, request.query.includeArchived === 'true') })
+    } catch (error) { next(error) }
   })
   router.post('/shelves', requireCategoryManager, async (request, response, next) => {
     try {

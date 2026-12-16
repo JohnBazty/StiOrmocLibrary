@@ -15,6 +15,17 @@ export function outputMode(value: unknown): OutputMode {
   if (!['Monochrome','Colored','Automatic'].includes(String(value))) throw invalid('Choose automatic, monochrome or colored output.')
   return value as OutputMode
 }
+export function wholePesoCents(value: unknown, label: string, maxPesos = 100000) {
+  const text = String(value ?? '').trim()
+  if (!/^[1-9]\d*$/.test(text)) {
+    throw invalid(`Enter a whole peso amount of at least 1 for ${label} (zero and decimals are not allowed).`)
+  }
+  const pesos = Number(text)
+  if (!Number.isSafeInteger(pesos) || pesos < 1 || pesos > maxPesos) {
+    throw invalid(`Enter a whole peso amount between 1 and ${maxPesos} for ${label}.`)
+  }
+  return pesos * 100
+}
 export function amountCents(value: unknown,maximum=999999999) {
   const text = String(value)
   if (!/^\d+(\.\d{1,2})?$/.test(text)) throw invalid('Enter a non-negative price with at most two decimal places.')
@@ -40,7 +51,7 @@ export function parseSetup(body: Record<string,unknown>): PrintSetup {
     dates.add(date)
     return {date,reason,windows:windows(row.windows.map((item:any)=>({opens:String(item?.opens),closes:String(item?.closes)})))}
   })
-  return {version:whole(body.version,'configuration version',2147483647),imageFeeMono:amountCents(body.imageFeeMono,10000000),imageFeeColor:amountCents(body.imageFeeColor,10000000),scheduleEnabled:body.scheduleEnabled,weekly,exceptions}
+  return {version:whole(body.version,'configuration version',2147483647),imageFeeMono:wholePesoCents(body.imageFeeMono,'monochrome image page',100000),imageFeeColor:wholePesoCents(body.imageFeeColor,'colored image page',100000),scheduleEnabled:body.scheduleEnabled,weekly,exceptions}
 }
 export function printingWindow(setup: PrintSetup, now = new Date()) {
   if(!setup.scheduleEnabled)return {open:true,nextOpening:null as string|null,reason:null as string|null}

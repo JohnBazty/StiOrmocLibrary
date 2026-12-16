@@ -1,6 +1,6 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from '../../../config/db.js'
 import { forUpdate } from '../../../config/sql-dialect.js'
-import type { CategoryInput } from './category.validation.ts'
+import { parseStoredCompartments, type CategoryCompartment, type CategoryInput } from './category.validation.ts'
 
 export type CategoryRecord = {
   categoryId: number
@@ -9,6 +9,7 @@ export type CategoryRecord = {
   shelfLocation: string
   shelfColumn: number
   shelfRow: number
+  shelfCompartments: CategoryCompartment[]
   totalBooksCount: number
   totalThesisCount: number
   createdAt: Date | string
@@ -17,7 +18,7 @@ export type CategoryRecord = {
 
 export async function listCategoriesWithCounts(database: Pool): Promise<CategoryRecord[]> {
   const [rows] = await database.execute<RowDataPacket[]>(
-    `SELECT c.category_id, c.category_name, c.description, c.shelf_location, c.shelf_column, c.shelf_row, c.created_at, c.updated_at,
+    `SELECT c.category_id, c.category_name, c.description, c.shelf_location, c.shelf_column, c.shelf_row, c.shelf_compartments, c.created_at, c.updated_at,
             COALESCE(book_totals.total_books_count, 0) AS total_books_count,
             COALESCE(thesis_totals.total_thesis_count, 0) AS total_thesis_count
        FROM categories c
@@ -39,18 +40,23 @@ export async function listCategoriesWithCounts(database: Pool): Promise<Category
        ) thesis_totals ON thesis_totals.category_id = c.category_id
       ORDER BY c.category_name ASC`,
   )
-  return rows.map((row) => ({
-    categoryId: Number(row.category_id),
-    categoryName: String(row.category_name),
-    description: String(row.description ?? ''),
-    shelfLocation: String(row.shelf_location),
-    shelfColumn: Number(row.shelf_column),
-    shelfRow: Number(row.shelf_row),
-    totalBooksCount: Number(row.total_books_count ?? 0),
-    totalThesisCount: Number(row.total_thesis_count ?? 0),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  }))
+  return rows.map((row) => {
+    const shelfColumn = Number(row.shelf_column)
+    const shelfRow = Number(row.shelf_row)
+    return {
+      categoryId: Number(row.category_id),
+      categoryName: String(row.category_name),
+      description: String(row.description ?? ''),
+      shelfLocation: String(row.shelf_location),
+      shelfColumn,
+      shelfRow,
+      shelfCompartments: parseStoredCompartments(row.shelf_compartments, shelfColumn, shelfRow),
+      totalBooksCount: Number(row.total_books_count ?? 0),
+      totalThesisCount: Number(row.total_thesis_count ?? 0),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  })
 }
 
 export async function findCategoryByName(database: Pool | PoolConnection, categoryName: string, excludedId: number | null = null) {
@@ -87,16 +93,16 @@ export async function recordCategoryShelfEvent(connection: PoolConnection, actor
 
 export async function insertCategory(database: Pool | PoolConnection, input: CategoryInput) {
   const [result] = await database.execute<ResultSetHeader>(
-    `INSERT INTO categories (category_name, description, shelf_location, shelf_column, shelf_row, created_at)
-     VALUES (?, ?, ?, ?, ?, NOW())`,
-    [input.categoryName, input.description, input.shelfLocation, input.shelfColumn, input.shelfRow],
+    `INSERT INTO categories (category_name, description, shelf_location, shelf_column, shelf_row, shelf_compartments, created_at)
+     VALUES (?, ?, ?, ?, ?, ?::jsonb, NOW())`,
+    [input.categoryName, input.description, input.shelfLocation, input.shelfColumn, input.shelfRow, JSON.stringify(input.shelfCompartments)],
   )
   return result.insertId
 }
 
 export async function lockCategory(connection: PoolConnection, categoryId: number) {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    `SELECT category_id, category_name, description, shelf_location, shelf_column, shelf_row
+    `SELECT category_id, category_name, description, shelf_location, shelf_column, shelf_row, shelf_compartments
        FROM categories WHERE category_id = ? LIMIT 1 FOR UPDATE`, [categoryId],
   )
   return rows[0] ?? null
@@ -104,8 +110,8 @@ export async function lockCategory(connection: PoolConnection, categoryId: numbe
 
 export async function updateCategoryRow(connection: PoolConnection, categoryId: number, input: CategoryInput) {
   await connection.execute<ResultSetHeader>(
-    `UPDATE categories SET category_name = ?, description = ?, shelf_location = ?, shelf_column = ?, shelf_row = ?, updated_at = NOW()
-      WHERE category_id = ?`, [input.categoryName, input.description, input.shelfLocation, input.shelfColumn, input.shelfRow, categoryId],
+    `UPDATE categories SET category_name = ?, description = ?, shelf_location = ?, shelf_column = ?, shelf_row = ?, shelf_compartments = ?::jsonb, updated_at = NOW()
+      WHERE category_id = ?`, [input.categoryName, input.description, input.shelfLocation, input.shelfColumn, input.shelfRow, JSON.stringify(input.shelfCompartments), categoryId],
   )
 }
 
@@ -143,7 +149,7 @@ export async function lockReassignmentCategories(connection: PoolConnection, old
   return rows
 }
 
-export async function reassignAndDeleteCategory(connection: PoolConnection, oldCategoryId: number, targetCategoryId: number) {
+export async function reassignCategoryMaterials(connection: PoolConnection, oldCategoryId: number, targetCategoryId: number) {
   const [titleResult] = await connection.execute<ResultSetHeader>(
     `UPDATE titles SET category_id = ?, row_version = row_version + 1, updated_at = NOW()
       WHERE category_id = ?`, [targetCategoryId, oldCategoryId],
@@ -152,6 +158,5 @@ export async function reassignAndDeleteCategory(connection: PoolConnection, oldC
     `UPDATE materials SET category_id = ?, updated_at = NOW() WHERE category_id = ?`,
     [targetCategoryId, oldCategoryId],
   )
-  await connection.execute<ResultSetHeader>('DELETE FROM categories WHERE category_id = ?', [oldCategoryId])
   return { reassignedTitles: titleResult.affectedRows, reassignedLegacyMaterials: legacyResult.affectedRows }
 }

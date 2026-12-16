@@ -41,11 +41,9 @@ export function PrintingInvoice({ request, admin = false }: { request: PrintRequ
         ? admin
           ? 'Payment recorded. Payment confirmation is available separately.'
           : 'Payment recorded. Your payment confirmation is available separately.'
-        : request.pricing_review_state && request.pricing_review_state !== 'Ready'
-          ? 'The price needs confirmation before payment.'
-          : admin
-            ? 'Requester bill before payment. Collect cash at the desk or wait for online payment.'
-            : 'This is your bill before payment. Choose an available payment option.'
+        : admin
+          ? 'Requester bill before payment. Collect cash at the desk or wait for online payment.'
+          : 'This is your bill before payment. Choose an available payment option.'
 
   return (
     <details className="mt-2 min-w-0 rounded-[8px] border border-[var(--sl-border)] bg-[var(--sl-bg-subtle)] p-2.5 text-left">
@@ -61,16 +59,6 @@ export function PrintingInvoice({ request, admin = false }: { request: PrintRequ
           {request.service_kind ?? 'Print'} · {request.output_mode ?? request.print_type} · {request.paper_size}
         </p>
         {request.paper_brand_snapshot ? <p>Paper brand: {request.paper_brand_snapshot}</p> : null}
-        {request.pricing_review_state && request.pricing_review_state !== 'Ready' ? (
-          <p className="font-semibold text-[var(--sl-warning-text)]">
-            Estimate ·{' '}
-            {request.pricing_review_state === 'Pending'
-              ? 'Waiting for staff review'
-              : admin
-                ? 'Waiting for requester price confirmation'
-                : 'Waiting for your price confirmation'}
-          </p>
-        ) : null}
         {request.pricing_snapshot ? (
           <div className="space-y-1 text-xs text-[var(--sl-text-secondary)]">
             <p>Base printing: ₱{(request.pricing_snapshot.baseCentavos / 100).toFixed(2)}</p>

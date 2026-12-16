@@ -53,7 +53,7 @@ export const categoryApi = {
   shelfSuggestions: (id: number) => categoryRequest<ShelfSuggestions>(`/api/categories/shelves/${id}/suggestions`, { cache: 'no-store' }),
   saveShelfDdcRange: (id: number, range: { ddcFrom: string; ddcTo: string }) => categoryRequest<ShelfSuggestions['shelf']>(`/api/categories/shelves/${id}/ddc-range`, { method: 'PUT', body: JSON.stringify(range) }),
   list: () => categoryRequest<Category[]>('/api/categories'),
-  listShelves: (includeArchived = false) => categoryRequest<ManagedShelf[]>(`/api/categories/shelves${includeArchived ? '?includeArchived=true' : ''}`),
+  listShelves: (includeArchived = false) => categoryRequest<ManagedShelf[]>(`/api/categories/shelves${includeArchived ? '?includeArchived=true' : ''}`, { cache: 'no-store' }),
   addShelf: (payload: ShelfPayload) => categoryRequest<ManagedShelf>('/api/categories/shelves', { method: 'POST', body: JSON.stringify(payload) }),
   updateShelf: (id: number, payload: ShelfPayload) => categoryRequest<ManagedShelf>(`/api/categories/shelves/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   create: (payload: CategoryPayload) => categoryRequest<CategorySaveResult>('/api/categories', { method: 'POST', body: JSON.stringify(payload) }),

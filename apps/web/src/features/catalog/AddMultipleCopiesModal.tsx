@@ -141,7 +141,7 @@ export function AddMultipleCopiesModal({
   const [bookLocation, setBookLocation] = useState('')
   const [shelfColumn, setShelfColumn] = useState(1)
   const [shelfRow, setShelfRow] = useState(1)
-  const [copyQuantityInput, setCopyQuantityInput] = useState('2')
+  const [copyQuantityInput, setCopyQuantityInput] = useState('1')
   const copyQuantity = Number(copyQuantityInput) || 0
   const shelfData = useManagedShelves()
   const shownShelves: ManagedShelf[] = shelfData.shelves.length
@@ -695,13 +695,30 @@ export function AddMultipleCopiesModal({
     })
   }
 
+  function pickCategoryCompartment(category: Category | undefined, quantity = Math.max(1, copyQuantity)) {
+    if (!category) return { column: 1, row: 1 }
+    const candidates = category.shelfCompartments?.length
+      ? category.shelfCompartments
+      : [{ column: category.shelfColumn ?? 1, row: category.shelfRow ?? 1 }]
+    const shelf = shownShelves.find((item) => item.label === category.shelfLocation && item.status !== 'Archived')
+    if (shelf?.compartments?.length) {
+      const fitting = candidates.find((candidate) => {
+        const cell = shelf.compartments.find((c) => c.column === candidate.column && c.row === candidate.row)
+        return cell && cell.remaining !== null && cell.remaining >= quantity
+      })
+      if (fitting) return fitting
+    }
+    return candidates[0] ?? { column: 1, row: 1 }
+  }
+
   function changeCategory(value: string) {
     setCategoryId(value)
     const selected = allCategories.find((category) => String(category.categoryId) === value)
     const targetShelfLabel = selected?.shelfLocation ?? ''
+    const chosen = pickCategoryCompartment(selected)
     setBookLocation(targetShelfLabel)
-    setShelfColumn(selected?.shelfColumn ?? 1)
-    setShelfRow(selected?.shelfRow ?? 1)
+    setShelfColumn(chosen.column)
+    setShelfRow(chosen.row)
   }
 
   async function handleCreateCategory(payload: CategoryPayload) {
@@ -716,12 +733,14 @@ export function AddMultipleCopiesModal({
         shelfLocation: saved.shelfLocation,
         shelfColumn: saved.shelfColumn,
         shelfRow: saved.shelfRow,
+        shelfCompartments: saved.shelfCompartments,
       }
+      const chosen = pickCategoryCompartment(next)
       setCreatedCategories((current) => [...current, next])
       setCategoryId(String(saved.categoryId))
       setBookLocation(saved.shelfLocation)
-      setShelfColumn(saved.shelfColumn ?? 1)
-      setShelfRow(saved.shelfRow ?? 1)
+      setShelfColumn(chosen.column)
+      setShelfRow(chosen.row)
       setAddingCategory(false)
       setCategoryFormMessage(`Category "${saved.categoryName}" added and selected.`)
     } catch (reason) {
@@ -1051,6 +1070,7 @@ export function AddMultipleCopiesModal({
                         onClick={() => {
                           setCategoryFormErrors({})
                           setCategoryFormMessage('')
+                          void shelfData.refresh()
                           setAddingCategory(true)
                         }}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#0b5ea2]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#0b5ea2] transition hover:bg-[#0b5ea2]/5 disabled:opacity-45 dark:border-sky-400/30 dark:bg-slate-900 dark:text-sky-300"
@@ -1073,8 +1093,9 @@ export function AddMultipleCopiesModal({
                       if (created) setCreatedCategories((current) => [...current, category])
                       setCategoryId(String(category.categoryId))
                       setBookLocation(category.shelfLocation)
-                      setShelfColumn(category.shelfColumn ?? 1)
-                      setShelfRow(category.shelfRow ?? 1)
+                      const chosen = pickCategoryCompartment(category)
+                      setShelfColumn(chosen.column)
+                      setShelfRow(chosen.row)
                     }}
                   />
 
@@ -1398,7 +1419,7 @@ export function AddMultipleCopiesModal({
           </form>
           {batch ? (
             <div className="border-t border-slate-200 p-5 dark:border-slate-700">
-              <BookLabelSheet batch={batch} />
+              <BookLabelSheet batch={batch} showPrintButton={false} />
             </div>
           ) : null}
         </div>

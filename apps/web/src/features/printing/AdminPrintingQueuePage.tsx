@@ -21,7 +21,6 @@ import { PrintCounterPaymentDialog } from './PrintCounterPaymentDialog'
 import { PrintGcashReviewDialog } from './PrintGcashReviewDialog'
 import { PrintingInvoice } from './PrintingInvoice'
 import { PrintingReceiptModal } from './PrintingReceiptModal'
-import { PrintPriceReview } from './PrintPriceReview'
 import {
   printingApi,
   type PrintQueueFilters,
@@ -39,7 +38,6 @@ function totalSheets(row: PrintRequest): number {
 
 export function AdminPrintingQueuePage() {
   const [counterRow, setCounterRow] = useState<PrintRequest | null>(null)
-  const [reviewRow, setReviewRow] = useState<PrintRequest | null>(null)
   const [cancelTarget, setCancelTarget] = useState<PrintRequest | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [summary, setSummary] = useState<PrintSummary | null>(null)
@@ -466,10 +464,9 @@ export function AdminPrintingQueuePage() {
                     visibleRows.map(r => {
                       const sheets = totalSheets(r)
                       const hasRefundHold = Boolean(r.open_refund_id)
-                      const readyToAdvance = (!r.pricing_review_state || r.pricing_review_state === 'Ready') && !r.refund_pending
+                      const readyToAdvance = !r.refund_pending
                       const canStartPrinting =
                         readyToAdvance && r.job_status === 'Pending' && (r.payment_status === 'Paid' || r.pay_later_accepted)
-                      const needsPriceReview = r.pricing_review_state === 'Pending' && r.job_status === 'Pending'
                       return (
                         <tr key={r.request_id} className="align-top">
                           <td className="px-4 py-3.5">
@@ -561,19 +558,12 @@ export function AdminPrintingQueuePage() {
                                 Refund requested — do not print
                               </span>
                             ) : null}
-                            {r.pricing_review_state && r.pricing_review_state !== 'Ready' && r.job_status !== 'Cancelled' ? (
-                              <p className="mt-1.5 text-xs font-semibold text-[var(--sl-warning-text)]">
-                                {r.pricing_review_state === 'Pending'
-                                  ? 'Page review needed'
-                                  : 'Waiting for requester price confirmation'}
-                              </p>
-                            ) : null}
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex flex-col items-end gap-1.5">
-                              {needsPriceReview ? (
-                                <Button size="sm" disabled={busy !== ''} onClick={() => setReviewRow(r)}>
-                                  Review pages and price
+                              {r.pending_gcash_submission_id ? (
+                                <Button size="sm" disabled={busy !== ''} onClick={() => setGcashReviewRow(r)}>
+                                  Review GCash
                                 </Button>
                               ) : canStartPrinting ? (
                                 <Button
@@ -762,7 +752,6 @@ export function AdminPrintingQueuePage() {
         />
       ) : null}
       <DocumentPreview url={preview} admin onClose={() => setPreview(null)} />
-      {reviewRow ? <PrintPriceReview row={reviewRow} onClose={() => setReviewRow(null)} onSaved={load} /> : null}
       <PrintingReceiptModal
         receipt={selectedReceipt}
         onClose={() => setSelectedReceipt(null)}
